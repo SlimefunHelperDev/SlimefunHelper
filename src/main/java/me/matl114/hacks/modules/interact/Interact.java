@@ -3,6 +3,7 @@ package me.matl114.hacks.modules.interact;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Streams;
 import java.util.*;
+import javax.annotation.Nullable;
 import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -20,7 +21,9 @@ import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.move.LegacySnapRotManager;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.move.RotationManager;
+import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RaycastUtils;
+import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.config.*;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.enums.LegalTargetingMode;
@@ -657,8 +660,7 @@ public class Interact extends BaseModule {
         FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(
                 pos, blockAirPlace.get(), !blockMode.get().isLegal());
         if (InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
-            BlockRotate.INSTANCE.addTempStateSchematic(pos, state);
-            return interactBlock(hitResult.val());
+            return interactBlock(hitResult.val(), state);
         } else return false;
     }
 
@@ -691,6 +693,10 @@ public class Interact extends BaseModule {
 
     @ApiMethod
     public boolean interactBlock(BlockHitResult hitResult) {
+        return interactBlock(hitResult, null);
+    }
+
+    private boolean interactBlock(BlockHitResult hitResult, @Nullable BlockState targetState) {
         boolean isWithinDistance =
                 InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), hitResult.getBlockPos());
         boolean canDirectlyHit = RaycastUtils.canRaycastHit(
@@ -699,6 +705,20 @@ public class Interact extends BaseModule {
                 PlayerStateManager.INSTANCE.lastYaw,
                 hitResult.getBlockPos(),
                 InteractExtra.INSTANCE.getBlockReachDistance());
+        boolean deceive = targetState != null && BlockRotate.INSTANCE.hasPlaceYawDeceive(hitResult, targetState);
+        if (deceive) {
+            if (!canDirectlyHit && blockMode.get() == LegalInteractMode.NONE && canUseTp() && !isWithinDistance) {
+                return TpInteract.INSTANCE.tpAndInteractBlock(
+                        hitResult,
+                        Hand.MAIN_HAND,
+                        swingHandBlock.get(),
+                        () -> BlockRotate.INSTANCE.handleYawDeceivePlace(
+                                blockMode.get(), hitResult, Hand.MAIN_HAND, targetState, swingHandBlock.get()));
+            }
+            if (!canDirectlyHit && !isWithinDistance && blockMode.get() != LegalInteractMode.NONE) return false;
+            return BlockRotate.INSTANCE.handleYawDeceivePlace(
+                    blockMode.get(), hitResult, Hand.MAIN_HAND, targetState, swingHandBlock.get());
+        }
         if (canDirectlyHit) {
             InteractionTasks.interactBlock(Hand.MAIN_HAND, hitResult, swingHandBlock.get());
             return true;

@@ -18,6 +18,9 @@ import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.task.DisablerManager;
+import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.RenderUtils;
+import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.config.WrapColor;
@@ -270,11 +273,11 @@ public class AutoSlab extends BaseModule {
                             entry.index(), false, preferredGhostHand.get().getPreferredMode(entry.index()));
                     if (runnable == null) break;
                     stack.add(runnable);
-                    if (useBlockRotate.get()) {
-                        BlockRotate.INSTANCE.addTempStateSchematic(testPos, targetState);
-                    }
-                    boolean completed = InteractionTasks.handlePlaceMode(
-                            mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get());
+                    boolean completed = useBlockRotate.get()
+                            ? BlockRotate.INSTANCE.handleYawDeceivePlace(
+                                    mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                            : InteractionTasks.handlePlaceMode(
+                                    mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get());
                     cnt += 1;
                     if (!completed || cnt >= multiply) {
                         break;

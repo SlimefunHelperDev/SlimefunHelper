@@ -23,6 +23,7 @@ import me.matl114.hacks.modules.task.MovementManager;
 import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.DamageUtils;
 import me.matl114.hacks.utils.EntityUtils;
+import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.hacks.utils.enums.GhostHandMode;
@@ -34,7 +35,6 @@ import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.*;
-import me.matl114.utils.entity.PlayerInputUtils;
 import me.matl114.versioned.api.VPacket;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -442,7 +442,7 @@ public class Criticals extends BaseModule implements LegalMovementManager.Moveme
                     boolean realOnGround = moveDownWards.stream().anyMatch(pos -> !moveablePoses.contains(pos));
                     if (realOnGround) {
                         double yLevel = mc.player.getY() + jumpMin * 4;
-                        movementManagerEvent.context.playerStatus.restorePos();
+                        movementManagerEvent.context.resetPos();
                         mc.player.setPosition(mc.player.getPos().withAxis(Direction.Axis.Y, yLevel));
                         mc.player.setOnGround(false);
                         lastShiftUp = true;
@@ -454,7 +454,7 @@ public class Criticals extends BaseModule implements LegalMovementManager.Moveme
                             break how_to_apply;
                         } else if (lastShiftUp) {
                             lastShiftUp = false;
-                            movementManagerEvent.context.playerStatus.restorePos();
+                            movementManagerEvent.context.resetPos();
                             mc.player.setPosition(mc.player.getPos().add(0, -jumpMin, 0));
                             mc.player.setOnGround(false);
                             break how_to_apply;
@@ -521,7 +521,7 @@ public class Criticals extends BaseModule implements LegalMovementManager.Moveme
 
         if (fakeMovementThisTick) {
             movementManagerEvent.cancel();
-            movementManagerEvent.context.playerStatus.restorePos();
+            movementManagerEvent.context.resetPos();
             fakeMovementThisTick = false;
         }
     }
@@ -579,13 +579,12 @@ public class Criticals extends BaseModule implements LegalMovementManager.Moveme
     }
 
     @Override
-    public boolean postModify(Event<LegalMovementManager> movementManagerEvent, boolean enabledThisTick) {
+    public void postModify(Event<LegalMovementManager> movementManagerEvent) {
         if (storedRotation1205 != null) {
             PlayerStateManager.setPlayerRotationSafe(mc.player, storedRotation1205);
             LegacySnapRotManager.INSTANCE.snapAt(storedRotation1205, false);
             storedRotation1205 = null;
         }
-        return true;
     }
 
     public void onModulePreset(Event<EventContainer<ModulePreset>> eventModule) {

@@ -16,10 +16,10 @@ import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.FarmingUtils;
+import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.config.EntityTypeEntrySet;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.config.WrapColor;
-import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.move.PathingSchedular;
 import me.matl114.hacks.utils.move.goal.IPathGoal;
 import me.matl114.hacks.utils.render.RenderCollectors;
@@ -31,7 +31,6 @@ import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
-import me.matl114.utils.RenderUtils;
 import me.matl114.utils.annotations.NeedTest;
 import me.matl114.utils.collections.IndexEntry;
 import me.matl114.utils.render.RenderCollector;
@@ -209,7 +208,7 @@ public class AutoBreed extends BaseModule {
         if (breedItem == null || lastInteractTick + 5 >= Tasks.getTick() || Interact.INSTANCE == null) {
             return;
         }
-        Runnable restore = InvExtra.INSTANCE.swapItemToHand(breedItem.index(), false, GhostHandMode.INV_SWAP);
+        Runnable restore = InvExtra.INSTANCE.swapItemToHand(breedItem.index(), false);
         if (restore == null) {
             return;
         }

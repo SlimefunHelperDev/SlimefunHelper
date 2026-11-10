@@ -87,8 +87,11 @@ public class InvExtra extends BaseModule {
                 Listener.getPacketPoint().getChannel(ClientTickEndC2SPacket.class),
                 this::onClientTickEnd,
                 Integer.MAX_VALUE);
-        registerListener(Listener.getPreTick(), this::onNewTick, Integer.MIN_VALUE + 1);
-        registerListener(Listener.getServerLeavePoint(), event -> postTickGhostHandCallbacks.clear());
+        registerListener(Listener.getPreTick(), this::onNewTick, Integer.MIN_VALUE + 11);
+        registerListener(Listener.getServerLeavePoint(), event -> {
+            postTickGhostHandCallbacks.clear();
+            nextTickGhostHandCallbacks.clear();
+        });
         TaskManagers.getToggleManager().register(TaskManagers.PREFIX_BUTTON_TOGGLE + "." + "keep-inv", enableKeepInv);
         TaskManagers.getTaskManager().register(TaskManagers.PREFIX_BUTTON_TASKS + "." + CLEAR_KEEP, this::clearKeep);
     }
@@ -205,6 +208,13 @@ public class InvExtra extends BaseModule {
         return false;
     }
 
+    public boolean pushNextTickPostTickGhostHandCallback(Runnable callback) {
+        if (callback == null || callback == Runnables.doNothing()) {
+            return false;
+        }
+        return pushNextTickGhostHandCallback(() -> postTickGhostHandCallbacks.addLast(callback));
+    }
+
     public boolean hasPostTickGhostHandCallback() {
         return !postTickGhostHandCallbacks.isEmpty();
     }
@@ -259,6 +269,19 @@ public class InvExtra extends BaseModule {
         if (mode == GhostHandMode.HOT_BAR_ONLY && !offhand && hand != 40) return hand < 9;
         ScreenHandler handler2 = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
         return handler2.getSlotIndex(mc.player.getInventory(), hand).isPresent();
+    }
+
+    public Runnable swapItemToHand(int hand, boolean offhand) {
+        if (offhand) {
+            return swapInventoryIndexToOffhand(hand);
+        }
+        if (hand == 40) {
+            return swapInventoryIndexToHand(40);
+        }
+        if (hand >= 0 && hand < 9) {
+            return swapInventoryHotBar(hand);
+        }
+        return swapInventoryIndexToHand(hand);
     }
 
     public Runnable swapItemToHand(int hand, boolean offhand, GhostHandMode mode) {

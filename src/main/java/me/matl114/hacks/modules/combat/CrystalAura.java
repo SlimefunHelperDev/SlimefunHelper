@@ -22,9 +22,7 @@ import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.mine.PacketMine;
 import me.matl114.hacks.modules.task.DisablerManager;
-import me.matl114.hacks.utils.DamageUtils;
-import me.matl114.hacks.utils.EntityUtils;
-import me.matl114.hacks.utils.ExplosionUtils;
+import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
@@ -424,11 +422,13 @@ public class CrystalAura extends BaseModule {
             Map<PlayerEntity, Double> damageMap = calculateCrystalDamage(crystal.getPos());
             Map<PlayerEntity, Double> attackDamageMap =
                     considerInvulnerability.get() ? calculateInvulnerabilityDamageMap(damageMap) : damageMap;
-            if (isSuitableExplodePos(damageMap) && (skipTick || isSuitableAttackExplodePos(attackDamageMap))) {
-                candidates.add(Map.entry(crystal, attackDamageMap));
-            } else {
-                // use raw damage
-                maxExistingDamageValue = Math.max(maxExistingDamageValue, getBestEnemyDamage(damageMap));
+            if (isSuitableExplodePos(damageMap)) {
+                if ((skipTick || isSuitableAttackExplodePos(attackDamageMap))) {
+                    candidates.add(Map.entry(crystal, attackDamageMap));
+                } else {
+                    // use raw damage
+                    maxExistingDamageValue = Math.max(maxExistingDamageValue, getBestEnemyDamage(damageMap));
+                }
             }
         }
         if (tickAttackExecutor.canRun(attackDelay.get())) {
@@ -1391,9 +1391,7 @@ public class CrystalAura extends BaseModule {
             return;
         }
         // tracked glass
-        if (SequencedActionManager.INSTANCE.isWaitingBlockUseOnResponse(
-                s -> s.placingBlockPos().isPresent()
-                        && Objects.equals(pos, s.placingBlockPos().get()))) {
+        if (SequencedActionManager.INSTANCE.isWaitingBlockPlaceResponse(pos)) {
             eventPreMine.cancel();
             return;
         }

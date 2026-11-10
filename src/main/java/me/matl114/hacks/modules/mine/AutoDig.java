@@ -14,13 +14,13 @@ import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.move.RotationManager;
 import me.matl114.hacks.utils.EntityUtils;
+import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.MathUtils;
-import me.matl114.utils.entity.PlayerInputUtils;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.EntityPose;
@@ -47,7 +47,7 @@ public class AutoDig extends BaseModule {
                 }
             })
             .build();
-    public final KeyBindRef hotkey = moduleEntry(autoTunnel.addHotkey(), new MultiKeyBind(), autoTunnel.addEnable())
+    public final KeyBindRef hotkey = toggleHotkey(autoTunnel.addHotkey(), new MultiKeyBind(), autoTunnel.addEnable())
             .build();
     public final FlagRef snap = flagBuilder(autoTunnel.add("snap"))
             .updateListener(enabled -> {

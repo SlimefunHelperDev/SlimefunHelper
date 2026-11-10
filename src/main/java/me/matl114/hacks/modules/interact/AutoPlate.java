@@ -15,6 +15,9 @@ import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.task.DisablerManager;
+import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.RenderUtils;
+import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
@@ -231,11 +234,11 @@ public class AutoPlate extends BaseModule {
                         supplyBlock, false, preferredGhostHand.get().getPreferredMode(supplyBlock));
                 if (runnable == null) break;
                 stack.add(runnable);
-                if (useBlockRotate.get()) {
-                    BlockRotate.INSTANCE.addTempStateSchematic(bp, state);
-                }
-                boolean completed = InteractionTasks.handlePlaceMode(
-                        mode.get(), blockHitResult.val(), Hand.MAIN_HAND, swingHand.get());
+                boolean completed = useBlockRotate.get()
+                        ? BlockRotate.INSTANCE.handleYawDeceivePlace(
+                                mode.get(), blockHitResult.val(), Hand.MAIN_HAND, state, swingHand.get())
+                        : InteractionTasks.handlePlaceMode(
+                                mode.get(), blockHitResult.val(), Hand.MAIN_HAND, swingHand.get());
                 if (completed) {
                     mc.world.setBlockState(bp, state, WorldUtils.UPDATE_BLOCK_NO_PHYSICS);
                 }
