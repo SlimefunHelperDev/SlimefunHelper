@@ -4346,6 +4346,7 @@
 	"block-rotate.litematica-printer-rewrite.support-replace-block": "支持替换方块",
 	"block-rotate.litematica-printer-rewrite.swing-hand": "摆手",
 	"block-rotate.litematica-printer-rewrite.ghost-hand-swap-back": "鬼手切回",
+	"block-rotate.litematica-printer-rewrite.similar-print": "相似打印",
 	"block-rotate.simple-placement-correct.enable": "常规放置视角修正",
 	"block-rotate.simple-placement-correct.rotate-mode": "旋转模式",
 	"place-utils.auto-plate.swing-hand": "摆手",
