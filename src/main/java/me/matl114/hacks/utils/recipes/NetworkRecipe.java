@@ -1,5 +1,7 @@
 package me.matl114.hacks.utils.recipes;
 
+import java.util.List;
+import java.util.Optional;
 import me.matl114.hacks.RecipeTasks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
@@ -39,10 +41,25 @@ public record NetworkRecipeWrap(
     }
 
     @Override
-    public void place(ScreenHandler screenHandler) {
+    public void place(ScreenHandler screenHandler, boolean craftAll) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.interactionManager != null) {
             client.interactionManager.clickRecipe(screenHandler.syncId, entry, true);
         }
+    }
+
+    @Override
+    public List<Ingredient> getIngredients() {
+        RecipeDisplayEntry entry =
+                MinecraftClient.getInstance().player.getRecipeBook().recipes.get(entry().id());
+        if (entry == null) {
+            return List.of();
+        }
+        return entry.craftingRequirements().orElse(List.of());
+    }
+
+    @Override
+    public Optional<NetworkRecipeId> getInternalId() {
+        return Optional.ofNullable(entry.id());
     }
 }

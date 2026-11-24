@@ -6,6 +6,7 @@ import me.matl114.accessors.access.HandledScreenAccess;
 import me.matl114.accessors.access.MerchantScreenAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.RecipeClickable;
 import me.matl114.gui.basic.*;
 import me.matl114.gui.elements.SlotElement;
 import me.matl114.hacks.InvTasks;
@@ -21,7 +22,6 @@ import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.Debug;
 import me.matl114.utils.ScreenUtils;
 import me.matl114.utils.config.ValueAccessor;
 import net.minecraft.client.gui.screen.Screen;
@@ -34,7 +34,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.SetTradeOffersS2CPacket;
 import net.minecraft.recipe.Ingredient;
-import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.AbstractRecipeScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
@@ -98,15 +97,14 @@ public class FastCraft extends BaseModule {
         }
     }
 
-    public void onRecipeClicked(Event<RecipeEntry<?>> event) {
+    public void onRecipeClicked(Event<RecipeClickable> event) {
         if (!isLock()) {
             lastCrafted = event.context();
         }
     }
 
-    @Getter // todo: make it configurable, like, open a fucking menu and select
-    // todo: hard in higher version of mc
-    private RecipeEntry<?> lastCrafted;
+    @Getter
+    private RecipeClickable lastCrafted;
 
     private boolean craftCurrentScreen() {
         if (checkNull() || !enable.get()) return false;
@@ -176,12 +174,13 @@ public class FastCraft extends BaseModule {
     public void placeLastCraftingRecipe(
             HandledScreen<? extends AbstractRecipeScreenHandler> craftingScreen, boolean doCraft) {
         // var recipeBook = craftingScreen.getRecipeBookWidget();
-        RecipeEntry<?> last = lastCrafted;
+        RecipeClickable last = lastCrafted;
         if (last != null) {
-            mc.interactionManager.clickRecipe(craftingScreen.getScreenHandler().syncId, last, true);
+            last.place(craftingScreen.getScreenHandler(), true);
             if (doCraft) {
                 int maxCraft = 64;
-                for (Ingredient material : RecipeTasks.getIngredients(last)) {
+
+                for (Ingredient material : last.getIngredients()) {
                     for (ItemStack val :
                             RecipeTasks.streamIngredientOptions(material).toList()) {
                         maxCraft = Math.min(maxCraft, val.getMaxCount());
@@ -191,7 +190,7 @@ public class FastCraft extends BaseModule {
                 craftAtSlotIndex(craftingScreen, getDisplayItemStack(), maxCraft, slot);
             }
         } else {
-            Debug.chat("Crafting History Is Empty");
+            logI18N("message.module.fast-craft.history-empty");
         }
     }
 
@@ -226,7 +225,7 @@ public class FastCraft extends BaseModule {
 
     private ItemStack getDisplayItemStack() {
         if (lastCrafted != null) {
-            return RecipeTasks.getRecipeResult(lastCrafted);
+            return lastCrafted.getResultItem();
         } else {
             return new ItemStack(Items.BARRIER);
         }

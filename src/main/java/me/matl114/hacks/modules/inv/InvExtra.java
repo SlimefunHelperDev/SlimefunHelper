@@ -27,7 +27,6 @@ import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.KeyCode;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ScreenUtils;
 import me.matl114.utils.collections.Point;
@@ -44,7 +43,6 @@ import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 
 public class InvExtra extends BaseModule {
@@ -642,7 +640,7 @@ public class InvExtra extends BaseModule {
             if (slot != null) {
                 if (slot.inventory instanceof PlayerInventory) {
                     if (slot.getIndex() >= 36) {
-                        Debug.chat("Invalid slot for player Inventory", slot.getIndex());
+                        logI18N("message.module.inv-extra.invalid-player-slot", slot.getIndex());
                     } else {
                         if (ViaFabricPlusHooks.getInstance().isViaEnabled()
                                 && ViaFabricPlusHooks.getInstance()
@@ -654,16 +652,17 @@ public class InvExtra extends BaseModule {
                                     ViaProtocols.V1_21_2_TO_1_21_4, "pick_item".toUpperCase(Locale.ROOT));
                             wrapper.write("VAR_INT", slot.getIndex());
                             wrapper.scheduleSendToServer(ViaProtocols.V1_21_2_TO_1_21_4, true);
-                            Debug.chat("run pickup");
+                            logI18N("message.module.inv-extra.pickup-sent");
                         } else {
-                            Debug.chat("No Longer support this feat in version "
-                                    + ViaFabricPlusHooks.getInstance().getCurrentVersion());
+                            logI18N(
+                                    "message.module.inv-extra.unsupported-pickup-version",
+                                    ViaFabricPlusHooks.getInstance().getCurrentVersion());
                         }
                         // mc.interactionManager.pickFromInventory(slot.getIndex());
                     }
                     return true;
                 } else {
-                    Debug.chat("Invalid slot outside player Inventory");
+                    logI18N("message.module.inv-extra.invalid-outside-player-inventory");
                 }
             }
         }
@@ -674,7 +673,7 @@ public class InvExtra extends BaseModule {
         ClientPlayerEntity player = MinecraftClient.getInstance().player;
         if (player != null) {
             clearKeepedInventory();
-            Debug.chat(Text.literal("已清除界面历史记录"));
+            logI18N("message.module.inv-extra.history-cleared");
         }
     }
 

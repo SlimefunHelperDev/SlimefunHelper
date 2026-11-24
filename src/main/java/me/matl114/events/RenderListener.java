@@ -9,6 +9,7 @@ import me.matl114.events.annotations.ExtraArgs;
 import me.matl114.events.annotations.Modifiable;
 import me.matl114.events.channels.EventChannel;
 import me.matl114.events.channels.EventChannelDispatcher;
+import me.matl114.events.impl.ItemModel;
 import me.matl114.events.impl.Render2D;
 import me.matl114.events.impl.Render3D;
 import me.matl114.events.impl.RenderScreen;
@@ -19,8 +20,6 @@ import me.matl114.utils.Debug;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.Particle;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
@@ -71,13 +70,10 @@ public class RenderListener {
         }
     }
 
-    public static BakedModel getCustomModelOf(Identifier identifier) {
-        BakedModel model = mc.getBakedModelManager().getModel(identifier);
-        if (model == null || model == mc.getBakedModelManager().getMissingModel()) {
-            return null;
-        } else {
-            return model;
-        }
+    public static ItemModel getCustomModelOf(Identifier identifier) {
+        net.minecraft.client.render.item.model.ItemModel model =
+                mc.getBakedModelManager().getItemModel(identifier);
+        return model == mc.getBakedModelManager().missingItemModel ? null : new ItemModel(model);
     }
 
     public static final String RESOURCE_SPECIAL_VARIANT = "fabric_resource";

@@ -57,7 +57,6 @@ import net.minecraft.network.packet.s2c.play.ChunkSentS2CPacket;
 import net.minecraft.network.packet.s2c.play.StartChunkSendS2CPacket;
 import net.minecraft.network.packet.s2c.query.PingResultS2CPacket;
 import net.minecraft.particle.ParticleEffect;
-import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.TagKey;
@@ -443,7 +442,7 @@ public class Listener {
 
     @Getter
     @Broadcast
-    private static final EventChannel<RecipeEntry<?>> clickCraftingRecipe = new EventChannel<>();
+    private static final EventChannel<RecipeClickable> clickCraftingRecipe = new EventChannel<>();
 
     // packet events
     @Cancelable

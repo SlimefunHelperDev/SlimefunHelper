@@ -4,7 +4,8 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import me.matl114.events.Listener;
-import me.matl114.hacks.utils.recipes.NetworkRecipeWrap;
+import me.matl114.events.impl.RecipeClickable;
+import me.matl114.hacks.utils.recipes.NetworkRecipe;
 import me.matl114.hacks.utils.recipes.RecipeIngredient;
 import me.matl114.hacks.utils.recipes.WrapRecipe;
 import net.minecraft.client.MinecraftClient;
@@ -105,6 +106,21 @@ public class RecipeTasks {
 
     public static ItemStack getRecipeResult(RecipeEntry<?> recipeEntry) {
         return recipeEntry.value().getResult(MinecraftClient.getInstance().world.getRegistryManager());
+    }
+
+    public static Optional<WrapRecipe> lookupRecipe(RecipeClickable clickable) {
+        if (clickable instanceof WrapRecipe entry) {
+            return Optional.of(entry);
+        } else {
+            NetworkRecipeId recipeId = clickable.getInternalId().orElse(null);
+            if (recipeId != null) {
+                return CACHE.values().stream()
+                        .filter(s -> Objects.equals(recipeId, s.getInternalId().orElse(null)))
+                        .findFirst();
+            } else {
+                return Optional.empty();
+            }
+        }
     }
 
     static {
