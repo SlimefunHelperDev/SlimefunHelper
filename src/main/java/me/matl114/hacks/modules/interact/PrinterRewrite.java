@@ -24,7 +24,9 @@ import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
-import me.matl114.hacks.utils.WoodVariantUtils;
+import me.matl114.hacks.utils.SimilarBlockUtils;
+import me.matl114.hacks.utils.config.EntryPrimitiveMap;
+import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
@@ -45,6 +47,7 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.*;
@@ -109,6 +112,20 @@ public class PrinterRewrite extends BaseModule {
 
     public final FlagRef similarPrint =
             flagBuilder(litematicaPrinterRewrite.add("similar-print")).build();
+
+    public final FlagRef canReplaceBlock =
+            flagBuilder(litematicaPrinterRewrite.add("can-replace-block")).build();
+
+    public final NBTRef<EntryPrimitiveMap<Block, EntrySet<Block>>> replacingBlock = builder(
+                    litematicaPrinterRewrite.add("replacing-block"),
+                    EntryPrimitiveMap.<Block, EntrySet<Block>>parameter())
+            .defaultValue(new EntryPrimitiveMap<>(
+                    Registries.BLOCK,
+                    EntrySet.TYPE.<EntrySet<Block>>cast(),
+                    Map.of(),
+                    new EntrySet<>(Registries.BLOCK, Set.of())))
+            .show(canReplaceBlock::get)
+            .build();
 
     public List<Vec3i> blocksSeq = new ArrayList<>();
 
@@ -219,9 +236,11 @@ public class PrinterRewrite extends BaseModule {
                     BlockState state = litematicaWorld.getBlockState(checkPos);
                     if (!state.isAir()) {
                         BlockState clientState = mc.world.getBlockState(checkPos);
-                        if (similarPrint.get()
-                                && WoodVariantUtils.isSimilarWoodBlock(clientState.getBlock(), state.getBlock())) {
-                            state = WoodVariantUtils.copyProperties(state, clientState.getBlock());
+                        if (isManualReplacement(state.getBlock(), clientState.getBlock())
+                                || (similarPrint.get()
+                                        && SimilarBlockUtils.isSimilarBlock(
+                                                clientState.getBlock(), state.getBlock()))) {
+                            state = SimilarBlockUtils.copyProperties(state, clientState.getBlock());
                         }
                         if (supportReplace.get()
                                 && clientState != state
@@ -308,6 +327,24 @@ public class PrinterRewrite extends BaseModule {
         return entry == null ? -1 : entry.index();
     }
 
+    private List<Block> getManualReplacements(Block target) {
+        if (!canReplaceBlock.get()) {
+            return List.of();
+        }
+        EntrySet<Block> set = replacingBlock.get().getEntryValue(target);
+        return set == null
+                ? List.of()
+                : set.list().stream()
+                        .filter(block -> block != target && block != Blocks.AIR)
+                        .toList();
+    }
+
+    private boolean isManualReplacement(Block target, Block placed) {
+        return canReplaceBlock.get()
+                && target != placed
+                && getManualReplacements(target).contains(placed);
+    }
+
     public void putCanNotPlace(BlockPos pos) {
         //        placeFailureBlocks.add(pos);
         drawOutlines.submit(MathUtils.getBlockBox(pos), renderFailColor.get().withAlpha(255));
@@ -327,12 +364,22 @@ public class PrinterRewrite extends BaseModule {
         }
         int idx = supplyBlocks(needBlock);
         if (idx == -1) {
-            if (similarPrint.get()) {
-                for (Block variant : WoodVariantUtils.getSimilarWoodBlocks(needBlock)) {
+            Block originalBlock = needBlock;
+            for (Block variant : getManualReplacements(originalBlock)) {
+                int variantIdx = supplyBlocks(variant);
+                if (variantIdx != -1) {
+                    needBlock = variant;
+                    targetState = SimilarBlockUtils.copyProperties(targetState, variant);
+                    idx = variantIdx;
+                    break;
+                }
+            }
+            if (idx == -1 && similarPrint.get()) {
+                for (Block variant : SimilarBlockUtils.getSimilarBlocks(originalBlock)) {
                     int variantIdx = supplyBlocks(variant);
                     if (variantIdx != -1) {
                         needBlock = variant;
-                        targetState = WoodVariantUtils.copyProperties(targetState, variant);
+                        targetState = SimilarBlockUtils.copyProperties(targetState, variant);
                         idx = variantIdx;
                         break;
                     }

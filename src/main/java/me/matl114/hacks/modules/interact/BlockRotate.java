@@ -394,6 +394,25 @@ public class BlockRotate extends BaseModule {
             return deceive;
         }
 
+        if (block instanceof SignBlock || block instanceof HangingSignBlock) {
+            int rotation = targetState.get(Properties.ROTATION);
+            float yaw = MathHelper.wrapDegrees(RotationPropertyHelper.toDegrees(rotation) - 180.0F);
+            boolean attached = block instanceof HangingSignBlock && targetState.get(HangingSignBlock.ATTACHED);
+            int currentRotation = (block instanceof SignBlock || attached)
+                    ? RotationPropertyHelper.fromYaw(currentServerYaw + 180.0F)
+                    : RotationPropertyHelper.fromDirection(
+                            Direction.fromHorizontalDegrees(currentServerYaw).getOpposite());
+            deceive.rotation = deceive.rotation.withYaw(yaw);
+            deceive.yawForce = currentRotation != rotation;
+            if (replacing) {
+                Direction support = block instanceof SignBlock ? Direction.DOWN : Direction.UP;
+                deceive.rotation = deceive.rotation.withPitch(
+                        Rotation.from(EntityUtils.directionToPitchYaw(support)).pitch());
+                deceive.pitchForce = EntityUtils.pitchYawToDirection(currentServerPitch, currentServerYaw) != support;
+            }
+            return deceive;
+        }
+
         if (block instanceof WallMountedBlock) {
             if (targetState.get(WallMountedBlock.FACE) == BlockFace.FLOOR
                     || targetState.get(WallMountedBlock.FACE) == BlockFace.CEILING) {
