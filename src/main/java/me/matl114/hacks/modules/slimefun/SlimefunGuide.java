@@ -87,7 +87,7 @@ public class SlimefunGuide extends BaseModule {
     public void openCraftTypeMenu(RecipeDatabase.CraftingType type) {
         if (handleNotEnable()) return;
         SlimefunTasks.openOrSwitch(SlimefunEntryListScreen.recipeEntry(SlimefunTasks.getAllRecipes().values().stream()
-                .filter(i -> Objects.equals(i.rid(), type.id()))
+                .filter(i -> Objects.equals(i.recipeType(), type.id()))
                 .map(RecipeEntry.class::cast)
                 .toList()));
     }
@@ -206,7 +206,7 @@ public class SlimefunGuide extends BaseModule {
             myEntry = myCache
                     .values() // RecipeTasks.getRecipeByType(type1)
                     .stream()
-                    .filter(i -> Objects.equals(i.rid(), type))
+                    .filter(i -> Objects.equals(i.recipeType(), type))
                     .map(RecipeEntry.class::cast)
                     //  .map(i->(RecipeEntry)myCache.get(i.id()))
                     //  .filter(Objects::nonNull)
@@ -214,7 +214,7 @@ public class SlimefunGuide extends BaseModule {
         } else {
 
             myEntry = SlimefunTasks.getAllRecipes().values().stream()
-                    .filter(i -> i.rid().equals(type))
+                    .filter(i -> i.recipeType().equals(type))
                     .toList();
         }
         if (myEntry.isEmpty()) return;

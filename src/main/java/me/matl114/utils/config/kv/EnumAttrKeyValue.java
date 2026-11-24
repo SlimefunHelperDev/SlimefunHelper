@@ -190,10 +190,11 @@ public class EnumAttrKeyValue<T> extends BaseAttrKeyValue<T> {
                 MutableBoolean show = new MutableBoolean(false);
                 subScreen.addDrawableChild(factory.createElement(
                         IconElement.statedGuiPredicate(
-                                Constants.EXPAND_GUI_ON_SPRITE,
-                                Constants.EXPAND_GUI_OFF_SPRITE,
-                                ButtonAction.run(() -> show.setValue(!show.booleanValue())),
-                                (eee) -> show.booleanValue()),
+                                        Constants.EXPAND_GUI_ON_SPRITE,
+                                        Constants.EXPAND_GUI_OFF_SPRITE,
+                                        ButtonAction.run(() -> show.setValue(!show.booleanValue())),
+                                        (eee) -> show.booleanValue())
+                                .setGuiTextureInset(2),
                         null,
                         null,
                         dx - dy,
