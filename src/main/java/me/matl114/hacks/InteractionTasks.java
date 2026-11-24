@@ -680,6 +680,23 @@ public class InteractionTasks {
             stateFilter = hit -> matchesDirectionalPlacement(placeTargetBlock, targetState, hit);
         } else if (block instanceof WallHangingSignBlock) {
             stateFilter = hit -> matchesDirectionalPlacement(placeTargetBlock, targetState, hit);
+        } else if (block instanceof SignBlock) {
+            stateFilter = hit -> hit.getBlockPos().equals(placeTargetBlock) || hit.getSide() == Direction.UP;
+        } else if (block instanceof HangingSignBlock) {
+            boolean targetAttached = targetState.get(HangingSignBlock.ATTACHED);
+            float targetYaw = MathHelper.wrapDegrees(
+                    RotationPropertyHelper.toDegrees(targetState.get(HangingSignBlock.ROTATION)) - 180.0F);
+            boolean attachedWithoutSneak = predictHangingSignAttached(placeTargetBlock, targetYaw, false);
+            Predicate<BlockHitResult> sideFilter =
+                    hit -> hit.getBlockPos().equals(placeTargetBlock) || hit.getSide() == Direction.DOWN;
+            if (targetAttached) {
+                stateFilter = sideFilter;
+                forceSneak = !attachedWithoutSneak;
+            } else if (attachedWithoutSneak) {
+                stateFilter = hit -> false;
+            } else {
+                stateFilter = hit -> !mc.player.shouldCancelInteraction() && sideFilter.test(hit);
+            }
         } else if (block instanceof WallBannerBlock) {
             stateFilter = hit -> matchesDirectionalPlacement(placeTargetBlock, targetState, hit);
         } else if (block instanceof VineBlock) {
@@ -813,6 +830,29 @@ public class InteractionTasks {
                     }
                     return null;
                 });
+    }
+
+    private static boolean predictHangingSignAttached(BlockPos pos, float yaw, boolean sneaking) {
+        BlockPos abovePos = pos.up();
+        BlockState aboveState = mc.world.getBlockState(abovePos);
+        Direction direction = Direction.fromHorizontalDegrees(yaw);
+        boolean attached =
+                !Block.isFaceFullSquare(aboveState.getCollisionShape(mc.world, abovePos), Direction.DOWN) || sneaking;
+        if (aboveState.isIn(BlockTags.ALL_HANGING_SIGNS) && !sneaking) {
+            if (aboveState.contains(WallHangingSignBlock.FACING)) {
+                Direction facing = aboveState.get(WallHangingSignBlock.FACING);
+                if (facing.getAxis().test(direction)) {
+                    attached = false;
+                }
+            } else if (aboveState.contains(HangingSignBlock.ROTATION)) {
+                Optional<Direction> aboveDirection =
+                        RotationPropertyHelper.toDirection(aboveState.get(HangingSignBlock.ROTATION));
+                if (aboveDirection.isPresent() && aboveDirection.get().getAxis().test(direction)) {
+                    attached = false;
+                }
+            }
+        }
+        return attached;
     }
 
     private static FlagEntry<BlockHitResult> createPlacementHitResult(
