@@ -24,6 +24,7 @@ import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
+import me.matl114.hacks.utils.WoodVariantUtils;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
@@ -105,6 +106,9 @@ public class PrinterRewrite extends BaseModule {
     public final FlagRef swingHand = builder(litematicaPrinterRewrite.add("swing-hand"), Boolean.class)
             .defaultValue(true)
             .build();
+
+    public final FlagRef similarPrint =
+            flagBuilder(litematicaPrinterRewrite.add("similar-print")).build();
 
     public List<Vec3i> blocksSeq = new ArrayList<>();
 
@@ -215,6 +219,10 @@ public class PrinterRewrite extends BaseModule {
                     BlockState state = litematicaWorld.getBlockState(checkPos);
                     if (!state.isAir()) {
                         BlockState clientState = mc.world.getBlockState(checkPos);
+                        if (similarPrint.get()
+                                && WoodVariantUtils.isSimilarWoodBlock(clientState.getBlock(), state.getBlock())) {
+                            state = WoodVariantUtils.copyProperties(state, clientState.getBlock());
+                        }
                         if (supportReplace.get()
                                 && clientState != state
                                 && !clientState.isAir()
@@ -319,8 +327,21 @@ public class PrinterRewrite extends BaseModule {
         }
         int idx = supplyBlocks(needBlock);
         if (idx == -1) {
-            putCanNotPlace(pos);
-            return false;
+            if (similarPrint.get()) {
+                for (Block variant : WoodVariantUtils.getSimilarWoodBlocks(needBlock)) {
+                    int variantIdx = supplyBlocks(variant);
+                    if (variantIdx != -1) {
+                        needBlock = variant;
+                        targetState = WoodVariantUtils.copyProperties(targetState, variant);
+                        idx = variantIdx;
+                        break;
+                    }
+                }
+            }
+            if (idx == -1) {
+                putCanNotPlace(pos);
+                return false;
+            }
         }
         var result = InteractionTasks.createSpecificStateHitResult(
                 mc.player.getFacing(), pos, targetState, useAirPlace, usePositionPlace);
