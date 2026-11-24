@@ -25,8 +25,10 @@ import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.SimilarBlockUtils;
-import me.matl114.hacks.utils.config.EntryPrimitiveMap;
-import me.matl114.hacks.utils.config.EntrySet;
+import me.matl114.hacks.utils.config.Holder;
+import me.matl114.hacks.utils.config.NBTTypes;
+import me.matl114.hacks.utils.config.PrimitiveList;
+import me.matl114.hacks.utils.config.PrimitiveMap;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
@@ -116,14 +118,15 @@ public class PrinterRewrite extends BaseModule {
     public final FlagRef canReplaceBlock =
             flagBuilder(litematicaPrinterRewrite.add("can-replace-block")).build();
 
-    public final NBTRef<EntryPrimitiveMap<Block, EntrySet<Block>>> replacingBlock = builder(
+    public final NBTRef<PrimitiveMap<Holder<Block>, PrimitiveList<Holder<Block>>>> replacingBlock = builder(
                     litematicaPrinterRewrite.add("replacing-block"),
-                    EntryPrimitiveMap.<Block, EntrySet<Block>>parameter())
-            .defaultValue(new EntryPrimitiveMap<>(
-                    Registries.BLOCK,
-                    EntrySet.TYPE.<EntrySet<Block>>cast(),
+                    PrimitiveMap.<Holder<Block>, PrimitiveList<Holder<Block>>>classType())
+            .defaultValue(new PrimitiveMap<>(
+                    NBTTypes.HOLDER_TYPE.cast(),
+                    NBTTypes.PRIMITIVE_LIST_TYPE.cast(),
                     Map.of(),
-                    new EntrySet<>(Registries.BLOCK, Set.of())))
+                    Holder.of(Registries.BLOCK, null),
+                    new PrimitiveList<>(NBTTypes.HOLDER_TYPE.cast(), List.of(), Holder.of(Registries.BLOCK, null))))
             .show(canReplaceBlock::get)
             .build();
 
@@ -331,12 +334,15 @@ public class PrinterRewrite extends BaseModule {
         if (!canReplaceBlock.get()) {
             return List.of();
         }
-        EntrySet<Block> set = replacingBlock.get().getEntryValue(target);
-        return set == null
-                ? List.of()
-                : set.list().stream()
-                        .filter(block -> block != target && block != Blocks.AIR)
+        for (var entry : replacingBlock.get().map().entrySet()) {
+            if (entry.getKey().entry() == target) {
+                return entry.getValue().list().stream()
+                        .map(Holder::entry)
+                        .filter(block -> block != null && block != target && block != Blocks.AIR)
                         .toList();
+            }
+        }
+        return List.of();
     }
 
     private boolean isManualReplacement(Block target, Block placed) {
