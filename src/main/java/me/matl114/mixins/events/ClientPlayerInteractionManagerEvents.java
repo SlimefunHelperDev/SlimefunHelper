@@ -9,6 +9,7 @@ import java.util.Optional;
 import me.matl114.accessors.access.PlayerInteractBlockC2SPacketAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.RecipeClickableImpl;
 import me.matl114.events.impl.SlotClickAction;
 import me.matl114.events.impl.UseItem;
 import me.matl114.events.impl.UseItemOnBlock;
@@ -52,7 +53,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
 
     @Inject(method = "clickRecipe", at = @At("HEAD"))
     public void onClickRecipe(int syncId, NetworkRecipeId recipeId, boolean craftAll, CallbackInfo ci) {
-        Listener.getClickCraftingRecipe().broadcast(recipeId);
+        Listener.getClickCraftingRecipe().broadcast(new RecipeClickableImpl(recipeId));
     }
 
     @Inject(

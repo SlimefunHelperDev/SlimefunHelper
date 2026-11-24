@@ -23,8 +23,6 @@ import me.matl114.hacks.utils.tasks.PressExecutor;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.ChatUtils;
-import me.matl114.utils.Debug;
 import me.matl114.utils.MathUtils;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -189,9 +187,7 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
 
     public boolean toggleMode() {
         controlMode.next();
-        Debug.chat(
-                ChatUtils.stringToText("&c[ElytraFlight] &fMode switch to"),
-                controlMode.get().getDisplay());
+        logI18N("message.module.elytra-flight.mode-switch", controlMode.get().getDisplay());
         return false;
     }
 

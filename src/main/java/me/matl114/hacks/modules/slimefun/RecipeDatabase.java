@@ -454,6 +454,16 @@ public class RecipeDatabase extends BaseModule {
             return finalizedIngredients;
         }
 
+        @Override
+        public String recipeType() {
+            return rid;
+        }
+
+        @Override
+        public String recipeId() {
+            return id;
+        }
+
         public RecipeIngredient[] ingredient() {
             RecipeIngredient[] items = new RecipeIngredient[9];
             for (int i = 0; i < finalizedIngredients.length; ++i) {
@@ -477,8 +487,8 @@ public class RecipeDatabase extends BaseModule {
         }
 
         public static final Codec<SlimefunRecipeEntry> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-                        Codec.STRING.optionalFieldOf("rid", "").forGetter(SlimefunRecipeEntry::rid),
-                        Codec.STRING.optionalFieldOf("id", "").forGetter(SlimefunRecipeEntry::id),
+                        Codec.STRING.optionalFieldOf("rid", "").forGetter(SlimefunRecipeEntry::recipeType),
+                        Codec.STRING.optionalFieldOf("id", "").forGetter(SlimefunRecipeEntry::recipeId),
                         Codec.list(InvTasks.CUSTOM_AMOUNT_ITEM_DATA_CODEC)
                                 .optionalFieldOf("ingredient", List.of())
                                 .forGetter(SlimefunRecipeEntry::getIngredientData),
