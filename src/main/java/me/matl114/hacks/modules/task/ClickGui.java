@@ -356,10 +356,11 @@ public class ClickGui extends BaseModule {
             boolean withTitle,
             ElementFactory displayFactory) {
         int width = layout.totalWidth();
-        DynamicListWidget listWidget = new DynamicListWidget(0, 0, width);
+        DynamicListWidget header = new DynamicListWidget(0, 0, width);
+        DynamicListWidget body = new DynamicListWidget(0, 0, width);
 
         if (withTitle) {
-            listWidget.addDrawableChild(ExecutableWidget.instance(0, 0, width, layout.buttonHeight())
+            header.addDrawableChild(ExecutableWidget.instance(0, 0, width, layout.buttonHeight())
                     .setElementHandler(displayFactory.createTitle(
                             TextProvider.of(getModuleName(baseModule)),
                             TooltipHandler.of(getModuleDescriptionTooltips(baseModule)))));
@@ -372,25 +373,24 @@ public class ClickGui extends BaseModule {
                 String prefix = entry.getKey();
                 if (shouldShowConfigSubGroupHead(prefix)) {
                     WidgetUtils.addConditionalWidgets(
-                            listWidget,
+                            body,
                             List.of(createConfigSubGroupHead(
                                     baseModule, prefix, metaData, entry.getValue(), layout, displayFactory)));
                 } else {
                     for (var configWidget : entry.getValue()) {
                         WidgetUtils.addConditionalWidgets(
-                                listWidget, List.of(createBaseModuleConfigurateRow(configWidget, layout)));
+                                body, List.of(createBaseModuleConfigurateRow(configWidget, layout)));
                     }
                 }
             }
         } else {
             for (var configWidget : editableConfigs) {
-                WidgetUtils.addConditionalWidgets(
-                        listWidget, List.of(createBaseModuleConfigurateRow(configWidget, layout)));
+                WidgetUtils.addConditionalWidgets(body, List.of(createBaseModuleConfigurateRow(configWidget, layout)));
             }
         }
         baseModule.addCustomWidgets(
-                listWidget::addDrawableChild, width, layout.buttonHeight(), layout.buttonBlank(), CONFIG_FACTORY);
-        return listWidget;
+                body::addDrawableChild, width, layout.buttonHeight(), layout.buttonBlank(), CONFIG_FACTORY);
+        return new HeaderListWidget(header, body);
     }
 
     public Map<String, List<WrapperConfigRef<?>>> collectConfigSubGroups(List<WrapperConfigRef<?>> editableConfigs) {
@@ -589,7 +589,7 @@ public class ClickGui extends BaseModule {
         List<Pair<String, ValueAccessor>> baritones = BaritoneHooks.getInstance().getAllSettings().entrySet().stream()
                 .map(entry -> Pair.of("widget.click-gui.baritone." + entry.getKey(), (ValueAccessor) entry.getValue()))
                 .toList();
-        var widget = WidgetUtils.createValueAccessorsEditScreen(
+        DrawableWidget widget = WidgetUtils.createValueAccessorsEditScreen(
                 Text.translatable("widget.click-gui.selection.Baritone"),
                 List::of,
                 (List) baritones,
@@ -599,17 +599,18 @@ public class ClickGui extends BaseModule {
         return WidgetUtils.createCenterScreenWidget(widget, width, height);
     }
 
-    public DynamicListWidget createConfigScreen(
+    public HeaderListWidget createConfigScreen(
             Text title,
             Supplier<List<Text>> titleTooltips,
             List<BaseModule.WrapperConfigRef<?>> configs,
             WidgetUtils.ConfigScreenLayout layout,
             ElementFactory factory) {
         int width = layout.totalWidth();
-        DynamicListWidget listWidget = new DynamicListWidget(0, 0, width);
+        DynamicListWidget header = new DynamicListWidget(0, 0, width);
+        DynamicListWidget body = new DynamicListWidget(0, 0, width);
 
         if (title != null) {
-            listWidget.addDrawableChild(ExecutableWidget.instance(0, 0, width, layout.buttonHeight())
+            header.addDrawableChild(ExecutableWidget.instance(0, 0, width, layout.buttonHeight())
                     .setElementHandler(factory.createTitle(TextProvider.of(title), TooltipHandler.of(titleTooltips))));
         }
 
@@ -620,10 +621,10 @@ public class ClickGui extends BaseModule {
                     DisplayWidget.instance(0, 0, width, layout.buttonBlank() + layout.buttonHeight()));
             keyValueRow.addDrawableChild(createKeyValueWidget(configWidget, layout, factory));
             WidgetUtils.addConditionalWidgets(
-                    listWidget, List.of(new ConditionalWidget(configWidget.showPredicate(), keyValueRow)));
+                    body, List.of(new ConditionalWidget(configWidget.showPredicate(), keyValueRow)));
         }
 
-        return listWidget;
+        return new HeaderListWidget(header, body);
     }
 
     private static SubScreenWidget createKeyValueWidget(

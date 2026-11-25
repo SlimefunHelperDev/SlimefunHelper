@@ -281,12 +281,12 @@ public class DynamicListWidget extends DrawableWidget implements SubSelectable {
     @Override
     public boolean isOver(double mouseX, double mouseY) {
         int yLevel = 0;
+        float textureScale = getTextureScale();
         for (var entry : children) {
-            float textureScale = getTextureScale();
             if (entry.isOver((mouseX - this.x()) / textureScale, ((mouseY - this.y()) / textureScale) - yLevel)) {
                 return true;
             }
-            yLevel += entry.height();
+            yLevel += entry.y() + entry.height();
         }
         return false;
     }
