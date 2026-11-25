@@ -1,7 +1,6 @@
-package me.matl114.mixins.fix;
+package me.matl114.mixins.hack;
 
 import me.matl114.accessors.interfaces.MetadataHolder;
-import me.matl114.hacks.RenderTasks;
 import me.matl114.hacks.modules.render.RenderOptimize;
 import net.minecraft.block.entity.SignBlockEntity;
 import net.minecraft.client.render.block.entity.AbstractSignBlockEntityRenderer;
@@ -14,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(AbstractSignBlockEntityRenderer.class)
-public abstract class SignBlockEntityRendererFixMixin {
+public abstract class AbstractSignBlockEntityRendererMixin {
 
     @Inject(
             method =
@@ -27,7 +26,7 @@ public abstract class SignBlockEntityRendererFixMixin {
             Vec3d vec3d,
             ModelCommandRenderer.CrumblingOverlayCommand crumblingOverlayCommand,
             CallbackInfo ci) {
-        RenderOptimize optimize = RenderTasks.getRenderOptimize();
+        RenderOptimize optimize = RenderOptimize.INSTANCE;
         if (optimize.enableBlockLabelRenderOpt.get()
                 && signBlockEntity instanceof MetadataHolder holder
                 && holder.getMetadata().get(optimize, RenderOptimize.KEY_RENDER_CONTROL)

@@ -349,14 +349,6 @@ public class ClickGui extends BaseModule {
         return createModuleSettingsList(baseModule, metaData, MODULE_CONFIG_LAYOUT, true, guiElementFactory);
     }
 
-    public DynamicListWidget createModuleSettingsList(
-            BaseModule baseModule,
-            ClickGuiMetaData metaData,
-            WidgetUtils.ConfigScreenLayout layout,
-            boolean withTitle) {
-        return createModuleSettingsList(baseModule, metaData, layout, withTitle, configElementFactory);
-    }
-
     private DynamicListWidget createModuleSettingsList(
             BaseModule baseModule,
             ClickGuiMetaData metaData,

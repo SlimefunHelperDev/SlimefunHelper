@@ -19,11 +19,14 @@ import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
+import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
 
@@ -113,6 +116,8 @@ public class InvHelper extends BaseModule {
             .defaultValue(new EntrySet<>(Registries.ITEM, List.of()))
             .build();
 
+    public final FlagRef dropChest = flagBuilder(drop.add("drop-chest")).build();
+
     Map<Hand, ItemStack> preTickItems = new EnumMap<>(Hand.class);
     int preTickSelected;
 
@@ -161,6 +166,36 @@ public class InvHelper extends BaseModule {
                         });
                         if (--total <= 0) {
                             return;
+                        }
+                    }
+                }
+                ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+                if (dropChest.get()
+                        && handler != mc.player.playerScreenHandler
+                        && !(handler instanceof CreativeInventoryScreen.CreativeScreenHandler)) {
+                    for (var re = 0; re < handler.slots.size(); ++re) {
+                        Slot slot = handler.slots.get(re);
+                        if (slot.inventory instanceof PlayerInventory) {
+                            break;
+                        }
+                        ItemStack stack = slot.getStack();
+                        if (!stack.isEmpty() && dropSet.contains(stack.getItem())) {
+                            int idx = re;
+                            InvTasks.getClickExecutor().execute(() -> {
+                                ItemStack stack2 = slot.getStack();
+                                if (!stack2.isEmpty() && dropSet.contains(stack2.getItem())) {
+                                    var handler2 = InvTasks.getCurrentServerScreenHandler(mc.player);
+                                    var slotIndex = handler2.getSlotIndex(slot.inventory, idx);
+                                    if (slotIndex.isPresent()) {
+                                        InvTasks.clickSlotAsync(slotIndex.getAsInt(), 1, SlotActionType.THROW);
+                                        return true;
+                                    }
+                                }
+                                return false;
+                            });
+                            if (--total <= 0) {
+                                return;
+                            }
                         }
                     }
                 }

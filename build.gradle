@@ -8,11 +8,29 @@ loom {
 	accessWidenerPath = file("src/main/resources/overrideList.accesswidener")
 }
 
-version = "${project.mod_version}"
+version = "beta-${project.mod_version}"
 group = project.maven_group
 
+def branchOutput = new ByteArrayOutputStream()
+try {
+	exec {
+		workingDir rootProject.projectDir
+		commandLine 'git', 'branch', '--show-current'
+		standardOutput = branchOutput
+		errorOutput = new ByteArrayOutputStream()
+		ignoreExitValue = true
+	}
+} catch (Exception ignored) {
+}
+
+def branchName = System.getenv('GITHUB_HEAD_REF') ?: System.getenv('GITHUB_REF_NAME') ?: System.getenv('BRANCH_NAME') ?: branchOutput.toString('UTF-8').trim()
+if (!branchName) {
+	branchName = 'unofficial'
+}
+def safeBranchName = branchName.replaceAll('[^A-Za-z0-9._-]', '-')
+
 base {
-	archivesName = "${project.archives_base_name}-${project.minecraft_version}"
+	archivesName = "${project.archives_base_name}-${safeBranchName}"
 }
 
 repositories {

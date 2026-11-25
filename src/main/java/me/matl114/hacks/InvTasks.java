@@ -46,8 +46,6 @@ import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 
@@ -105,9 +103,6 @@ public class InvTasks {
                 && getFastInv().enableLeftOne.get()) {
             //            Debug.info("quick move 1");
             if (!handler.getCursorStack().isEmpty()) {
-                Debug.chat(Text.literal("[left 1] ")
-                        .formatted(Formatting.RED)
-                        .append(Text.literal("cursor stack needs to be empty to apply left-one quickMove")));
                 return;
             }
             Slot slot = handler.getSlot(index);
@@ -714,7 +709,6 @@ public class InvTasks {
                         }
                     }
                 }
-                Debug.chat(Text.literal("Error while transfering itemStacks, which takes 10 more loop "));
             }
         }
     }
