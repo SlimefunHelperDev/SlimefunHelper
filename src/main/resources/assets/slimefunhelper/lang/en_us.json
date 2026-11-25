@@ -1830,6 +1830,8 @@
 	"hotkeys.open-menu.tooltips": "使用!!config open也可以打开",
 	"hotkeys.filter": "快捷键筛选",
 	"hotkeys.filter.tooltips": "留空显示全部；设置按键后，只显示包含至少一个相同按键的快捷键",
+	"hotkeys.name-filter": "名称筛选",
+	"hotkeys.name-filter.tooltips": "留空显示全部；否则只显示名称（支持拼音）匹配的快捷键",
 	"player-info.name-tag.enable": "玩家信息",
 	"player-info.name-tag.enable.tooltips": "彗星风格的NameTag",
 	"player-info.name-tag.show-player-head": "玩家头顶显示",
