@@ -24,6 +24,7 @@ import me.matl114.hacks.utils.move.AdjustmentSchedular;
 import me.matl114.hacks.utils.move.PathingSchedular;
 import me.matl114.hacks.utils.move.goal.*;
 import me.matl114.hacks.utils.render.RenderCollectors;
+import me.matl114.hacks.utils.tasks.TimerExecutor;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.KeyBindRef;
@@ -65,6 +66,8 @@ import net.minecraft.village.VillagerData;
 import net.minecraft.village.VillagerProfession;
 
 public class AutoLibrarian extends BaseModule {
+
+    private static final int MAX_LECTERN_REFRESH_WAIT_TICKS = 10 * 20;
 
     public AutoLibrarian() {
         super("AutoLibrarian");
@@ -227,6 +230,7 @@ public class AutoLibrarian extends BaseModule {
         targetWorkStationBase = null;
         hasOpened = false;
         lastMerchantScreenSyncId = -1;
+        waitingForLecternRefresh = false;
         pathingSchedular.disable();
     }
 
@@ -293,6 +297,10 @@ public class AutoLibrarian extends BaseModule {
     public void onPreInputEvent() {
         if (checkNull()) return;
         if (enable.get()) {
+            if (enchantments.get().map().isEmpty()) {
+                enable.set(false);
+                return;
+            }
             refreshTarget();
             if (targetVillager != null && targetWorkStationBase != null) {
                 tickRefreshEnchantment();
@@ -328,6 +336,8 @@ public class AutoLibrarian extends BaseModule {
     private int lastMerchantScreenSyncId = -1;
     private boolean currentAccepted = false;
     private boolean hasOpened = false;
+    private final TimerExecutor lecternRefreshTimer = new TimerExecutor();
+    private boolean waitingForLecternRefresh = false;
 
     public void tickRefreshEnchantment() {
         if (!(isRefreshTradeVillager(targetVillager))) {
@@ -362,9 +372,12 @@ public class AutoLibrarian extends BaseModule {
                     if (callback != null) {
                         Direction direction = MathUtils.getHorizontalFacing(
                                 targetWorkspace.toCenterPos().subtract(targetVillager.getPos()));
-                        Interact.INSTANCE.placeBlockStrict(
+                        if (Interact.INSTANCE.placeBlockStrict(
                                 targetWorkspace,
-                                Blocks.LECTERN.getDefaultState().with(HorizontalFacingBlock.FACING, direction));
+                                Blocks.LECTERN.getDefaultState().with(HorizontalFacingBlock.FACING, direction))) {
+                            lecternRefreshTimer.mark();
+                            waitingForLecternRefresh = true;
+                        }
                         callback.run();
                         return;
                     }
@@ -381,6 +394,26 @@ public class AutoLibrarian extends BaseModule {
             }
             return;
         }
+
+        if (Objects.equals(professionRegistryKey, VillagerProfession.NONE)) {
+            if (currentState.isOf(Blocks.LECTERN)) {
+                if (!waitingForLecternRefresh) {
+                    lecternRefreshTimer.mark();
+                    waitingForLecternRefresh = true;
+                }
+                if (lecternRefreshTimer.canRun(MAX_LECTERN_REFRESH_WAIT_TICKS)) {
+                    if (!Objects.equals(access.getCurrentMiningPos(), targetWorkspace)) {
+                        access.sendStartBreakPacket(targetWorkspace);
+                    }
+                    if (access.predictCurrentMiningProgressWithTool(ItemStack.EMPTY) >= 0.7) {
+                        mc.player.swingHand(Hand.MAIN_HAND);
+                        access.sendBreakPacket(true);
+                    }
+                }
+            }
+            return;
+        }
+        waitingForLecternRefresh = false;
 
         // refresh a trade
         if (Objects.equals(professionRegistryKey, VillagerProfession.LIBRARIAN)) {

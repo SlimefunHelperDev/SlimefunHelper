@@ -139,7 +139,7 @@ public class Airplace extends BaseModule {
         if (DisablerManager.INSTANCE.isGrimSelfCheckDisabled()) {
             targetPos = hitResult.getBlockPos();
         } else {
-            Debug.chat("[AirWall] 当前暂未禁用GrimSelfCheck,无法执行");
+            Debug.chat(Text.translatable("message.module.airplace.grim-self-check-required"));
         }
     }
 
@@ -213,22 +213,21 @@ public class Airplace extends BaseModule {
         clearFastWall();
         if (DisablerManager.INSTANCE.isGrimSelfCheckDisabled()) {
             if (!DisablerManager.INSTANCE.autoFlushPlaceQueue.get()) {
-                Debug.chat(
-                        "[AirWall] 请先在",
+                Debug.chat(Text.translatable(
+                        "message.module.airplace.auto-flush-required",
                         Text.translatable("config.index.disablers"),
-                        "中启用配置项: ",
-                        Text.translatable("disablers.auto-flush-multi-place-queue"));
+                        Text.translatable("disablers.auto-flush-multi-place-queue")));
                 return;
             }
             ItemStack usingItem = mc.player.getStackInHand(hand);
             if (usingItem.isEmpty()) return;
             if (usingItem.getCount() < 2) {
-                Debug.chat("[AirWall] 手上物品太少,无法执行,该模式下手上尽可能有足够多的方块");
+                Debug.chat(Text.translatable("message.module.airplace.not-enough-blocks"));
                 return;
             }
             int recommendCnt = Math.min(maxBatch.get(), 48);
             if (usingItem.getCount() < recommendCnt) {
-                Debug.chat("[AirWall] 提示: 我们推荐该模式手上最好有足够多(>= %d)的方块,当前数量可能会导致放置较慢".formatted(recommendCnt));
+                Debug.chat(Text.translatable("message.module.airplace.recommended-block-count", recommendCnt));
             }
             BlockPos startPos = hitResult.getBlockPos();
             Vec3d centerPos = startPos.toCenterPos();
@@ -255,7 +254,7 @@ public class Airplace extends BaseModule {
                 stateMachine = createStateMachine();
             }
         } else {
-            Debug.chat("[AirWall] 当前暂未禁用GrimSelfCheck,无法执行");
+            Debug.chat(Text.translatable("message.module.airplace.grim-self-check-required"));
         }
     }
 
@@ -270,12 +269,12 @@ public class Airplace extends BaseModule {
                         <= MathUtils.s2(mc.player.getBlockInteractionRange() + 1)) {
                     stateMachine.step();
                 } else {
-                    Debug.chat("[AirWall] 你移动的位置太多了, 终止任务");
+                    Debug.chat(Text.translatable("message.module.airplace.moved-too-far"));
                     currentTask = null;
                     stateMachine = null;
                 }
             } else {
-                Debug.chat("[AirWall] 手上的物品被切换了，终止任务");
+                Debug.chat(Text.translatable("message.module.airplace.item-switched"));
                 currentTask = null;
                 stateMachine = null;
             }
@@ -376,7 +375,7 @@ public class Airplace extends BaseModule {
             mc.interactionManager.sendSequencedPacket(
                     mc.world, (seq) -> new PlayerInteractBlockC2SPacket(currentTask.hand, hitResult, seq));
             currentTask = null;
-            Debug.chat("[AirWall] 任务完成");
+            Debug.chat(Text.translatable("message.module.airplace.task-complete"));
             return FAST_STATE_NONE;
         }
         return FAST_STATE_WAIT_300MS;
