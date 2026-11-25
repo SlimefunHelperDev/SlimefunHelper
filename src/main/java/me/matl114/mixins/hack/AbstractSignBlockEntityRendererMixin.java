@@ -1,4 +1,4 @@
-package me.matl114.mixins.fix;
+package me.matl114.mixins.hack;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Environment(EnvType.CLIENT)
 @Mixin(SignBlockEntityRenderer.class)
-public abstract class SignBlockEntityRendererFixMixin {
+public abstract class AbstractSignBlockEntityRendererMixin {
 
     @WrapWithCondition(
             method =

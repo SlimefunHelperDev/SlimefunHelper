@@ -184,7 +184,7 @@ public class InteractManager extends BaseModule {
         duringInputEvent = false;
     }
 
-    public void onInputEvent() {
+    public void onInputEvent(Event<Void> event) {
         if (checkNull()) return;
         duringCommand = true;
         try {
@@ -206,6 +206,8 @@ public class InteractManager extends BaseModule {
             if (holdUseTick == 0 || (holdUseTick > 0 && !mc.player.isUsingItem())) {
                 holdUseTick = -1;
                 KeyBindAccess.of(mc.options.useKey).resetKeyState();
+                // force run one tick of input
+                event.cancel(false);
                 if (holdUseCallback != null) {
                     holdUseCallback.run();
                     holdUseCallback = null;

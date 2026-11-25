@@ -101,7 +101,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                     elytraTweaks.add("no-kinetic-mode"), OptionalPrimitive.configEnum(NoKineticMode.class))
             .defaultValue(new OptionalPrimitive<>(
                     false, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(NoKineticMode.SILENT)))
-            .show(() -> !this.armorFly.get())
             .build();
 
     // todo: remove this shit,

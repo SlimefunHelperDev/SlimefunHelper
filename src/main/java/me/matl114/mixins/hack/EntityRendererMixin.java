@@ -1,4 +1,4 @@
-package me.matl114.mixins.fix;
+package me.matl114.mixins.hack;
 
 import me.matl114.hacks.RenderTasks;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(EntityRenderer.class)
-public abstract class EntityRenderStateFixMixin {
+public abstract class EntityRendererMixin {
     @Inject(
             method = "render",
             at =
