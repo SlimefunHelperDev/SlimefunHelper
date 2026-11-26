@@ -88,7 +88,8 @@ public class ServerScanner extends BaseModule {
             ContentDelegateWidget<ExecutableWidget> widget = new ContentDelegateWidget<>(0, 5, 50, 20);
             ExecutableWidget executableWidget = ExecutableWidget.instance(0, 0, 50, 20)
                     .setElementHandler(new ButtonElement(
-                            TextProvider.of(Text.literal("Scanner")), ButtonAction.run(this::openScannerScreen)));
+                            TextProvider.of(Text.translatable("widget.module.server-scanner.open")),
+                            ButtonAction.run(this::openScannerScreen)));
             widget.setContentDelegate(executableWidget);
             widget.addTo(mp);
             delegateWidget = new WeakReference<>(widget);
@@ -138,18 +139,21 @@ public class ServerScanner extends BaseModule {
                 new KeyValueInputWidget<>(240, 20, 80, 20, 30, limitSample.createKeyValue("Limit")));
         subScreenWidget.addDrawableChild(
                 new KeyValueInputWidget<>(320, 20, 40, 20, 20, randomRequest.createKeyValue("R"))
-                        .setTooltips(List.of(Text.literal("Random"))));
+                        .setTooltips(List.of(Text.translatable("widget.module.server-scanner.random"))));
         subScreenWidget.addDrawableChild(new KeyValueInputWidget<>(360, 20, 40, 20, 20, filter.createKeyValue("F"))
-                .setTooltips(List.of(Text.literal("Filter"))));
+                .setTooltips(List.of(Text.translatable("widget.module.server-scanner.filter"))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(200, 0, 40, 20)
                 .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.literal("Scan")), ButtonAction.run(this::startScanTask))));
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.scan")),
+                        ButtonAction.run(this::startScanTask))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(240, 0, 40, 20)
                 .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.literal("Stop")), ButtonAction.run(this::abortScanTask))));
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.stop")),
+                        ButtonAction.run(this::abortScanTask))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(280, 0, 40, 20)
                 .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.literal("AScan")), ButtonAction.run(this::startScanTaskAsync))));
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.async-scan")),
+                        ButtonAction.run(this::startScanTaskAsync))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(320, 0, 80, 20)
                 .setElementHandler(new LabelElement((s) -> logInfo, Colors.WHITE, TextAlign.MIDDLE)));
         return subScreenWidget;
@@ -158,26 +162,33 @@ public class ServerScanner extends BaseModule {
     public DrawableWidget createOutputWidget() {
         SubScreenWidget subScreenWidget = new SubScreenWidget(0, 300, 400, 60);
         subScreenWidget.addDrawableChild(DisplayWidget.instance(0, 10, 80, 20)
-                .setRenderHandler(
-                        new ButtonElement(TextProvider.of(Text.literal("Add Server")), ButtonAction.empty())));
+                .setRenderHandler(new ButtonElement(
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.add-server")),
+                        ButtonAction.empty())));
         ContentDelegateWidget<TextFieldWidget> textField = McWidgetHelpers.createTextFieldEditBox(
                 80, 10, 100, 20, s -> this.currentInputAdd = s, this.currentInputAdd);
         subScreenWidget.addDrawableChild(textField);
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(180, 10, 20, 20)
                 .setElementHandler(new ButtonElement(
-                                TextProvider.of(Text.literal("+").formatted(Formatting.BOLD)), ButtonAction.run(() -> {
+                                TextProvider.of(Text.translatable("widget.module.server-scanner.add-symbol")
+                                        .formatted(Formatting.BOLD)),
+                                ButtonAction.run(() -> {
                                     if (!currentInputAdd.isEmpty()) {
                                         refreshSingle(currentInputAdd);
-                                        logInfo("已添加 " + currentInputAdd);
+                                        logInfo(Text.translatable(
+                                                "message.module.server-scanner.added", currentInputAdd));
                                     }
                                 }))
-                        .withTooltips(TooltipHandler.of(List.of(Text.literal("Add Server"))))));
+                        .withTooltips(TooltipHandler.of(
+                                List.of(Text.translatable("widget.module.server-scanner.add-server"))))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(200, 10, 100, 20)
                 .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.literal("Refresh All")), ButtonAction.run(this::refreshServerList))));
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.refresh-all")),
+                        ButtonAction.run(this::refreshServerList))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(300, 10, 100, 20)
-                .setElementHandler(
-                        new ButtonElement(TextProvider.of(Text.literal("Copy Server List")), ButtonAction.run(() -> {
+                .setElementHandler(new ButtonElement(
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.copy-server-list")),
+                        ButtonAction.run(() -> {
                             JsonArray jsonArray = new JsonArray();
                             List<String> list = List.copyOf(this.scannedIps);
                             for (var str : list) {
@@ -210,23 +221,29 @@ public class ServerScanner extends BaseModule {
                             logInfo("已拷贝IP列表");
                         }))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(0, 30, 80, 20)
-                .setElementHandler(
-                        new ButtonElement(TextProvider.of(Text.literal("Remove Server")), ButtonAction.empty())));
+                .setElementHandler(new ButtonElement(
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.remove-server")),
+                        ButtonAction.empty())));
         ContentDelegateWidget<TextFieldWidget> textField2 = McWidgetHelpers.createTextFieldEditBox(
                 80, 30, 100, 20, s -> this.currentInputRemove = s, this.currentInputRemove);
         subScreenWidget.addDrawableChild(textField2);
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(180, 30, 20, 20)
                 .setElementHandler(new ButtonElement(
-                                TextProvider.of(Text.literal("-").formatted(Formatting.BOLD)), ButtonAction.run(() -> {
+                                TextProvider.of(Text.translatable("widget.module.server-scanner.remove-symbol")
+                                        .formatted(Formatting.BOLD)),
+                                ButtonAction.run(() -> {
                                     if (!currentInputRemove.isEmpty()) {
                                         removeAll(currentInputRemove);
-                                        logInfo("已移除 " + currentInputRemove);
+                                        logInfo(Text.translatable(
+                                                "message.module.server-scanner.removed", currentInputRemove));
                                     }
                                 }))
-                        .withTooltips(TooltipHandler.of(List.of(Text.literal("Remove Server"))))));
+                        .withTooltips(TooltipHandler.of(
+                                List.of(Text.translatable("widget.module.server-scanner.remove-server"))))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(200, 30, 100, 20)
-                .setElementHandler(
-                        new ButtonElement(TextProvider.of(Text.literal("Refresh Shown")), ButtonAction.run(() -> {
+                .setElementHandler(new ButtonElement(
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.refresh-shown")),
+                        ButtonAction.run(() -> {
                             List<String> refreshList = new ArrayList<>();
                             for (var entry : this.lastRenderTick.object2IntEntrySet()) {
                                 if (entry.getIntValue() > Tasks.getTick() - updateInterval) {
@@ -236,9 +253,11 @@ public class ServerScanner extends BaseModule {
                             refreshServerList(refreshList, 100);
                         }))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(300, 30, 100, 20)
-                .setElementHandler(new ButtonElement(TextProvider.of(Text.literal("Back")), ButtonAction.run(() -> {
-                    if (mc.currentScreen != null) mc.currentScreen.close();
-                }))));
+                .setElementHandler(new ButtonElement(
+                        TextProvider.of(Text.translatable("widget.module.server-scanner.back")),
+                        ButtonAction.run(() -> {
+                            if (mc.currentScreen != null) mc.currentScreen.close();
+                        }))));
 
         return subScreenWidget;
     }
@@ -247,8 +266,17 @@ public class ServerScanner extends BaseModule {
         logInfo = Text.of(message);
     }
 
+    public void logInfo(Text message) {
+        logInfo = message;
+    }
+
     public void warn(String message) {
-        logInfo = Text.literal(message).formatted(Formatting.YELLOW);
+        warn(Text.of(message));
+    }
+
+    public void warn(Text message) {
+        logInfo = Text.translatable("message.module.server-scanner.warning", message)
+                .formatted(Formatting.YELLOW);
     }
 
     private AtomicBoolean running = new AtomicBoolean(false);
@@ -256,14 +284,14 @@ public class ServerScanner extends BaseModule {
     public void startScanTask() {
         logInfo("");
         if (running.get()) {
-            warn("当前任务暂未结束");
+            warn(Text.translatable("message.module.server-scanner.task-not-finished"));
             return;
         }
         Debug.info("start scan with", ipField.get(), portRange1.get(), portRange2.get());
         int range1 = portRange1.get();
         int range2 = portRange2.get();
         if (range1 > range2) {
-            warn("PortA需要比PortB小");
+            warn(Text.translatable("message.module.server-scanner.invalid-port-range"));
             return;
         }
         String ipField = this.ipField.get();
@@ -275,7 +303,7 @@ public class ServerScanner extends BaseModule {
             InetSocketAddress address = new InetSocketAddress(ipField, range1);
             InetSocketAddress address2 = new InetSocketAddress(ipField, range2);
         } catch (Throwable e) {
-            warn("输入的IP地址格式有误");
+            warn(Text.translatable("message.module.server-scanner.invalid-ip"));
             return;
         }
         running.set(true);
@@ -327,14 +355,14 @@ public class ServerScanner extends BaseModule {
     public void startScanTaskAsync() {
         logInfo("");
         if (running.get()) {
-            warn("当前任务暂未结束");
+            warn(Text.translatable("message.module.server-scanner.task-not-finished"));
             return;
         }
         Debug.info("start scan with", ipField.get(), portRange1.get(), portRange2.get());
         int range1 = portRange1.get();
         int range2 = portRange2.get();
         if (range1 > range2) {
-            warn("PortA需要比PortB小");
+            warn(Text.translatable("message.module.server-scanner.invalid-port-range"));
             return;
         }
         String ipField = this.ipField.get();
@@ -345,7 +373,7 @@ public class ServerScanner extends BaseModule {
             InetSocketAddress address = new InetSocketAddress(ipField, range1);
             InetSocketAddress address2 = new InetSocketAddress(ipField, range2);
         } catch (Throwable e) {
-            warn("输入的IP地址格式有误");
+            warn(Text.translatable("message.module.server-scanner.invalid-ip"));
             return;
         }
         running.set(true);
@@ -577,7 +605,7 @@ public class ServerScanner extends BaseModule {
         }
         DrawableWidget inputWidget = createInputWidget();
         DrawableWidget outputWidget = createOutputWidget();
-        var screen = new GenericScreen(Text.literal("Server Scanner"), 400, 360) {
+        var screen = new GenericScreen(Text.translatable("widget.module.server-scanner.title"), 400, 360) {
             @Override
             protected void refreshWidgets() {
                 super.refreshWidgets();
@@ -645,13 +673,14 @@ public class ServerScanner extends BaseModule {
                         }))));
 
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(45, 0, 100, textHeight)
-                .setElementHandler(RawTextElement.instance(Text.literal(ip))
+                .setElementHandler(RawTextElement.instance(Text.translatable("widget.module.server-scanner.ip", ip))
                         .setAlignment(TextAlign.LEFT)
                         .withInputHandler(new ButtonElement(TextProvider.of(Text.empty()), ButtonAction.run(() -> {
                             mc.keyboard.setClipboard(ip);
                             logInfo("成功拷贝ip");
                         })))
-                        .withTooltips(TooltipHandler.of(List.of(Text.literal("Click to copy ip"))))));
+                        .withTooltips(TooltipHandler.of(
+                                List.of(Text.translatable("widget.module.server-scanner.copy-ip"))))));
         ServerInfo info = cachedPingResult.get(ip);
 
         if (info != null) {
@@ -686,10 +715,14 @@ public class ServerScanner extends BaseModule {
 
     private Text getStatusDisplay(ServerInfo.Status status) {
         return switch (status) {
-            case INITIAL, PINGING -> Text.literal("Pinging...").formatted(Formatting.WHITE);
-            case UNREACHABLE -> Text.literal("No Connection").formatted(Formatting.RED);
-            case SUCCESSFUL -> Text.literal("Available").formatted(Formatting.GREEN);
-            case INCOMPATIBLE -> Text.literal("Outdated").formatted(Formatting.YELLOW);
+            case INITIAL, PINGING -> Text.translatable("widget.module.server-scanner.status.pinging")
+                    .formatted(Formatting.WHITE);
+            case UNREACHABLE -> Text.translatable("widget.module.server-scanner.status.unreachable")
+                    .formatted(Formatting.RED);
+            case SUCCESSFUL -> Text.translatable("widget.module.server-scanner.status.available")
+                    .formatted(Formatting.GREEN);
+            case INCOMPATIBLE -> Text.translatable("widget.module.server-scanner.status.outdated")
+                    .formatted(Formatting.YELLOW);
         };
     }
 
@@ -698,9 +731,12 @@ public class ServerScanner extends BaseModule {
             return Text.empty();
         }
         if (serverInfo.players == null) {
-            return Text.literal("加载中...");
+            return Text.translatable("widget.module.server-scanner.loading");
         }
-        return Text.literal(serverInfo.players.online() + "/" + serverInfo.players.max())
+        return Text.translatable(
+                        "widget.module.server-scanner.player-count",
+                        serverInfo.players.online(),
+                        serverInfo.players.max())
                 .formatted(Formatting.GRAY);
     }
 
@@ -713,8 +749,8 @@ public class ServerScanner extends BaseModule {
 
     private List<Text> getServerInfoHover(ServerInfo serverInfo) {
         List<Text> list = new ArrayList<>();
-        list.add(Text.literal("服务器协议号:" + serverInfo.protocolVersion));
-        list.add(Text.literal("服务器玩家:"));
+        list.add(Text.translatable("widget.module.server-scanner.protocol-version", serverInfo.protocolVersion));
+        list.add(Text.translatable("widget.module.server-scanner.players"));
         list.addAll(serverInfo.playerListSummary);
         return list;
     }
