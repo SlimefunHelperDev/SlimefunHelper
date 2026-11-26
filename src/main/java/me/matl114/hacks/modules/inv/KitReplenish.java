@@ -19,7 +19,6 @@ import me.matl114.gui.WidgetUtils;
 import me.matl114.gui.basic.*;
 import me.matl114.gui.complex.config.ListModifyWidget;
 import me.matl114.gui.interfaces.ElementFactory;
-import me.matl114.gui.presets.lists.ListEntryWidgetController;
 import me.matl114.gui.presets.single.CenterScreen;
 import me.matl114.gui.presets.single.ConfirmingWidgetScreen;
 import me.matl114.hacks.InteractionTasks;
@@ -1786,15 +1785,19 @@ public class KitReplenish extends BaseModule {
         int index = kitMap.index();
         MutableObject<MutableRecord> indexOf =
                 new MutableObject<>((index >= 0 && index < records.size()) ? records.get(index) : null);
-        ListEntryWidgetController mutableList = ListEntryWidgetController.mutable(
-                records,
-                () -> MutableRecord.of(Kit.KEYS, Kit.EMPTY),
-                (v) -> createEditWidget(indexOf, records, v, factory),
-                45,
-                250);
         ConfirmingWidgetScreen confirmScreen = new ConfirmingWidgetScreen(
                 Text.translatable("widget.kit-manager.open-kit-list.title"),
-                (screen) -> new ListModifyWidget(mutableList, 0, 0, 330, screen.getContentHeight()),
+                (screen) -> new ListModifyWidget<>(
+                        records,
+                        () -> MutableRecord.of(Kit.KEYS, Kit.EMPTY),
+                        (elementFactory, value) -> createEditWidget(indexOf, records, value, elementFactory),
+                        45,
+                        250,
+                        factory,
+                        0,
+                        0,
+                        330,
+                        screen.getContentHeight()),
                 () -> true,
                 () -> {
                     List<Kit> newKits =

@@ -24,7 +24,6 @@ import me.matl114.gui.elements.IconElement;
 import me.matl114.gui.elements.LabelElement;
 import me.matl114.gui.elements.MultiLineTextElement;
 import me.matl114.gui.elements.RawTextElement;
-import me.matl114.gui.presets.lists.ListEntryWidgetController;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.managers.Configs;
@@ -95,7 +94,6 @@ public class ServerScanner extends BaseModule {
         }
     }
     // todo: optimize
-    private ListEntryWidgetController listEntryController;
     private final StringRef ipField = new StringRef("");
     private final IntRef portRange1 = new IntRef(0);
     private final IntRef portRange2 = new IntRef(0);
@@ -441,12 +439,9 @@ public class ServerScanner extends BaseModule {
     }
 
     public void clearScanResult() {
-        if (listEntryController != null) {
-            // clear controller first because if ip is clear, then dirty mark will not work
-            listEntryController.clear();
-        }
         cachedPingResult.clear();
         scannedIps.clear();
+        if (selectWidget != null) selectWidget.resync();
         saveServerList();
     }
 
@@ -494,9 +489,7 @@ public class ServerScanner extends BaseModule {
         mc.execute(() -> {
             if (scannedIps.removeIf(s -> s.startsWith(ip))) {
                 saveServerList();
-                if (listEntryController != null) {
-                    listEntryController.resync();
-                }
+                if (selectWidget != null) selectWidget.resync();
             }
         });
     }
@@ -515,8 +508,8 @@ public class ServerScanner extends BaseModule {
             for (var i = 0; i < scannedIps.size(); ++i) {
                 if (Objects.equals(ip, scannedIps.get(i))) {
                     has = true;
-                    if (listEntryController != null) {
-                        listEntryController.update(i);
+                    if (selectWidget != null) {
+                        selectWidget.resync();
                     } else {
                         break;
                     }
@@ -524,9 +517,7 @@ public class ServerScanner extends BaseModule {
             }
             if (!has) {
                 scannedIps.add(ip);
-                if (listEntryController != null) {
-                    listEntryController.update(scannedIps.size() - 1);
-                }
+                if (selectWidget != null) selectWidget.resync();
                 saveServerList();
             }
         });
@@ -536,11 +527,11 @@ public class ServerScanner extends BaseModule {
         info.setStatus(ServerInfo.Status.UNREACHABLE);
         mc.execute(() -> {
             cachedPingResult.put(ip, info);
-            if (listEntryController != null) {
+            if (selectWidget != null) {
                 for (var i = 0; i < scannedIps.size(); ++i) {
                     if (Objects.equals(ip, scannedIps.get(i))) {
-                        if (listEntryController != null) {
-                            listEntryController.update(i);
+                        if (selectWidget != null) {
+                            selectWidget.resync();
                         } else {
                             break;
                         }
@@ -564,16 +555,25 @@ public class ServerScanner extends BaseModule {
         lastRenderTick.clear();
     }
 
-    private ListModifyWidget selectWidget;
+    private ListModifyWidget<String> selectWidget;
 
     public void openScannerScreen() {
         saveServerList();
         closeResources();
         // use single instance,
-        if (listEntryController == null || selectWidget == null) {
-            listEntryController = ListEntryWidgetController.mutable(
-                    scannedIps, this::createCurrentInputServer, this::createJoinServerWidget, 40, 310);
-            selectWidget = new ListModifyWidget(listEntryController, 0, 40, 390, 260).appendAddButton(false);
+        if (selectWidget == null) {
+            selectWidget = new ListModifyWidget<>(
+                            scannedIps,
+                            this::createCurrentInputServer,
+                            (factory, ip) -> createJoinServerWidget(ip),
+                            40,
+                            310,
+                            me.matl114.gui.interfaces.DefaultElementFactory.INSTANCE,
+                            0,
+                            40,
+                            390,
+                            260)
+                    .appendAddButton(false);
         }
         DrawableWidget inputWidget = createInputWidget();
         DrawableWidget outputWidget = createOutputWidget();
