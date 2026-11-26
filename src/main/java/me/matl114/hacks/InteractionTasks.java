@@ -98,7 +98,7 @@ public class InteractionTasks {
             mc.player.setYaw(storePY.y);
             return actionResult.isAccepted();
         } else {
-            LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, false);
+            LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, true);
             return false;
         }
     }

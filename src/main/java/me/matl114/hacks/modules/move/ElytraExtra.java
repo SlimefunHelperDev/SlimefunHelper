@@ -1708,7 +1708,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                     requestedAlgorithm,
                     requestedMotion,
                     !mc.player.hasNoGravity(),
-                    motion.algorithm() != null,
                     0);
         }
         overrideElytraMotion = null;
@@ -1816,7 +1815,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         }
 
         NoKineticMode mode = getActiveNoKineticMode();
-        if (mode == NoKineticMode.ROTATE_FIX && mc.player.isFallFlying() && !hasPendingFallFlyingReset()) {
+        if (mc.player.isFallFlying() && mode == NoKineticMode.ROTATE_FIX && !hasPendingFallFlyingReset()) {
             boolean canControl = anyAliveRocket();
             Vec3d movement = player.getVelocity().multiply(4);
             Vec3d simulatedMovement = MovTasks.simulateMovement(player, player.getPos(), movement, false);
@@ -2333,10 +2332,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     @Override
     public void postModify(Event<LegalMovementManager> movementManagerEvent) {
         ClientPlayerEntity player = movementManagerEvent.context.playerStatus.entity;
-        boolean willHitWall = getActiveNoKineticMode() == NoKineticMode.POST_ROTATE
+        if (player.isFallFlying()
+                && getActiveNoKineticMode() == NoKineticMode.POST_ROTATE
                 && (!hasPendingFallFlyingReset() || isThisTickGlideMovementServerSideGlide())
-                && willHitWallOnNextGlidingTick(player);
-        if (willHitWall && getActiveNoKineticMode() == NoKineticMode.POST_ROTATE) {
+                && willHitWallOnNextGlidingTick(player)) {
             if (!player.isUsingItem() && !SpearEnhance.isHoldingSpear(player)) {
                 if (anyAliveRocket()) {
                     LegacySnapRotManager.INSTANCE.requestPostRotateYaw(PlayerStateManager.INSTANCE.lastYaw + 180);
@@ -2462,7 +2461,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     @Override
     public void applyBeforeMovementPacketModify(Event<LegalMovementManager> movementManagerEvent) {
         ClientPlayerEntity player = movementManagerEvent.context.playerStatus.entity;
-        if (getActiveNoKineticMode() == NoKineticMode.SILENT && !hasPendingFallFlyingReset()) {
+        if (player.isFallFlying() && getActiveNoKineticMode() == NoKineticMode.SILENT && !hasPendingFallFlyingReset()) {
             boolean triggerKinetic = willHitWallOnNextGlidingTick(player);
             if (triggerKinetic) {
                 movementManagerEvent.context.markForResetRot();
@@ -2656,34 +2655,35 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             @Nullable Al algorithm,
             @Nullable Vec3d motion,
             boolean applyGravity,
-            boolean offsetPitch,
             int priority) {
         if (requestedRotation.hasRotate()) {
             RotationManager.INSTANCE.push(
                     RotationManager.ofDirection(requestedRotation).priority(priority));
         }
-        pushAxisLimitTask(algorithm, motion, applyGravity, offsetPitch);
+        pushAxisLimitTask(algorithm, motion, applyGravity);
     }
 
-    public void pushAxisLimitTask(
-            @Nullable Al algorithm, @Nullable Vec3d motion, boolean applyGravity, boolean offsetPitch) {
+    public void pushAxisLimitTask(@Nullable Al algorithm, @Nullable Vec3d motion, boolean applyGravity) {
         RotationManager.INSTANCE.push(RotationManager.ofDirection(me.matl114.hacks.utils.move.Rotation.EMPTY)
                 .priority(Integer.MAX_VALUE)
                 .preTick((rotation, player, matchRaycast) -> {
-                    if (offsetPitch
+                    if (motion != null
+                            && motion.length() > 1E-4
                             && player.getPitch() == PlayerStateManager.INSTANCE.lastPitch
                             && player.getYaw() == PlayerStateManager.INSTANCE.lastYaw) {
-                        player.setPitch(player.getPitch() + (Tasks.getTick() % 2 == 0 ? 0.01F : -0.01F));
+                        if (player.getPitch() > 89.9) {
+                            player.setPitch(player.getPitch() - 0.01F);
+                        } else if (player.getPitch() < -89.9) {
+                            player.setPitch(player.getPitch() + 0.01F);
+                        } else {
+                            player.setPitch(player.getPitch() + (Tasks.getTick() % 2 == 0 ? 0.01F : -0.01F));
+                        }
                     }
                     if (motion != null) {
                         player.setVelocity(
                                 applyAxisLimit(algorithm, motion, player.getPitch(), player.getYaw(), applyGravity));
                     }
                 }));
-    }
-
-    public Vec3d applyFireworkLimit(Vec3d currentMotion, float pitch, float yaw) {
-        return currentMotion;
     }
 
     public static enum MotionMode implements ConfigEnum {
