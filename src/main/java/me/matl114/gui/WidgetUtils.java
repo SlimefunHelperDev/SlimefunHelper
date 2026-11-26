@@ -43,7 +43,7 @@ public class WidgetUtils {
         DrawableWidget current = drawable;
         while (true) {
             if (current instanceof SubSelectable subScreen) {
-                current = subScreen.getSelected();
+                current = subScreen.getSelectedWidget();
             } else if (current instanceof ContentDelegateWidget delegate
                     && delegate.getDelegate() instanceof DrawableWidget draw) {
                 current = draw;
@@ -59,7 +59,7 @@ public class WidgetUtils {
         DrawableWidget current = drawable;
         while (true) {
             if (current instanceof SubSelectable subScreen) {
-                var selected = subScreen.getSelected();
+                var selected = subScreen.getSelectedWidget();
                 layers.add(current);
                 current = selected;
             } else if (current instanceof ContentDelegateWidget delegate
