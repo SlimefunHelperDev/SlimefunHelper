@@ -167,6 +167,10 @@ public class KitReplenish extends BaseModule {
 
     private Transaction transaction = null;
 
+    public boolean hasReplenishTask() {
+        return transaction != null;
+    }
+
     private boolean enderChestRequest = false;
     private ShulkerBoxRequest shulkerBoxRequest = null;
 
@@ -429,6 +433,9 @@ public class KitReplenish extends BaseModule {
                 }
             }
             if (ChestHistory.isEnderChest(mc.currentScreen)) {
+                if (transaction != null && transaction.usedEnderChestPos == null) {
+                    transaction.usedEnderChestPos = findCurrentOpenEnderChest();
+                }
                 if (log.get()) {
                     logI18N("message.kit-manager.kit-replenish.success.open-ender-chest");
                 }
@@ -439,6 +446,7 @@ public class KitReplenish extends BaseModule {
                 }
                 BlockPos pos = findCurrentOpenEnderChest();
                 if (pos != null) {
+                    if (transaction != null) transaction.usedEnderChestPos = pos.toImmutable();
                     if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(pos))
                         Interact.INSTANCE.interactBlock(InteractionTasks.createHitResult(pos, mc.player.getPos()));
                 } else {
@@ -455,6 +463,12 @@ public class KitReplenish extends BaseModule {
                             Runnable callback = InvExtra.INSTANCE.swapItemToHand(
                                     stackEnderChest.index(), false, GhostHandMode.INV_SWAP);
                             if (callback != null) {
+                                if (transaction != null) {
+                                    transaction.usedEnderChestPos =
+                                            re.getFirst().toImmutable();
+                                    transaction.placedEnderChestPos =
+                                            re.getFirst().toImmutable();
+                                }
                                 Interact.INSTANCE.interactBlock(re.getSecond());
                                 callback.run();
                             } else {
@@ -520,6 +534,7 @@ public class KitReplenish extends BaseModule {
                     int slot = slotIndex;
                     Runnable runnable = InvExtra.INSTANCE.swapInventorySlotToHand(slot);
                     if (runnable != null) {
+                        if (transaction != null) transaction.currentShulkerPos = pos.toImmutable();
                         Interact.INSTANCE.interactBlock(
                                 shulkerBoxRequest.placePos().get().getSecond());
                         runnable.run();
@@ -1457,6 +1472,8 @@ public class KitReplenish extends BaseModule {
         static final int STAGE_COMPLETE = 9;
         static final int STAGE_FAIL = 10;
         BlockPos currentShulkerPos;
+        BlockPos usedEnderChestPos;
+        BlockPos placedEnderChestPos;
         String name;
         Rule rule = Rule.DEFAULT;
         Inventory inventory;
@@ -1469,6 +1486,18 @@ public class KitReplenish extends BaseModule {
         Map<ReplenishTemplate, Integer> overwhelmSummary = new LinkedHashMap<>();
         public CompletableFuture<Transaction> future = new CompletableFuture<>();
         int stage;
+
+        public BlockPos getUsedEnderChestPos() {
+            return usedEnderChestPos;
+        }
+
+        public BlockPos getCurrentShulkerPos() {
+            return currentShulkerPos;
+        }
+
+        public BlockPos getPlacedEnderChestPos() {
+            return placedEnderChestPos;
+        }
 
         private void createSummary() {
             int from = rule.from();
@@ -1543,6 +1572,32 @@ public class KitReplenish extends BaseModule {
         public boolean isCompleted() {
             return stage >= STAGE_COMPLETE;
         }
+
+        public boolean isSuccessful() {
+            return stage == STAGE_COMPLETE;
+        }
+    }
+
+    public CompletableFuture<Transaction> submitReplenish(
+            @Nonnull Inventory inventory, @Nonnull String name, @Nonnull Rule rule, boolean useEnderChest) {
+        if (checkNull()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Minecraft player is not ready"));
+        }
+        if (transaction != null && !transaction.isCompleted()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("A replenish transaction is active"));
+        }
+        clearReplenishingTask();
+        shulkerBoxRequest = null;
+        enderChestRequest = false;
+        timeoutEnderChest = -1;
+        Kit kit = Kit.fromItem(name, InventoryUtils.getInventoryEntries(inventory), inventory.size(), rule);
+        transaction = new Transaction();
+        transaction.setKit(kit);
+        transaction.setUseEnderChest(useEnderChest);
+        if (mc.player.currentScreenHandler instanceof ShulkerBoxScreenHandler) {
+            transaction.stage = Transaction.STAGE_APPLY_INV;
+        }
+        return transaction.future;
     }
 
     public Kit getCurrentKit() {

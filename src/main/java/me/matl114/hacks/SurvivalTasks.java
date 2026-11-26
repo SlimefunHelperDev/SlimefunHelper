@@ -76,6 +76,9 @@ public class SurvivalTasks {
     private static BaritoneFix baritoneFix;
 
     @Getter
+    private static ElytraReplenish elytraReplenish;
+
+    @Getter
     public static XaeroHelper xaeroHelper;
 
     @Getter
@@ -103,6 +106,7 @@ public class SurvivalTasks {
         featureLabel = new FeatureLabel().register(m);
         pathManager = new PathManager().register(m);
         baritoneFix = new BaritoneFix().register(m);
+        elytraReplenish = new ElytraReplenish().register(m);
         xaeroHelper = new XaeroHelper().register(m);
         xaeroMapScanner = new XaeroMapScanner().register(m);
     }

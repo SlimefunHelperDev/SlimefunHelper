@@ -252,10 +252,24 @@ public class MineExtra extends BaseModule {
         return result != null ? result : defaultEntry;
     }
 
+    /**
+     * 按 fast-break 设置得到的默认鬼手模式：开启鬼手挖掘时为优先模式，否则为空（只用手持物）。
+     */
+    public Optional<GhostHandMode> getDefaultGhostHand() {
+        return ghostHandMine.get() ? Optional.of(ghostHandPreferredMode.get()) : Optional.empty();
+    }
+
     public IndexEntry<ItemStack> getGhostHandMiningTool(BlockState currentState, boolean attributeSwap) {
-        IndexEntry<ItemStack> defaultEntry = InventoryUtils.getSelectedItem();
-        if (!ghostHandMine.get()) {
-            return defaultEntry;
+        return getGhostHandMiningTool(currentState, attributeSwap, getDefaultGhostHand());
+    }
+
+    /**
+     * 选择挖掘工具：{@code useGhostHand} 为空时只用手持物，否则在背包里找最快的工具。
+     */
+    public IndexEntry<ItemStack> getGhostHandMiningTool(
+            BlockState currentState, boolean attributeSwap, Optional<GhostHandMode> useGhostHand) {
+        if (useGhostHand.isEmpty()) {
+            return InventoryUtils.getSelectedItem();
         }
         return getBestMiningToFor(currentState, GhostHandMode.INV_SWAP, attributeSwap);
     }
