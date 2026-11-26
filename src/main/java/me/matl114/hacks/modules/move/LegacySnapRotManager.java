@@ -40,6 +40,11 @@ public class LegacySnapRotManager extends BaseModule implements LegalMovementMan
                 Integer.MIN_VALUE);
     }
 
+    public void requestPostRotate(Vec3d rot) {
+        Vec2f py = EntityUtils.rotationToPitchYaw(rot.normalize());
+        requestPostRotate(py.x, py.y);
+    }
+
     public void requestPostRotate(float pitch, float yaw) {
         postPitchYaw = new Rotation(pitch, yaw);
     }

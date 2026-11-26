@@ -109,6 +109,10 @@ public abstract class BaritoneHooks implements IHooks {
     public static final EventChannel<BaritoneFuture> landingEvent = new EventChannel<>();
 
     @Getter
+    @Cancelable
+    public static final EventChannel<BlockPos> elytraPrePathingEvent = new EventChannel<>();
+
+    @Getter
     @Broadcast
     public static final EventChannel<BlockPos> elytraPathingEvent = new EventChannel<>();
 

@@ -1,7 +1,10 @@
 package me.matl114.hacks.modules.move;
 
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import javax.annotation.Nullable;
 import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -17,8 +20,10 @@ import me.matl114.hacks.utils.config.NBTTypes;
 import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.WrapEnum;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
+import me.matl114.hacks.utils.move.ElytraLandingController;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
+import me.matl114.hacks.utils.survival.ElytraReplenishManager;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.command.MainCommand;
@@ -34,7 +39,11 @@ import me.matl114.utils.commands.params.SimpleCommandArgs;
 import me.matl114.utils.commands.params.api.CommandExecution;
 import me.matl114.utils.commands.params.types.ExecutePos;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.EnterReconfigurationS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
 import net.minecraft.util.math.BlockPos;
@@ -44,6 +53,7 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Vector3d;
 
 public class TravellingControl extends BaseModule implements LegalMovementManager.MovementModifier {
+
     public final ModulePath travellingControl = makePath(Configs.MOV_CONFIG, "travelling-control");
     public final ModulePath pitch40 = travellingControl.add("pitch-40");
     public final ModulePath motionFly = travellingControl.add("motion-fly");
@@ -71,6 +81,13 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
 
     //    public FlagRef enable = flagBuilder(travellingControl.add("enable")).build();
     private TravelDelegate travelDelegate = (v) -> true;
+    // Created lazily: its PathingSchedular needs SchedularSettings, which is registered after this module.
+    private ElytraReplenishManager replenishManager;
+    private final ElytraLandingController landingController = new ElytraLandingController();
+    private ReplenishFlow replenishFlow = ReplenishFlow.IDLE;
+    private Optional<Vec3d> replenishTarget;
+    private Type replenishType;
+
     public KeyBindRef hotkey = hotkey(travellingControl.add("toggle-auto-speed"))
             .defaultValue(new MultiKeyBind())
             .registerHotkey(HotKeyUtils.wrapAsHandler(this::toggleTravelAuto))
@@ -129,7 +146,31 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             .build();
 
     public FlagRef replenishWithoutFireworks = flagBuilder(fireworkGlide.add("replenish-without-fireworks"))
-            .show(() -> controlType.get().isIn(Type.ELYTRA_FIREWORK_GLIDE))
+            .show(() -> controlType
+                    .get()
+                    .isIn(
+                            Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                            Type.ELYTRA_GRIM_FLY40, Type.ELYTRA_FIREWORK_GLIDE))
+            .build();
+
+    public IntRef replenishTotemThreshold = builder(fireworkGlide.add("replenish-totem-threshold"), IntRef.TYPE)
+            .defaultValue(ElytraReplenishManager.DEFAULT_TOTEM_THRESHOLD)
+            .validator(Configs.intRange(0, 9))
+            .show(() -> controlType
+                    .get()
+                    .isIn(
+                            Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                            Type.ELYTRA_GRIM_FLY40, Type.ELYTRA_FIREWORK_GLIDE))
+            .build();
+
+    public IntRef replenishElytraDurability = builder(fireworkGlide.add("replenish-elytra-durability"), IntRef.TYPE)
+            .defaultValue(10)
+            .validator(Configs.intRange(1, 10000))
+            .show(() -> controlType
+                    .get()
+                    .isIn(
+                            Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                            Type.ELYTRA_GRIM_FLY40, Type.ELYTRA_FIREWORK_GLIDE))
             .build();
 
     public IntRef void2Arg = builder(motionFly.add("void-2-dup-packet"), IntRef.TYPE)
@@ -245,6 +286,12 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         }
     }
 
+    private enum ReplenishFlow {
+        IDLE,
+        LANDING,
+        REPLENISHING
+    }
+
     public static enum Type implements ConfigEnum {
         ELYTRASKY, // 原 ELYTRA
         ELYTRA_PITCH40,
@@ -274,6 +321,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 Listener.getPacketPreHandlePoint().getChannel(PlayerPositionLookS2CPacket.class),
                 this::onPlayerPositionLook);
         registerListener(Listener.getPreTick(), this::onTick);
+        registerListener(Listener.getPreHandleInputEvents(), this::onPreInput);
     }
 
     private TravelDelegate updateMode(Type type) {
@@ -307,6 +355,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         if (currentReconfiguration && mc.player != null) {
             currentReconfiguration = false;
         }
+        if (tickReplenishFlow()) return;
         if (travelTask != null) {
             if (checkState(travelTask)) {
                 return;
@@ -326,6 +375,119 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 }
             }
         }
+    }
+
+    private void onPreInput(Event<Void> event) {
+        if (checkNull()) return;
+        if (replenishManager != null) replenishManager.tick();
+    }
+
+    private ElytraReplenishManager replenishManager() {
+        if (replenishManager == null) {
+            replenishManager = new ElytraReplenishManager();
+        }
+        return replenishManager;
+    }
+
+    private boolean needsReplenish() {
+        return replenishWithoutFireworks.get()
+                && travelTask != null
+                && !travelTask.shouldNotRun()
+                && travelDelegate instanceof AbstractElytraGlideProgress
+                && mc.player != null
+                && mc.player.isFallFlying()
+                && (!hasElytraBudget() || (usesFireworks() && ElytraExtra.INSTANCE.findRocket() == null));
+    }
+
+    // Durability triggers when summed remaining glide durability across carried elytras drops below the budget
+    // (about one durability per second of gliding).
+    private boolean hasElytraBudget() {
+        if (mc.player == null) return false;
+        int remainingGlideDurability = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = mc.player.getInventory().getStack(i);
+            if (stack.isEmpty() || !stack.isOf(Items.ELYTRA)) continue;
+            if (stack.get(DataComponentTypes.UNBREAKABLE) != null || !stack.isDamageable()) return true;
+            remainingGlideDurability += Math.max(0, stack.getMaxDamage() - stack.getDamage() - 1);
+        }
+        ItemStack offhand = mc.player.getInventory().getStack(40);
+        if (!offhand.isEmpty() && offhand.isOf(Items.ELYTRA)) {
+            if (offhand.get(DataComponentTypes.UNBREAKABLE) != null || !offhand.isDamageable()) return true;
+            remainingGlideDurability += Math.max(0, offhand.getMaxDamage() - offhand.getDamage() - 1);
+        }
+        ItemStack chest = mc.player.getEquippedStack(EquipmentSlot.CHEST);
+        if (!chest.isEmpty() && chest.isOf(Items.ELYTRA)) {
+            if (chest.get(DataComponentTypes.UNBREAKABLE) != null || !chest.isDamageable()) return true;
+            remainingGlideDurability += Math.max(0, chest.getMaxDamage() - chest.getDamage() - 1);
+        }
+        return remainingGlideDurability >= replenishElytraDurability.get();
+    }
+
+    private boolean usesFireworks() {
+        Type type = controlType.get();
+        return type == Type.ELYTRA_FIREWORK_GLIDE
+                || (type.isIn(Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED, Type.ELYTRA_GRIM_FLY40)
+                        && pitch40FireworkPullup.get());
+    }
+
+    private boolean tickReplenishFlow() {
+        switch (replenishFlow) {
+            case IDLE:
+                if (!needsReplenish()) return false;
+                replenishTarget = travelTask.pos0;
+                replenishType = controlType.get();
+                logI18NSub("Travel", "message.module.travelling-control.replenish.start");
+                onTravelCancel();
+                replenishFlow = ReplenishFlow.LANDING;
+                landingController.start();
+                return true;
+            case LANDING:
+                ElytraLandingController.Status status = landingController.tick();
+                if (status == ElytraLandingController.Status.LANDED) {
+                    logI18NSub("Travel", "message.module.travelling-control.replenish.landed");
+                    replenishFlow = ReplenishFlow.REPLENISHING;
+                    replenishManager()
+                            .start(() -> true, replenishTotemThreshold.get())
+                            .whenComplete((v, error) -> onReplenishDone(error));
+                } else if (status == ElytraLandingController.Status.FAILED) {
+                    logI18NSub("Travel", "message.module.travelling-control.replenish.landing-failed");
+                    replenishFlow = ReplenishFlow.IDLE;
+                }
+                return true;
+            case REPLENISHING:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void onReplenishDone(@Nullable Throwable error) {
+        if (error instanceof CompletionException completionException) {
+            error = completionException.getCause();
+        }
+        if (error instanceof CancellationException) {
+            replenishFlow = ReplenishFlow.IDLE;
+            return;
+        }
+        replenishFlow = ReplenishFlow.IDLE;
+        if (error != null) {
+            logI18NSub("Travel", "message.module.travelling-control.replenish.failed");
+            return;
+        }
+        logI18NSub("Travel", "message.module.travelling-control.replenish.complete");
+        if (controlType.get() != replenishType) {
+            controlType.set(replenishType);
+        }
+        travelMode(replenishTarget);
+    }
+
+    private boolean cancelReplenishFlow() {
+        if (replenishFlow == ReplenishFlow.IDLE) return false;
+        landingController.cancel();
+        replenishManager().cancel(new CancellationException("travel replenish cancelled"));
+        replenishFlow = ReplenishFlow.IDLE;
+        logI18NSub("Travel", "message.module.travelling-control.replenish.cancelled");
+        return true;
     }
 
     public void bootStrapTravelCommand(MainCommand mainCommand) {
@@ -377,6 +539,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             logI18NSub("Travel", "message.module.travelling-control.start-new-task.cancel-current");
             onTravelCancel();
         }
+        cancelReplenishFlow();
         if (parsedCoord == null) return;
         travelMode(Optional.of(parsedCoord));
         if (travelTask == null) {
@@ -389,6 +552,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         if (checkNull()) return;
         checkSelf();
         if (travelTask == null) {
+            if (cancelReplenishFlow()) return;
             logI18NSub("Travel", "message.module.travelling-control.start-new-task.start-auto");
             travelMode(Optional.empty());
         } else {
@@ -735,6 +899,10 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             if (mc.player.isFallFlying()) {
                 dangerousNoFallFlyingTick = 0;
             } else {
+                // Cannot start gliding in a fluid: swim up and keep requesting takeoff until airborne.
+                if (mc.player.isTouchingWater() || mc.player.isInLava()) {
+                    PlayerInputManager.INSTANCE.addJumpModifier(0, true, 1);
+                }
                 ElytraExtra.INSTANCE.autoTakeoff();
                 handleReFly();
             }
@@ -1568,6 +1736,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
     }
 
     public void onTravelCancel() {
+        cancelReplenishFlow();
         TravelInfo lastInfo = travelTask;
         if (lastInfo != null) {
             lastInfo.stop = true;

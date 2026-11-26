@@ -15,12 +15,9 @@ import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.ChatUtils;
-import me.matl114.utils.Debug;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
@@ -74,9 +71,10 @@ public class MineArua extends BaseModule {
             BlockPos pos = refreshMineAruaTarget();
             if (pos != this.cachePosition) {
                 if (pos != null) {
-                    Debug.chat(Text.literal("[Mine Arua] Redirect mine target ")
-                            .append(ChatUtils.getDisplayedLocation(Vec3d.of(pos)))
-                            .formatted(Formatting.GREEN));
+                    logI18NSub(
+                            "Mine Arua",
+                            "message.module.mine-arua.redirect-mine-target",
+                            ChatUtils.getDisplayedLocation(Vec3d.of(pos)));
                 }
                 this.cachePosition = pos;
                 lastRefreshTick = Tasks.getTick();

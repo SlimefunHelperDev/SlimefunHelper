@@ -429,8 +429,7 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                                 .priority(Integer.MAX_VALUE)
                                 .preTick((rotation, player2, matchRaycast) -> player2.setVelocity(requestedMotion)));
                     } else {
-                        ElytraExtra.INSTANCE.pushAxisLimitTask(
-                                motion.algorithm(), motion.movement(), !noGravity, useAutoRescale.get());
+                        ElytraExtra.INSTANCE.pushAxisLimitTask(motion.algorithm(), motion.movement(), !noGravity);
                     }
                 } else if (!shouldRotate
                         && freezeWhenSetup.get()
@@ -450,7 +449,7 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                     RotationManager.INSTANCE.push(RotationManager.ofDirection(requestedRotation)
                             .priority(motionMode.get() == ElytraExtra.MotionMode.VOID ? -1 : Integer.MIN_VALUE + 1));
                     if (motionMode.get() == ElytraExtra.MotionMode.VOID || !shouldControl) {
-                        ElytraExtra.INSTANCE.pushAxisLimitTask(null, null, false, useAutoRescale.get());
+                        ElytraExtra.INSTANCE.pushAxisLimitTask(null, null, false);
                     }
                 }
                 if (shouldControl || shouldControlRotation) {

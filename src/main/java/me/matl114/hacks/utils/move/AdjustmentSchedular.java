@@ -21,12 +21,14 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec2f;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 @Accessors(fluent = true, chain = true)
 public class AdjustmentSchedular {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
     private static final double EDGE_STEP = 1E-2;
     private static final double LINE_LENGTH = 0.8;
+    private static final double VERTICAL_TOLERANCE = 0.3D;
 
     @Setter
     @Getter
@@ -68,6 +70,7 @@ public class AdjustmentSchedular {
         if (target == null) {
             return;
         }
+        @Nullable Boolean verticalInput = verticalInput(player, target);
 
         Vec3d playerCenter = player.getPos();
         renderCollector.submit(
@@ -82,10 +85,16 @@ public class AdjustmentSchedular {
         if (!MathUtils.isInBox(playerCenter.subtract(target), range)) {
             return;
         }
+        if (Math.abs(playerCenter.x - target.x) < availableRange
+                && Math.abs(playerCenter.z - target.z) < availableRange) {
+            submitVerticalModifier(verticalInput);
+            return;
+        }
 
         Vec3d direction = opposite ? playerCenter.subtract(target) : target.subtract(playerCenter);
         Vec3d flatDirection = new Vec3d(direction.x, 0, direction.z);
         if (flatDirection.lengthSquared() < 1.0E-8) {
+            submitVerticalModifier(verticalInput);
             return;
         }
 
@@ -110,8 +119,38 @@ public class AdjustmentSchedular {
             modifier = buildWasdModifier(player, renderDirection);
         }
         if (modifier != null) {
+            if (verticalInput != null) {
+                modifier = verticalInput ? modifier.jump(true) : modifier.sneak(true);
+            }
             PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
+        } else {
+            submitVerticalModifier(verticalInput);
         }
+    }
+
+    /** In water or lava, hold jump to rise and sneak to sink so the player meets the target Y. */
+    @Nullable
+    private Boolean verticalInput(ClientPlayerEntity player, Vec3d target) {
+        if (opposite || (!player.isTouchingWater() && !player.isInLava())) {
+            return null;
+        }
+        double dy = target.y - player.getY();
+        if (dy > VERTICAL_TOLERANCE) {
+            return true;
+        }
+        if (dy < -VERTICAL_TOLERANCE) {
+            return false;
+        }
+        return null;
+    }
+
+    private void submitVerticalModifier(@Nullable Boolean verticalInput) {
+        if (verticalInput == null) {
+            return;
+        }
+        PlayerInputManager.Modifier modifier = PlayerInputManager.Modifier.empty(0);
+        modifier = verticalInput ? modifier.jump(true) : modifier.sneak(true);
+        PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
     }
 
     private int countAdjacentXZCollisions(ClientPlayerEntity player, Vec3d direction) {

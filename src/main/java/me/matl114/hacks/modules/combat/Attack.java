@@ -55,7 +55,6 @@ import net.minecraft.item.*;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
-import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.EntityHitResult;
@@ -981,7 +980,7 @@ public class Attack extends BaseModule {
                 maceAttack = true;
                 int maceThreshold = (useExactAttack ? 100 : 140);
                 if (maceHeight.get().getValue() > maceThreshold) {
-                    Debug.chat(Text.literal("[Attack Bot] 当前参数中,不建议将MaceHack范围设置在%d以上!".formatted(maceThreshold)));
+                    logI18NSub("Attack Bot", "message.module.attack.mace-range-warning", maceThreshold);
                 }
             }
         }
@@ -1104,8 +1103,6 @@ public class Attack extends BaseModule {
         // , maxMace, true);
         //
         //            if(maceHeightMultiplier - minAvailableHeight > 1.5){
-        //                Debug.chat(Text.literal("Mace Attack Simulation: simulate height %.2f, target height:
-        // %.2f".formatted(maceHeightMultiplier, minAvailableHeight)).formatted(Formatting.GREEN));
         //                Vec3d top = movementStack.peekLast().vec3d();
         //                movementStack.addLast(MovTasks.MovInfo.createNoUpdate( top.add(0, maceHeightMultiplier,0)));
         //                movementStack.addLast(MovTasks.MovInfo.createNoUpdate(top.add(0, minAvailableHeight,0)));
@@ -1120,7 +1117,7 @@ public class Attack extends BaseModule {
             Vec3d playerPos = movementStack.peekLast().vec3d();
             // do not mace attack into water, water will reset fall distance
             if (mc.world.getBlockState(BlockPos.ofFloored(playerPos)).getBlock() == Blocks.WATER) {
-                Debug.chat(Text.literal("[Attack Bot] 目标攻击位置位于水中,无法执行MaceAttack!"));
+                logI18NSub("Attack Bot", "message.module.attack.mace-target-in-water");
                 return false;
             }
             double deltaY = target.getY() - playerPos.y;
@@ -1140,9 +1137,7 @@ public class Attack extends BaseModule {
             // maybe we should delete height redirect
             //
             if (maceHeightMultiplier - minAvailableHeight > 2.0) {
-                Debug.chat(Text.literal("[Attack Bot] Mace Attack Simulation: simulate height %.2f"
-                                .formatted(maceHeightMultiplier))
-                        .formatted(Formatting.GREEN));
+                logI18NSub("Attack Bot", "message.module.attack.mace-simulate-height", maceHeightMultiplier);
                 movementStack.addLast(MovTasks.MovInfo.createNoUpdate(playerPos.add(0, maceHeightMultiplier, 0)));
                 // Debug.info("add", playerPos.add(0, maceHeightMultiplier,0));
                 movementStack.addLast(MovTasks.MovInfo.createNoUpdate(playerPos.add(0, minAvailableHeight, 0)));
@@ -1222,14 +1217,13 @@ public class Attack extends BaseModule {
                     shouldMoveBackStack.addFirst(MovTasks.MovInfo.create(tpSequenceBack.get(i)));
                 }
                 //                if(maceHack.get() > 80){
-                //                    Debug.chat(Text.literal("[Attack Bot] 在精确攻击模式下,不建议将MaceHack设置在80以上!"));
                 //                }
 
                 // shouldMoveBackStack.addFirst(MovTasks.MovInfo.create(tpSequenceBack.get(0).add(0, 9E-8,0)));
                 // Debug.info(shouldMoveBackStack);
                 return true;
             } else {
-                Debug.chat("[Attack Bot] Exact Attack failed, fall back to common mode");
+                logI18NSub("Attack Bot", "message.module.attack.exact-failed-fallback");
             }
         }
         return vanillaSuccess;
@@ -1271,7 +1265,6 @@ public class Attack extends BaseModule {
                     shouldMoveBackStack.addFirst(MovTasks.MovInfo.createNotOnGround(vec));
                 }
                 //                if(tpAttackRange.get() >= 135){
-                //                    Debug.chat(Text.literal("[Attack Bot] 不建议将tpAttack范围设置在135以上!"));
                 //                }
                 return true;
             }

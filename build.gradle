@@ -11,19 +11,20 @@ loom {
 version = "beta-${project.mod_version}"
 group = project.maven_group
 
-def branchOutput = new ByteArrayOutputStream()
-try {
-	exec {
-		workingDir rootProject.projectDir
-		commandLine 'git', 'branch', '--show-current'
-		standardOutput = branchOutput
-		errorOutput = new ByteArrayOutputStream()
-		ignoreExitValue = true
+def branchName = System.getenv('GITHUB_HEAD_REF') ?: System.getenv('GITHUB_REF_NAME') ?: System.getenv('BRANCH_NAME')
+if (!branchName) {
+	try {
+		def gitProcess = new ProcessBuilder('git', 'branch', '--show-current')
+				.directory(rootProject.projectDir)
+				.redirectErrorStream(true)
+				.start()
+		def gitOutput = gitProcess.inputStream.getText('UTF-8').trim()
+		if (gitProcess.waitFor() == 0) {
+			branchName = gitOutput
+		}
+	} catch (Exception ignored) {
 	}
-} catch (Exception ignored) {
 }
-
-def branchName = System.getenv('GITHUB_HEAD_REF') ?: System.getenv('GITHUB_REF_NAME') ?: System.getenv('BRANCH_NAME') ?: branchOutput.toString('UTF-8').trim()
 if (!branchName) {
 	branchName = 'unofficial'
 }
@@ -196,7 +197,8 @@ jar {
 
 }
 tasks.named("runClient", JavaExec) {
-	jvmArgs("-XX:+AllowEnhancedClassRedefinition", "-XX:-OmitStackTraceInFastThrow"
+	jvmArgs("-XX:+AllowEnhancedClassRedefinition",
+			"-XX:+IgnoreUnrecognizedVMOptions"
 			, "-Dmixin.debug.export=true"
 			, "-Xmx6G", "-Xms3G"
 	)

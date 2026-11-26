@@ -119,7 +119,7 @@ public class SpearAttack extends BaseModule implements LegalMovementManager.Move
             return false;
         }
         if (spearMaxTp.get() < spearDistance.get()) {
-            Debug.chat("[Spear] 参数错误, MaxTp不能小于Distance");
+            logI18NSub("Spear", "message.module.spear-attack.invalid-max-tp-distance");
             currentWaitBackTick = 0;
             return true;
         }
@@ -164,9 +164,10 @@ public class SpearAttack extends BaseModule implements LegalMovementManager.Move
             // DO NOT SEND PACKET HERE
             ClientPlayerAccess.of(mc.player).setForceNoFall(false);
 
-            Debug.chat(Text.literal("[Spear] simulate delay %.2f"
-                            .formatted(playerPos.subtract(targetTpPos).dotProduct(direction)))
-                    .formatted(Formatting.GREEN));
+            logI18NSub(
+                    "Spear",
+                    "message.module.spear-attack.simulate-delay",
+                    playerPos.subtract(targetTpPos).dotProduct(direction));
             // Debug.info("target", targetTpPos);
             currentWaitBackTick = delay.get() + 1;
             mc.player.setPitch(playerPy.x);
@@ -175,7 +176,7 @@ public class SpearAttack extends BaseModule implements LegalMovementManager.Move
             return true;
             // todo: check if we can do 1tick move
         } else {
-            Debug.chat("[Spear] Too far to reach target");
+            logI18NSub("Spear", "message.module.spear-attack.too-far-to-reach-target");
             currentWaitBackTick = 0;
             return true;
         }
