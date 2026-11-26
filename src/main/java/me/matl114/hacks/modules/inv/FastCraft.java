@@ -36,6 +36,7 @@ import net.minecraft.network.packet.s2c.play.SetTradeOffersS2CPacket;
 import net.minecraft.recipe.Ingredient;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.AbstractCraftingScreenHandler;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.village.TradeOffer;
 import org.spongepowered.asm.mixin.Unique;
@@ -195,29 +196,19 @@ public class FastCraft extends BaseModule {
     }
 
     public void craftAtSlotIndex(HandledScreen<?> screen, ItemStack resultItem, int maxCraft, int slot) {
-        // Debug.info("What's wrong?",doCraft);
-
-        boolean dropCraft = this.dropCraft.get();
-        // Debug.info("Drop craft?",dropCraft);
         var handler = screen.getScreenHandler();
-        if (dropCraft) {
-            // do not use this
-            InvTasks.getClickExecutor().execute(() -> {
-                if (mc.interactionManager == null || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
-                    return false;
-                }
-                InvTasks.clickSlotAsync(slot, 1, SlotActionType.THROW);
-                return true;
-            });
-        } else {
-            InvTasks.getClickExecutor().execute(() -> {
-                if (mc.interactionManager == null || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
-                    return false;
-                }
-                InvTasks.clickSlotAsync(slot, 1, SlotActionType.QUICK_MOVE);
-                return true;
-            });
+        InvTasks.getClickExecutor().execute(() -> craftAtSlotIndex(handler, slot, dropCraft.get()));
+    }
+
+    public boolean craftAtSlotIndex(ScreenHandler handler, int slot, boolean dropCraft) {
+        if (mc.interactionManager == null
+                || mc.player == null
+                || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+            return false;
         }
+        mc.interactionManager.clickSlot(
+                handler.syncId, slot, 1, dropCraft ? SlotActionType.THROW : SlotActionType.QUICK_MOVE, mc.player);
+        return true;
     }
 
     @Getter
