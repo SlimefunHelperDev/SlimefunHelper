@@ -224,6 +224,13 @@ public abstract class ElytraProcessMixin {
         return original.call(instance);
     }
 
+    @Inject(method = "pathTo(Lnet/minecraft/util/math/BlockPos;)V", at = @At("HEAD"), require = 0, cancellable = true)
+    private void pathToPre(BlockPos par1, CallbackInfo ci) {
+        if (!BaritoneHooks.getElytraPrePathingEvent().fireEvent(par1)) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "pathTo(Lnet/minecraft/util/math/BlockPos;)V", at = @At("RETURN"), require = 0)
     private void pathTo(BlockPos par1, CallbackInfo ci) {
         BaritoneHooks.getElytraPathingEvent().broadcast(par1);

@@ -626,7 +626,8 @@ public class BuiltInCommand extends BaseModule {
     }
 
     private void onResource0(String name, List datas) {
-        Debug.chat(Text.translatable("message.command.sfh.resource.entries", name).formatted(Formatting.GREEN));
+        Debug.chat(
+                Text.translatable("message.command.sfh.resource.entries", name).formatted(Formatting.GREEN));
         for (var identifier1 : datas) {
             Debug.chat(identifier1);
         }
@@ -822,8 +823,7 @@ public class BuiltInCommand extends BaseModule {
                                         team.getColor() == null ? "" : team.getColor())
                                 .formatted(Formatting.GRAY));
                         Debug.chat(Text.translatable(
-                                        "message.command.sfh.info.team.friendly-fire",
-                                        team.isFriendlyFireAllowed())
+                                        "message.command.sfh.info.team.friendly-fire", team.isFriendlyFireAllowed())
                                 .formatted(Formatting.GRAY));
                         Debug.chat(Text.translatable(
                                         "message.command.sfh.info.team.show-invisible",
@@ -850,20 +850,20 @@ public class BuiltInCommand extends BaseModule {
                 if (entry != null) {
                     Debug.chat("查询到PlayerEntry");
                     Debug.chat(Text.translatable(
-                                    "message.command.sfh.info.player-entry.name",
-                                    VRecord.getName(entry.getProfile()))
+                                    "message.command.sfh.info.player-entry.name", VRecord.getName(entry.getProfile()))
                             .formatted(Formatting.GRAY));
                     Debug.chat(Text.translatable(
                                     "message.command.sfh.info.player-entry.uuid",
-                                    ChatUtils.getClickCopyTargetText(
-                                                    VRecord.getId(entry.getProfile()).toString())
+                                    ChatUtils.getClickCopyTargetText(VRecord.getId(entry.getProfile())
+                                                    .toString())
                                             .formatted(Formatting.GREEN))
                             .formatted(Formatting.GRAY));
                     Debug.chat(Text.translatable(
                                     "message.command.sfh.info.player-entry.property",
                                     createInfoDetailsHover(List.of(Text.translatable(
                                             "message.command.sfh.info.player-entry.property.value",
-                                            VRecord.getProperties(entry.getProfile()).toString()))))
+                                            VRecord.getProperties(entry.getProfile())
+                                                    .toString()))))
                             .formatted(Formatting.GRAY));
                     Debug.chat(Text.translatable(
                                     "message.command.sfh.info.player-entry.game-mode",
@@ -883,8 +883,7 @@ public class BuiltInCommand extends BaseModule {
                             "message.command.sfh.info.player-entry.skin-textures", entry.getSkinTextures()));
                     texts.add(Text.translatable("message.command.sfh.info.player-entry.session", entry.getSession()));
                     Debug.chat(Text.translatable(
-                                    "message.command.sfh.info.player-entry.more",
-                                    createInfoDetailsHover(texts))
+                                    "message.command.sfh.info.player-entry.more", createInfoDetailsHover(texts))
                             .formatted(Formatting.GRAY));
                 } else {
                     Debug.chat("该玩家没有PlayerEntry");
@@ -918,14 +917,15 @@ public class BuiltInCommand extends BaseModule {
                                     t -> Optional.ofNullable(
                                             mc.getNetworkHandler().getPlayerListEntry(t)));
                     optionalEntry.ifPresent(playerListEntry -> Debug.chat(Text.translatable(
-                            "message.command.sfh.info.waypoint.owner",
-                            VRecord.getName(playerListEntry.getProfile()))));
+                            "message.command.sfh.info.waypoint.owner", VRecord.getName(playerListEntry.getProfile()))));
 
                     Debug.chat("config: ");
 
                     Debug.chat(new NbtTextFormatter("").apply(s.getConfig()));
 
-                    Debug.chat(Text.translatable("message.command.sfh.info.waypoint.type", s.getData().getTypeName()));
+                    Debug.chat(Text.translatable(
+                            "message.command.sfh.info.waypoint.type",
+                            s.getData().getTypeName()));
                     switch (s.getData().getTypeName()) {
                         case "Pos" -> {
                             Vec3d vec3d = ((WorldUtils.WaypointData.Pos) s.getData()).pos();
