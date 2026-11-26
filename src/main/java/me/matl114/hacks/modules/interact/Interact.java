@@ -25,8 +25,10 @@ import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.config.*;
+import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.enums.LegalTargetingMode;
+import me.matl114.hacks.utils.interact.InteractionQueue;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
@@ -68,6 +70,10 @@ public class Interact extends BaseModule {
         super("Interact");
         bindFlag(enable);
         INSTANCE = this;
+    }
+
+    public InteractionQueue createInteractQueue(Hand hand, GhostHandMode ghostHandMode) {
+        return new InteractionQueue(hand, ghostHandMode, blockAirPlace.get(), blockMode.get(), swingHandBlock.get());
     }
 
     public final ModulePath root = makePath(Configs.INTERACT_CONFIG, "interact-arua.interact");

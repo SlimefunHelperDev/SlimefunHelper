@@ -2,10 +2,13 @@ package me.matl114.hacks.modules.survival;
 
 import java.util.*;
 import java.util.function.Consumer;
+import me.matl114.accessors.access.ChunkAccess;
 import me.matl114.accessors.access.HandledScreenAccess;
 import me.matl114.accessors.gui.ScreenAccess;
+import me.matl114.accessors.interfaces.TileInventory;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.BlockUpdate;
 import me.matl114.gui.basic.ButtonAction;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.basic.DynamicSubScreenWidget;
@@ -16,9 +19,17 @@ import me.matl114.gui.complex.tree.VerticalTreeView;
 import me.matl114.gui.elements.RawTextElement;
 import me.matl114.gui.elements.SlotElement;
 import me.matl114.gui.interfaces.ElementFactory;
+import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
+import me.matl114.hacks.modules.interact.Interact;
+import me.matl114.hacks.modules.interact.InteractExtra;
+import me.matl114.hacks.modules.interact.SequencedActionManager;
+import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.config.ItemStackTemplate;
+import me.matl114.hacks.utils.enums.GhostHandMode;
+import me.matl114.hacks.utils.interact.InteractRequestImpl;
+import me.matl114.hacks.utils.interact.InteractionQueue;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.BookPlan;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.CostMetric;
@@ -26,24 +37,28 @@ import me.matl114.hacks.utils.survival.EnchantPathCalculator.Leaf;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.Merge;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.Node;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.Result;
-import me.matl114.hacks.utils.survival.EnchantSupply;
+import me.matl114.hacks.utils.survival.StorageManager;
 import me.matl114.hacks.utils.survival.ToolCategory;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.ConfigEnum;
 import me.matl114.managers.config.EnumRef;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.NBTRef;
+import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.RegistryUtils;
 import me.matl114.utils.collections.TreeNode;
 import me.matl114.utils.config.ValueAccessor;
+import me.matl114.utils.world.ContainerPosition;
 import me.matl114.versioned.api.VItem;
+import net.minecraft.block.AnvilBlock;
 import net.minecraft.client.gui.screen.ingame.AnvilScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.Enchantments;
+import net.minecraft.inventory.Inventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -53,6 +68,11 @@ import net.minecraft.screen.AnvilScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.world.chunk.Chunk;
 import org.jetbrains.annotations.Nullable;
 
 public class EnchantHelper extends BaseModule {
@@ -118,6 +138,8 @@ public class EnchantHelper extends BaseModule {
             flagBuilder(autoEnchantRoot.addEnable()).build();
     public final FlagRef autoReplenish =
             flagBuilder(autoEnchantRoot.add("auto-replenish")).build();
+    public final FlagRef autoReplenishAnvil =
+            flagBuilder(autoEnchantRoot.add("auto-replenish-anvil")).build();
     public final FlagRef autoOpen =
             flagBuilder(autoEnchantRoot.add("auto-open")).build();
     public final FlagRef visualizationEnable =
@@ -161,11 +183,11 @@ public class EnchantHelper extends BaseModule {
     private ItemStack pendingFirst = ItemStack.EMPTY;
     private ItemStack pendingSecond = ItemStack.EMPTY;
     private int pendingOutputWaitTicks;
-    private final EnchantSupply supply = new EnchantSupply(
-            () -> templates().stream().map(ref -> ref.get().itemStack()).toList(), this::log);
+    private final StorageManager storageManager = new StorageManager();
+    private final List<ItemStack> neededBooks = new ArrayList<>();
+    private int anvilCooldown;
     private boolean anvilSession;
-    private boolean completedOne;
-    private int completedEnchantCount;
+    private @Nullable InteractionQueue anvilPlacementQueue;
     private @Nullable Need lastNeed;
     private @Nullable Need lastLoggedNeed;
     /** Need already sent to the supply once; a second miss for the same need stops instead of looping. */
@@ -279,10 +301,61 @@ public class EnchantHelper extends BaseModule {
         registerListener(
                 Listener.getPostInitializeScreen().getChannel(HandledScreen.class), this::onHandledScreenInitialized);
         registerListener(Listener.getPostTick(), this::onTick);
+        registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvent);
+        registerListener(Listener.getBlockUpdateListener(), this::onBlockUpdate);
         registerListener(Listener.getWorldSwitchPoint(), event -> {
-            supply.reset();
+            storageManager.clear();
+            neededBooks.clear();
+            anvilCooldown = 0;
             anvilSession = false;
+            clearAnvilPlacementQueue();
         });
+    }
+
+    private void onBlockUpdate(Event<BlockUpdate> event) {
+        BlockUpdate update = event.context();
+        if (!checkNull()
+                && update.world() == mc.world
+                && autoEnchantEnable.get()
+                && autoReplenishAnvil.get()
+                && update.oldState().getBlock() instanceof AnvilBlock
+                && update.newState().isAir()
+                && Interact.INSTANCE != null) {
+            clearAnvilPlacementQueue();
+            BlockPos target = update.pos().toImmutable();
+            anvilPlacementQueue = Interact.INSTANCE.createInteractQueue(Hand.MAIN_HAND, GhostHandMode.INV_SWAP);
+            anvilPlacementQueue.enqueueAll(
+                    List.of(new InteractRequestImpl(stack -> stack.isOf(Items.ANVIL), (queue, matched) -> {
+                        if (!matched) return queue.abort();
+                        if (!mc.world.getBlockState(target).isReplaceable()) return queue.abort();
+                        var supporting = InteractionTasks.getPlaceSupportingResult(
+                                target, queue.enableAirPlace(), queue.enablePositionPlace());
+                        return InteractUtils.canInteractAndPlace(mc.player, supporting)
+                                ? queue.success(supporting.val())
+                                : queue.abort();
+                    })));
+        }
+    }
+
+    private void onPreInputEvent() {
+        if (anvilPlacementQueue == null) {
+            return;
+        }
+        if (checkNull() || !autoEnchantEnable.get() || !autoReplenishAnvil.get()) {
+            clearAnvilPlacementQueue();
+            return;
+        }
+        anvilPlacementQueue.tick();
+        if (anvilPlacementQueue.isSuccess() || anvilPlacementQueue.isTerminate()) {
+            anvilPlacementQueue = null;
+        }
+    }
+
+    private void clearAnvilPlacementQueue() {
+        if (anvilPlacementQueue != null) {
+            anvilPlacementQueue.clear();
+            anvilPlacementQueue = null;
+        }
     }
 
     private void onHandledScreenInitialized(Event<HandledScreen<?>> event) {
@@ -315,22 +388,28 @@ public class EnchantHelper extends BaseModule {
             }
         }
         if (!autoEnchantEnable.get()) {
+            storageManager.clear();
             anvilSession = false;
-            supply.reset();
+            neededBooks.clear();
+            anvilCooldown = 0;
             resetPending();
-            completedOne = false;
-            completedEnchantCount = 0;
+            clearAnvilPlacementQueue();
             lastRequestedNeed = null;
             return;
         }
-        if (supply.tick()) {
+        syncStorages();
+        if (!neededBooks.isEmpty()) {
+            tickBookSupply();
             resetPending();
             return;
         }
         if (!(mc.currentScreen instanceof AnvilScreen)) {
             resetPending();
             if (anvilSession && autoOpen.get() && mc.currentScreen == null) {
-                if (!supply.tickOpenAnvil()) {
+                if (anvilPlacementQueue != null) {
+                    return;
+                }
+                if (!tickOpenAnvil()) {
                     log(Text.translatable("message.enchant-helper.no-anvil"));
                     anvilSession = false;
                 }
@@ -385,7 +464,7 @@ public class EnchantHelper extends BaseModule {
             if (lastNeed != null) {
                 if (autoReplenish.get() && !sameNeed(lastRequestedNeed, lastNeed)) {
                     lastRequestedNeed = lastNeed;
-                    supply.requestBooks(lastNeed.tool(), lastNeed.template(), creative);
+                    requestBooks(lastNeed.tool(), lastNeed.template(), creative);
                 } else {
                     if (!sameNeed(lastLoggedNeed, lastNeed)) {
                         String names = lastNeed.uncovered().stream()
@@ -398,12 +477,7 @@ public class EnchantHelper extends BaseModule {
                     anvilSession = false;
                 }
             } else {
-                if (completedOne && autoReplenish.get() && EnchantSupply.freeInventorySlots() > completedEnchantCount) {
-                    supply.requestNextTool(creative);
-                } else {
-                    anvilSession = false;
-                }
-                completedOne = false;
+                anvilSession = false;
             }
             return;
         }
@@ -715,17 +789,7 @@ public class EnchantHelper extends BaseModule {
             // wait for enough levels
             return;
         }
-        ItemStack result = output.copy();
         mc.interactionManager.clickSlot(handler.syncId, 2, 0, SlotActionType.QUICK_MOVE, mc.player);
-        if (!result.isOf(Items.ENCHANTED_BOOK)) {
-            ItemStack template = findTemplateFor(result);
-            if (template != null
-                    && EnchantPathCalculator.missingEnchantments(result, template, creative)
-                            .isEmpty()) {
-                completedOne = true;
-                completedEnchantCount = ItemStackUtils.getItemEnchant(template).getSize();
-            }
-        }
         resetPending();
     }
 
@@ -871,4 +935,177 @@ public class EnchantHelper extends BaseModule {
     private record Need(ItemStack tool, ItemStack template, List<RegistryEntry<Enchantment>> uncovered) {}
 
     private record EnchantmentLevel(RegistryKey<Enchantment> key, int level) {}
+
+    private void syncStorages() {
+        if (mc.player == null || mc.world == null) {
+            return;
+        }
+        Set<ContainerPosition> knownBefore = new HashSet<>(storageManager.getStorages());
+        for (ContainerPosition pos : List.copyOf(storageManager.getStorages())) {
+            if (!InteractExtra.INSTANCE.isWithinInteractRange(
+                    mc.player.getPos(), pos.getFirst().getPos())) {
+                storageManager.removeStorage(pos);
+            }
+        }
+        int radius = (int) Math.ceil(InteractExtra.INSTANCE.getBlockReachDistance());
+        Box box = new Box(mc.player.getPos(), mc.player.getPos()).expand(radius);
+        int minChunkX = MathHelper.floor(box.minX) >> 4;
+        int maxChunkX = MathHelper.floor(box.maxX) >> 4;
+        int minChunkZ = MathHelper.floor(box.minZ) >> 4;
+        int maxChunkZ = MathHelper.floor(box.maxZ) >> 4;
+        for (int x = minChunkX; x <= maxChunkX; x++) {
+            for (int z = minChunkZ; z <= maxChunkZ; z++) {
+                Chunk chunk = mc.world.getChunkManager().getWorldChunk(x, z);
+                if (chunk == null) {
+                    continue;
+                }
+                for (var entry : ChunkAccess.of(chunk).blockEntityEntries()) {
+                    BlockPos blockPos = entry.getKey();
+                    ContainerPosition container = ContainerPosition.resolve(mc.world, blockPos);
+                    if (container != null
+                            && InteractExtra.INSTANCE.isWithinInteractRange(
+                                    mc.player.getPos(), container.getFirst().getPos())) {
+                        storageManager.addStorage(container);
+                    }
+                }
+            }
+        }
+        storageManager.tick();
+        for (ContainerPosition pos : storageManager.getStorages()) {
+            if (!knownBefore.contains(pos)) {
+                storageManager.invalidate(pos);
+            }
+        }
+    }
+
+    private void requestBooks(ItemStack tool, ItemStack template, boolean creative) {
+        Result plan = EnchantPathCalculator.fromCurrent(
+                tool, template, creative, calculationMode.get().metric());
+        if (plan == null) return;
+        neededBooks.clear();
+        collectBookLeaves(plan.root());
+        for (int slot = 0; slot < mc.player.getInventory().size(); slot++) {
+            ItemStack available = mc.player.getInventory().getStack(slot);
+            for (int count = 0; count < available.getCount(); count++) {
+                if (!removeNeededBook(available)) break;
+            }
+        }
+        if (!neededBooks.isEmpty() && mc.currentScreen != null) mc.player.closeHandledScreen();
+    }
+
+    private void collectBookLeaves(Node node) {
+        if (node instanceof Merge merge) {
+            collectBookLeaves(merge.left());
+            collectBookLeaves(merge.right());
+        } else if (node.stack().isOf(Items.ENCHANTED_BOOK)) {
+            ItemStack book = node.stack().copy();
+            book.setCount(1);
+            neededBooks.add(book);
+        }
+    }
+
+    private boolean removeNeededBook(ItemStack stack) {
+        for (int index = 0; index < neededBooks.size(); index++) {
+            if (ItemStack.areItemsAndComponentsEqual(neededBooks.get(index), stack)) {
+                neededBooks.remove(index);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isNeededBook(ItemStack stack) {
+        return stack != null
+                && !stack.isEmpty()
+                && stack.getCount() == 1
+                && neededBooks.stream().anyMatch(book -> ItemStack.areItemsAndComponentsEqual(book, stack));
+    }
+
+    private void tickBookSupply() {
+        if (freeInventorySlots() == 0) {
+            finishBookSupply();
+            return;
+        }
+        if (mc.currentScreen instanceof HandledScreen<?> screen
+                && screen instanceof TileInventory tile
+                && storageManager.contains(tile.getContainerPosition())) {
+            Inventory inventory = InventoryUtils.getTopInventory(screen);
+            // at most one click per tick
+            for (int slot = 0; slot < inventory.size(); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (!isNeededBook(stack)) continue;
+                // quick move empties the slot's stack instance, so match against a copy taken before the click
+                ItemStack taken = stack.copy();
+                mc.interactionManager.clickSlot(
+                        screen.getScreenHandler().syncId, slot, 0, SlotActionType.QUICK_MOVE, mc.player);
+                removeNeededBook(taken);
+                if (neededBooks.isEmpty()) {
+                    finishBookSupply();
+                }
+                return;
+            }
+            // nothing needed left in this container
+            screen.close();
+            return;
+        }
+
+        ContainerPosition target = storageManager.nearest(storageManager.queryContainers(this::isNeededBook));
+        if (target == null) {
+            target = storageManager.nearest(storageManager.exploreStream());
+            if (target == null) {
+                if (!storageManager.isExploring()) {
+                    log(Text.translatable("message.enchant-helper.replenish-incomplete"));
+                    finishBookSupply();
+                }
+                return;
+            }
+        }
+        if (InteractExtra.INSTANCE.isWithinInteractRange(
+                mc.player.getPos(), target.getFirst().getPos())) {
+            storageManager.explore(target);
+        }
+    }
+
+    private void finishBookSupply() {
+        neededBooks.clear();
+        if (mc.currentScreen instanceof HandledScreen<?> screen && screen instanceof TileInventory) {
+            screen.close();
+        }
+    }
+
+    private int freeInventorySlots() {
+        int free = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            if (mc.player.getInventory().getStack(slot).isEmpty()) free++;
+        }
+        return free;
+    }
+
+    private boolean tickOpenAnvil() {
+        if (anvilCooldown > 0) {
+            anvilCooldown--;
+            return true;
+        }
+        int radius = (int) Math.ceil(InteractExtra.INSTANCE.getBlockReachDistance());
+        BlockPos eyeBlock = BlockPos.ofFloored(mc.player.getEyePos());
+        BlockPos min = eyeBlock.add(-radius, -radius, -radius);
+        BlockPos max = eyeBlock.add(radius, radius, radius);
+        BlockPos nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (BlockPos pos : BlockPos.iterate(min, max)) {
+            if (!(mc.world.getBlockState(pos).getBlock() instanceof AnvilBlock)
+                    || !InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), pos)) continue;
+            double distance = mc.player.getPos().squaredDistanceTo(pos.toCenterPos());
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = pos.toImmutable();
+            }
+        }
+        if (nearest == null) return false;
+        if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(nearest)) {
+            Interact.INSTANCE.interactBlock(nearest);
+            anvilCooldown = 10;
+        }
+        return true;
+    }
 }
