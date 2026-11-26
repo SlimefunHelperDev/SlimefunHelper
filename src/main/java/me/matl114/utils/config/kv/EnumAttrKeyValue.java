@@ -229,7 +229,7 @@ public class EnumAttrKeyValue<T> extends BaseAttrKeyValue<T> {
                     return selectors;
                 });
                 ContentDelegateWidget<SubScreenWidget> dynamicDelegate =
-                        new DynamicContentWidget<>(() -> show.booleanValue() ? subScreenSupplier.get() : null, 2, dy);
+                        new DynamicContentWidget<>(() -> show.booleanValue() ? subScreenSupplier.get() : null, 0, dy);
                 subScreen.addDrawableChild(dynamicDelegate);
             }
             return subScreen;

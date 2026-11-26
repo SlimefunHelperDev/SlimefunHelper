@@ -10,7 +10,7 @@ public class DynamicListWidget extends DrawableWidget implements SubSelectable {
         super(x, y, width, width);
     }
 
-    private final List<DrawableWidget> children = new ArrayList<>();
+    protected final List<DrawableWidget> children = new ArrayList<>();
     protected DrawableWidget selected = null;
     protected DrawableWidget dragging = null;
 
@@ -25,7 +25,10 @@ public class DynamicListWidget extends DrawableWidget implements SubSelectable {
         return (T) this;
     }
 
-    @Override
+    public DrawableWidget getSelectedWidget() {
+        return getSelected();
+    }
+
     public DrawableWidget getSelected() {
         return selected;
     }
