@@ -23,8 +23,9 @@ import me.matl114.gui.elements.ButtonElement;
 import me.matl114.gui.elements.IconElement;
 import me.matl114.gui.elements.LabelElement;
 import me.matl114.gui.elements.SlotElement;
+import me.matl114.gui.interfaces.DefaultElementFactory;
+import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.gui.presets.choices.ConfirmingBigScreen;
-import me.matl114.gui.presets.lists.ListEntryWidgetController;
 import me.matl114.hacks.ChatTasks;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.SlimefunTasks;
@@ -615,14 +616,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             txt == null ? "" : ChatUtils.textToString(txt)));
                 }
                 new KeyValueInputWidget<>(10, 0, 260, 20, 50, this.displayName).addToSub(this);
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        this.lores,
-                                        () -> AttrKeyValue.str(
-                                                "widget.gui.item-edit-screen.nbt-editor.display.lore", ""),
-                                        (str) -> new KeyValueInputWidget<>(0, 0, 180, 20, 30, str),
-                                        20,
-                                        180),
+                new ListModifyWidget<>(
+                                this.lores,
+                                () -> AttrKeyValue.str("widget.gui.item-edit-screen.nbt-editor.display.lore", ""),
+                                (factory, str) -> new KeyValueInputWidget<>(0, 0, 180, 20, 30, 0, 150, str, factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 40,
                                 260,
@@ -668,10 +668,10 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                 AttrKeyValue<Enchantment> id;
                 AttrKeyValue<Integer> lvl;
 
-                public DrawableWidget factory() {
+                public DrawableWidget factory(ElementFactory factory) {
                     return new SubScreenWidget(0, 0, 0, 0)
-                            .addDrawableChild(new KeyValueInputWidget<>(0, 0, 120, 20, 30, this.id))
-                            .addDrawableChild(new KeyValueInputWidget<>(120, 0, 60, 20, 30, this.lvl));
+                            .addDrawableChild(this.id.generateValueWidget(factory, 0, 0, 128, 20))
+                            .addDrawableChild(this.lvl.generateValueWidget(factory, 130, 0, 50, 20));
                 }
 
                 public Pair<String, Integer> value() {
@@ -705,13 +705,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             ItemStackUtils.solveDynamic(var.getKey()).toString(), var.getIntValue()));
                 });
                 // this.showInTooltips = component.showInTooltip;
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        enchantList,
-                                        () -> new ItemEnchantAttrGroup("minecraft:", 0),
-                                        ItemEnchantAttrGroup::factory,
-                                        20,
-                                        180),
+                new ListModifyWidget<>(
+                                enchantList,
+                                () -> new ItemEnchantAttrGroup("minecraft:", 0),
+                                (factory, value) -> value.factory(factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 0,
                                 260,
@@ -833,13 +833,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                     this.modifierEntries.add(new ItemAttributeModifierEntry(
                             ItemStackUtils.solveDynamic(var.attribute()).toString(), var.modifier(), var.slot()));
                 });
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        this.modifierEntries,
-                                        ItemAttributeModifierEntry::new,
-                                        ItemAttributeModifierEntry::factory,
-                                        60,
-                                        180),
+                new ListModifyWidget<>(
+                                this.modifierEntries,
+                                ItemAttributeModifierEntry::new,
+                                (factory, value) -> value.factory(),
+                                60,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 0,
                                 260,
@@ -1017,9 +1017,9 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                     }
                 }
 
-                public DrawableWidget factory() {
+                public DrawableWidget factory(ElementFactory factory) {
                     return new SubScreenWidget(0, 0, 0, 0)
-                            .addDrawableChild(new KeyValueInputWidget<>(0, 0, 120, 20, 30, this.typeId))
+                            .addDrawableChild(this.typeId.generateValueWidget(factory, 0, 0, 120, 20))
                             .addDrawableChild(DisplayWidget.instance(120, 0, 30, 20)
                                     .setRenderHandler(new LabelElement(
                                             (el) -> this.optionalComponentData != null
@@ -1069,13 +1069,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                 this.componentList = stackTemplate.components.getChanges().entrySet().stream()
                         .map(m -> new ItemComponent((ComponentType) m.getKey(), m.getValue()))
                         .collect(Collectors.toCollection(ArrayList::new));
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        this.componentList,
-                                        () -> new ItemComponent("minecraft:"),
-                                        ItemComponent::factory,
-                                        20,
-                                        180),
+                new ListModifyWidget<>(
+                                this.componentList,
+                                () -> new ItemComponent("minecraft:"),
+                                (factory, value) -> value.factory(factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 0,
                                 260,
