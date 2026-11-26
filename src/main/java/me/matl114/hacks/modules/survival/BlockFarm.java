@@ -133,10 +133,11 @@ public class BlockFarm extends BaseModule {
 
                 textRenderer.submit(
                         new RenderElements.Text(
-                                Text.literal("Farm: %s"
-                                        .formatted(Registries.ITEM
+                                Text.translatable(
+                                        "message.module.block-farm.current-item",
+                                        Registries.ITEM
                                                 .getId(currentPlacingItem)
-                                                .getPath())),
+                                                .getPath()),
                                 pos.toCenterPos().add(0, 0.6, 0),
                                 0.66F),
                         -1);

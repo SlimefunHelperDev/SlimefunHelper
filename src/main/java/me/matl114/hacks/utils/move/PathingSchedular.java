@@ -15,7 +15,6 @@ import me.matl114.events.impl.Render3D;
 import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
-import me.matl114.hacks.modules.inv.ChestHistory;
 import me.matl114.hacks.modules.inv.KitReplenish;
 import me.matl114.hacks.modules.survival.SchedularSettings;
 import me.matl114.hacks.utils.RenderUtils;
@@ -24,6 +23,7 @@ import me.matl114.hacks.utils.move.goal.GoalDirection;
 import me.matl114.hacks.utils.move.goal.GoalNear;
 import me.matl114.hacks.utils.move.goal.IPathGoal;
 import me.matl114.hacks.utils.render.RenderCollectors;
+import me.matl114.hacks.utils.survival.StorageManager;
 import me.matl114.hooks.BaritoneHooks;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.InventoryUtils;
@@ -37,10 +37,6 @@ import me.matl114.utils.world.ContainerPosition;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.block.ShulkerBoxBlock;
-import net.minecraft.block.entity.BarrelBlockEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.ChestBlockEntity;
-import net.minecraft.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -161,6 +157,12 @@ public class PathingSchedular {
     @Getter
     HashSet<ContainerPosition> optionalHasShulkerBoxOrChestSource = new HashSet<>();
 
+    @Getter
+    final StorageManager storageManager = new StorageManager();
+
+    final HashSet<ContainerPosition> classifiedSource = new HashSet<>();
+    boolean storageScanned = false;
+
     RenderCollector<Box> renderCollector = RenderCollectors.createBoxCollector(true, false, false);
 
     @Setter
@@ -185,11 +187,11 @@ public class PathingSchedular {
             replenishSource.clear();
             dischargeSource.clear();
             optionalHasShulkerBoxOrChestSource.clear();
-            exploreChestBlock = null;
+            storageManager.clear();
+            classifiedSource.clear();
+            storageScanned = false;
             renderCollector.clear();
             startPos = BlockPos.ORIGIN;
-            pendingExploreBlocks = null;
-            exploreChestBlock = null;
             currentDischargeActionTarget = null;
             currentReplenishActionTarget = null;
             currentWaitingOpenContainer = null;
@@ -205,9 +207,6 @@ public class PathingSchedular {
         }
         return State.NONE.ordinal();
     }
-
-    HashSet<ContainerPosition> pendingExploreBlocks;
-    ContainerPosition exploreChestBlock;
 
     private boolean isEmptyShulkerBox(ItemStack stack) {
         return stack.getItem() instanceof BlockItem bi
@@ -247,55 +246,14 @@ public class PathingSchedular {
         }
     }
 
-    public void tickExplore() {
-        if (exploreChestBlock == null) {
-            return;
-        }
-        if (!isContainerStillValid(exploreChestBlock)) {
-            exploreChestBlock = null;
-            return;
-        }
-        ChestHistory.Entry history = ChestHistory.INSTANCE.getEntry(exploreChestBlock);
-        if (history != null) {
-            analysisContainer(exploreChestBlock, history.getInventory());
-            exploreChestBlock = null;
-            return;
-        }
-        if (mc.currentScreen instanceof HandledScreen<?> screen
-                && screen instanceof TileInventory tileInventoryScreen
-                && Objects.equals(tileInventoryScreen.getContainerPosition(), exploreChestBlock)) {
-            analysisContainer(exploreChestBlock, InventoryUtils.getTopInventory(screen));
-            screen.close();
-            exploreChestBlock = null;
-            return;
-        }
-        pathToOrNearStop(exploreChestBlock.getFirst().getPos(), 1.5);
-        if (InteractExtra.INSTANCE.isWithinInteractRange(
-                mc.player.getPos(), exploreChestBlock.getFirst().getPos())) {
-            BlockPos pos = exploreChestBlock.getFirst().getPos();
-            if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(pos)) {
-                Interact.INSTANCE.interactBlock(pos);
-            }
-        }
-    }
-
-    public void onSwitchInitialize(boolean bl) {
-        pendingExploreBlocks = null;
-    }
+    public void onSwitchInitialize(boolean bl) {}
 
     private boolean isContainerStillValid(ContainerPosition pos) {
-        BlockPos left = pos.getFirst().getPos();
-        BlockEntity be = mc.world.getBlockEntity(left);
-        return be instanceof BarrelBlockEntity || be instanceof ChestBlockEntity || be instanceof ShulkerBoxBlockEntity;
+        return storageManager.contains(pos);
     }
 
     public int onStateInitializeAndExploreEnvironment(StateMachine machine) {
-        if (exploreChestBlock != null) {
-            tickExplore();
-            machine.markForEndState();
-            return State.INITIALIZE_EXPLORE.ordinal();
-        }
-        if (pendingExploreBlocks == null) {
+        if (!storageScanned) {
             boolean needCalculateReplenishment = false;
             if (replenish != null) {
                 needCalculateReplenishment = SchedularSettings.INSTANCE.enableAutoReplenish.get();
@@ -304,10 +262,9 @@ public class PathingSchedular {
             if (discharge != null) {
                 needCalculateDischarge = SchedularSettings.INSTANCE.enableAutoDischarge.get();
             }
-            pendingExploreBlocks = new HashSet<>();
             if (needCalculateReplenishment || needCalculateDischarge) {
                 if (containerSourceOverride != null) {
-                    containerSourceOverride.get().forEach(pendingExploreBlocks::add);
+                    storageManager.addStorages(containerSourceOverride.get());
                 } else {
                     Vec3d currentPos = player.getPos();
                     Vec3 expansion = SchedularSettings.INSTANCE.scannChestRange.get();
@@ -323,9 +280,8 @@ public class PathingSchedular {
                                 for (var re : ChunkAccess.of(chunk).blockEntityEntries()) {
                                     BlockPos pos = re.getKey();
                                     ContainerPosition containerPosition = ContainerPosition.resolve(mc.world, pos);
-                                    if (isContainerStillValid(containerPosition)
-                                            && box.intersects(containerPosition.getBoundingBox())) {
-                                        pendingExploreBlocks.add(containerPosition);
+                                    if (box.intersects(containerPosition.getBoundingBox())) {
+                                        storageManager.addStorage(containerPosition);
                                     }
                                 }
                             }
@@ -333,48 +289,52 @@ public class PathingSchedular {
                     }
                 }
             }
-            var iter = pendingExploreBlocks.iterator();
-            while (iter.hasNext()) {
-                var container = iter.next();
-                ChestHistory.Entry currentAvailableEntry = ChestHistory.INSTANCE.getEntry(container);
-                if (currentAvailableEntry != null) {
-                    iter.remove();
-                    analysisContainer(container, currentAvailableEntry.getInventory());
-                }
+            storageScanned = true;
+        }
+        for (ContainerPosition pos : storageManager.accessibleStream().toList()) {
+            if (!classifiedSource.contains(pos)) {
+                analysisContainer(pos, storageManager.getCachedInventory(pos));
+                classifiedSource.add(pos);
             }
         }
-        if (pendingExploreBlocks.isEmpty()) {
+        ContainerPosition target = storageManager.nearest(storageManager.exploreStream());
+        if (target == null && !storageManager.hasPendingExplore()) {
+            if (mc.currentScreen instanceof HandledScreen<?> screen && screen instanceof TileInventory) {
+                screen.close();
+            }
             return State.PROCESS.ordinal();
-        } else {
-            exploreChestBlock = pendingExploreBlocks.stream()
-                    .min(Comparator.comparingDouble(s -> s.getCenterPosition().squaredDistanceTo(mc.player.getPos())))
-                    .orElse(null);
-            pendingExploreBlocks.remove(exploreChestBlock);
+        }
+        if (target == null) {
+            machine.markForEndState();
             return State.INITIALIZE_EXPLORE.ordinal();
         }
+        if (mc.currentScreen instanceof HandledScreen<?> screen && screen instanceof TileInventory) {
+            screen.close();
+        }
+        pathToOrNearStop(target.getFirst().getPos(), 1.5);
+        if (InteractExtra.INSTANCE.isWithinInteractRange(
+                mc.player.getPos(), target.getFirst().getPos())) {
+            storageManager.explore(target);
+        }
+        machine.markForEndState();
+        return State.INITIALIZE_EXPLORE.ordinal();
     }
 
     ContainerPosition currentReplenishActionTarget;
 
     public int onStateReplenish(StateMachine machine) {
         if (currentReplenishActionTarget != null && !isContainerStillValid(currentReplenishActionTarget)) {
-            if (!currentReplenishActionTarget.isDouble()) {
-                ContainerPosition tryResolve = ContainerPosition.resolve(
-                        mc.world, currentReplenishActionTarget.getFirst().getPos());
-                if (tryResolve.isDouble()) {
-                    replenishSource.add(tryResolve);
-                }
-            }
             replenishSource.remove(currentReplenishActionTarget);
             currentReplenishActionTarget = null;
         }
         if (replenishSource != null && !replenishSource.isEmpty()) {
             if (currentReplenishActionTarget == null) {
-                currentReplenishActionTarget = replenishSource.stream()
-                        .min(Comparator.comparingDouble(
-                                s -> mc.player.getPos().squaredDistanceTo(s.getCenterPosition())))
-                        .orElseThrow();
+                currentReplenishActionTarget = storageManager.nearest(storageManager
+                        .queryContainers(stack -> !stack.isEmpty())
+                        .filter(replenishSource::contains));
             }
+        }
+        if (currentReplenishActionTarget != null) {
             BlockPos leftPos = currentReplenishActionTarget.getFirst().getPos();
             if (mc.currentScreen instanceof TileInventory tile
                     && Objects.equals(tile.getContainerPosition(), currentReplenishActionTarget)) {
@@ -407,23 +367,23 @@ public class PathingSchedular {
             } else {
                 pathToOrNearStop(leftPos, 1.5);
                 if (InteractExtra.INSTANCE.isWithinInteractRange(player.getPos(), leftPos)) {
-                    BlockPos pos = leftPos;
-                    if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(pos)) {
-                        Interact.INSTANCE.interactBlock(pos);
-                    }
+                    storageManager.explore(currentReplenishActionTarget);
                 }
             }
             machine.markForEndState();
             return State.PROCESS.ordinal();
-        } else {
-            SchedularSettings.INSTANCE.logNoContainer();
+        }
+        if (storageManager.exploreStream().findAny().isPresent()) {
             machine.markForEndState();
-            if (SchedularSettings.INSTANCE.containerSourceHotReload.get()) {
-                SchedularSettings.INSTANCE.logReloadContainer();
-                return State.NONE.ordinal();
-            } else {
-                return State.PROCESS.ordinal();
-            }
+            return State.INITIALIZE_EXPLORE.ordinal();
+        }
+        SchedularSettings.INSTANCE.logNoContainer();
+        machine.markForEndState();
+        if (SchedularSettings.INSTANCE.containerSourceHotReload.get()) {
+            SchedularSettings.INSTANCE.logReloadContainer();
+            return State.NONE.ordinal();
+        } else {
+            return State.PROCESS.ordinal();
         }
     }
 
@@ -452,13 +412,6 @@ public class PathingSchedular {
 
     public int onStateDischarge(StateMachine machine) {
         if (currentDischargeActionTarget != null && !isContainerStillValid(currentDischargeActionTarget)) {
-            if (!currentDischargeActionTarget.isDouble()) {
-                ContainerPosition tryResolve = ContainerPosition.resolve(
-                        mc.world, currentDischargeActionTarget.getFirst().getPos());
-                if (tryResolve.isDouble()) {
-                    dischargeSource.add(tryResolve);
-                }
-            }
             dischargeSource.remove(currentDischargeActionTarget);
             currentDischargeActionTarget = null;
         }
@@ -478,33 +431,16 @@ public class PathingSchedular {
 
         if (dischargeSource != null && !dischargeSource.isEmpty()) {
             if (currentDischargeActionTarget == null) {
-                currentDischargeActionTarget = dischargeSource.stream()
-                        .filter(s -> {
-                            ChestHistory.Entry entry = ChestHistory.INSTANCE.getEntry(s);
-                            if (entry == null) return true;
-                            Inventory inventory = entry.getInventory();
-                            if (InventoryUtils.findItem(inventory, Items.AIR) != null) {
-                                return true;
-                            }
-                            return InventoryUtils.streamInventory(mc.player.getInventory())
-                                    .filter(stackPredicate)
-                                    .anyMatch(sample -> InventoryUtils.findItem(
-                                                    inventory,
-                                                    stack -> {
-                                                        if (stack.isEmpty()) return true;
-                                                        return stack.getCount() < stack.getMaxCount()
-                                                                && ItemStack.areItemsAndComponentsEqual(stack, sample);
-                                                    },
-                                                    true)
-                                            != null);
-                        })
-                        .min(Comparator.comparingDouble(
-                                s -> mc.player.getPos().squaredDistanceTo(s.getCenterPosition())))
-                        .orElse(null);
+                currentDischargeActionTarget = storageManager.nearest(storageManager
+                        .queryContainers(stack -> stack.isEmpty()
+                                || (stack.getCount() < stack.getMaxCount()
+                                        && InventoryUtils.streamInventory(mc.player.getInventory())
+                                                .filter(stackPredicate)
+                                                .anyMatch(
+                                                        sample -> ItemStack.areItemsAndComponentsEqual(stack, sample))))
+                        .filter(dischargeSource::contains));
             }
-            if (currentDischargeActionTarget == null) {
-                SchedularSettings.INSTANCE.logNoSuitableContainer();
-            } else {
+            if (currentDischargeActionTarget != null) {
                 BlockPos leftPos = currentDischargeActionTarget.getFirst().getPos();
                 if (mc.currentScreen instanceof TileInventory tile
                         && Objects.equals(tile.getContainerPosition(), currentDischargeActionTarget)) {
@@ -553,14 +489,18 @@ public class PathingSchedular {
                 } else {
                     pathToOrNearStop(leftPos, 1.5);
                     if (InteractExtra.INSTANCE.isWithinInteractRange(player.getPos(), leftPos)) {
-                        BlockPos pos = leftPos;
-                        if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(pos)) {
-                            Interact.INSTANCE.interactBlock(pos);
-                        }
+                        storageManager.explore(currentDischargeActionTarget);
                     }
                 }
                 return State.DISCHARGE.ordinal();
             }
+        }
+        if (storageManager.exploreStream().findAny().isPresent()) {
+            machine.markForEndState();
+            return State.INITIALIZE_EXPLORE.ordinal();
+        }
+        if (dischargeSource != null && !dischargeSource.isEmpty()) {
+            SchedularSettings.INSTANCE.logNoSuitableContainer();
         } else {
             SchedularSettings.INSTANCE.logNoContainer();
         }
@@ -604,6 +544,7 @@ public class PathingSchedular {
                         && tileInventory.getContainerPosition() != null
                         && tileInventory.getContainerPosition().contains(currentWaitingOpenContainer)) {
                     currentWaitingOpenContainer = null;
+                    storageManager.addStorage(tileInventory.getContainerPosition());
                     dischargeSource.add(tileInventory.getContainerPosition());
                     machine.markForEndState();
                     return State.DISCHARGE.ordinal();
@@ -642,10 +583,7 @@ public class PathingSchedular {
             }
             if (optionalHasShulkerBoxOrChestSource != null && !optionalHasShulkerBoxOrChestSource.isEmpty()) {
                 if (currentExpansionActionTarget == null) {
-                    currentExpansionActionTarget = optionalHasShulkerBoxOrChestSource.stream()
-                            .min(Comparator.comparingDouble(
-                                    s -> s.getCenterPosition().squaredDistanceTo(mc.player.getPos())))
-                            .orElseThrow();
+                    currentExpansionActionTarget = storageManager.nearest(optionalHasShulkerBoxOrChestSource.stream());
                 }
                 if (mc.currentScreen instanceof TileInventory tileInventory
                         && Objects.equals(tileInventory.getContainerPosition(), currentExpansionActionTarget)) {
@@ -670,10 +608,7 @@ public class PathingSchedular {
                     BlockPos leftPos = currentExpansionActionTarget.getFirst().getPos();
                     pathToOrNearStop(leftPos, 1.5);
                     if (InteractExtra.INSTANCE.isWithinInteractRange(player.getPos(), leftPos)) {
-                        BlockPos pos = leftPos;
-                        if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(pos)) {
-                            Interact.INSTANCE.interactBlock(pos);
-                        }
+                        storageManager.explore(currentExpansionActionTarget);
                     }
                 }
                 machine.markForEndState();
@@ -831,6 +766,7 @@ public class PathingSchedular {
             this.player = player;
             machine.setState(State.NONE.ordinal());
         }
+        storageManager.tick();
         if (SchedularSettings.INSTANCE.holdReset.get().isAllPressed()) {
             reset();
             SchedularSettings.INSTANCE.logHoldReset();
@@ -840,6 +776,10 @@ public class PathingSchedular {
         } else {
             machine.step();
         }
+        replenishSource.removeIf(pos -> !storageManager.contains(pos));
+        dischargeSource.removeIf(pos -> !storageManager.contains(pos));
+        optionalHasShulkerBoxOrChestSource.removeIf(pos -> !storageManager.contains(pos));
+        classifiedSource.removeIf(pos -> !storageManager.contains(pos));
         if (SchedularSettings.INSTANCE.enableRender.get()) {
             int replenishColor =
                     SchedularSettings.INSTANCE.colorReplenishment.get().withAlpha(255);

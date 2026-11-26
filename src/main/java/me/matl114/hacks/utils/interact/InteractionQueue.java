@@ -37,6 +37,15 @@ public final class InteractionQueue {
     private int windowInteractions;
 
     public InteractionQueue(
+            Hand hand,
+            GhostHandMode ghostHandMode,
+            boolean airPlace,
+            LegalInteractMode interactMode,
+            boolean swingHand) {
+        this(9, hand, ghostHandMode, airPlace, interactMode, swingHand);
+    }
+
+    public InteractionQueue(
             int maxPerTick,
             Hand hand,
             GhostHandMode ghostHandMode,

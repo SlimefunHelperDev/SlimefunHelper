@@ -880,6 +880,9 @@ public class InvTasks {
     private static FastCraft fastCraft;
 
     @Getter
+    private static CraftHelper craftHelper;
+
+    @Getter
     private static InvHelper invHelper;
 
     @Getter
@@ -932,6 +935,7 @@ public class InvTasks {
         guiMove = new GuiMove().register(m);
         fastInv = new FastInv().register(m);
         fastCraft = new FastCraft().register(m);
+        craftHelper = new CraftHelper().register(m);
         invHelper = new InvHelper().register(m);
         noQDrop = new NoQDrop().register(m);
         autoStore = new AutoStore().register(m);

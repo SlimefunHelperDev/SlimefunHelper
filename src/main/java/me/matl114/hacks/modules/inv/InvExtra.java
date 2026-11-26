@@ -318,15 +318,14 @@ public class InvExtra extends BaseModule {
     }
 
     public Runnable swapItemToHotbarCache(int inventoryIndex) {
-        if (mc.player == null || inventoryIndex < 0 || inventoryIndex >= 36) return null;
-
+        if (mc.player == null || inventoryIndex < 0) return null;
         if (inventoryIndex < 9) {
             return swapInventoryHotBar(inventoryIndex);
         }
 
         int hotbarSlot = findHotbarCacheSlot();
         if (hotbarSlot < 0 || hotbarSlot >= 9) {
-            return null;
+            return swapItemToHand(inventoryIndex, false, GhostHandMode.INV_SWAP);
         }
         int current = InventoryUtils.getSelectedSlot();
         try {
@@ -361,7 +360,7 @@ public class InvExtra extends BaseModule {
                 leastUsage = usage;
             }
         }
-        return leastUsedSlot >= 0 ? leastUsedSlot : InventoryUtils.getSelectedSlot();
+        return leastUsedSlot;
     }
 
     private void onPostUseItemOnBlock(Event<UseItemOnBlock> event) {

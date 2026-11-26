@@ -201,7 +201,8 @@ public class ClickGui extends BaseModule {
             //            )
             yLevel += re.getHeight();
         }
-        SimpleScreen screen = new SimpleScreen(Text.literal("Options Screen"), 400, 320, widget);
+        SimpleScreen screen =
+                new SimpleScreen(Text.translatable("widget.module.click-gui.options-screen"), 400, 320, widget);
 
         ScreenAccess.of(screen).openFromCurrent();
     }
@@ -213,7 +214,7 @@ public class ClickGui extends BaseModule {
             // todo: add
             ExecutableWidget executableWidget = ExecutableWidget.instance(0, 0, 100, 20)
                     .setElementHandler(VanillaElementFactory.INSTANCE.createButton(
-                            TextProvider.of(Text.literal("SlimefunHelper")),
+                            TextProvider.of(Text.translatable("widget.module.click-gui.button")),
                             TooltipHandler.of(List.of()),
                             ButtonAction.run(this::openClickGui),
                             () -> true,
@@ -311,8 +312,11 @@ public class ClickGui extends BaseModule {
                 baseModule.getName());
     }
 
-    private static final List<Text> TOOLTIP_HAS_BIND = List.of(Text.literal("左键切换模块是否启用"), Text.literal("右键打开模块配置界面"));
-    private static final List<Text> TOOLTIPS_NO_BIND = List.of(Text.literal("点击打开模块配置界面"));
+    private static final List<Text> TOOLTIP_HAS_BIND = List.of(
+            Text.translatable("widget.module.click-gui.tooltip.toggle-module"),
+            Text.translatable("widget.module.click-gui.tooltip.open-module-config"));
+    private static final List<Text> TOOLTIPS_NO_BIND =
+            List.of(Text.translatable("widget.module.click-gui.tooltip.open-module-config"));
 
     public List<Text> getModuleButtonTooltips(BaseModule baseModule) {
         List<Text> texts = new ArrayList<>(ChatUtils.parseTooltipsTranslation(
