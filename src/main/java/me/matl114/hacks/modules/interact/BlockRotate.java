@@ -124,9 +124,16 @@ public class BlockRotate extends BaseModule {
         // but isForce() is base on current, pitch and yaw
         boolean pendingJudge = mode.isIn(LegalInteractMode.DELAY_MOVEMENT, LegalInteractMode.MOVEMENT_POST);
         boolean pendingDirectHit = InteractionTasks.canDirectHit(result);
+        // MOVEMENT_POST without a direct hit places in the rotation's post tick, like InteractionTasks.handlePlaceMode
+        boolean postTickInteract = mode == LegalInteractMode.MOVEMENT_POST && !pendingDirectHit;
         if (pendingJudge && !pendingDirectHit) {
-            if (!RotationManager.INSTANCE.request(
-                    RotationManager.ofBlock(result::getBlockPos).applyMoveFix(true))) {
+            boolean requested = postTickInteract
+                    ? RotationManager.INSTANCE.request(RotationManager.ofBlock(result::getBlockPos)
+                            .applyMoveFix(true)
+                            .postTickTask(() -> InteractionTasks.interactBlock(hand, result, swingHand)))
+                    : RotationManager.INSTANCE.request(
+                            RotationManager.ofBlock(result::getBlockPos).applyMoveFix(true));
+            if (!requested) {
                 return InteractResult.ROTATION_CONFLICT;
             }
         }
@@ -149,7 +156,22 @@ public class BlockRotate extends BaseModule {
                 }
                 return InteractResult.SUCCESS;
             }
-            case DELAY_MOVEMENT, MOVEMENT_POST, NONE -> {
+            case DELAY_MOVEMENT -> {
+                if (!directlyHit) {
+                    RotationManager.INSTANCE.startQueuePacket();
+                }
+                InteractionTasks.interactBlock(hand, result, swingHand);
+                return InteractResult.SUCCESS;
+            }
+            case MOVEMENT_POST -> {
+                if (postTickInteract) {
+                    return InteractResult.PENDING_SUCCESS;
+                }
+                InteractionTasks.interactBlock(hand, result, swingHand);
+                return InteractResult.SUCCESS;
+            }
+            case NONE -> {
+                InteractionTasks.interactBlock(hand, result, swingHand);
                 return InteractResult.SUCCESS;
             }
         }

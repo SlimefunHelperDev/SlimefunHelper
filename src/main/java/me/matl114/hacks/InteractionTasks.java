@@ -6,6 +6,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import javax.annotation.Nonnull;
 import lombok.Getter;
+import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.UseItemOnBlock;
 import me.matl114.hacks.api.ModuleGroup;
@@ -1604,7 +1605,8 @@ public class InteractionTasks {
     private static Entity lastInteractEntity = null;
     private static int lastInteractTimestamp = -1;
 
-    private static void listenInteractEntityPacket(PlayerInteractEntityC2SPacket packet) {
+    private static void listenInteractEntityPacket(Event<PlayerInteractEntityC2SPacket> packetEvent) {
+        var packet = packetEvent.context;
         if (((Enum) packet.type.getType()).name().equals("INTERACT")) {
             lastInteractEntity = mc.world.getEntityById(packet.entityId);
             lastInteractTimestamp = Tasks.getTick();
@@ -1729,7 +1731,8 @@ public class InteractionTasks {
     static {
         moduleManager.registerFactories(InteractionTasks::initModules);
         HackModules.registerModuleGroup(moduleManager);
-        Listener.registerSinglePacketListener(
-                PlayerInteractEntityC2SPacket.class, InteractionTasks::listenInteractEntityPacket);
+        Listener.getPacketPoint()
+                .getChannel(PlayerInteractEntityC2SPacket.class)
+                .registerHandler(InteractionTasks::listenInteractEntityPacket);
     }
 }

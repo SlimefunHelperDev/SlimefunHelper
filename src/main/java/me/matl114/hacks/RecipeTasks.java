@@ -195,10 +195,11 @@ public class RecipeTasks {
         Listener.getPacketPostHandlePoint()
                 .getChannel(RecipeBookAddS2CPacket.class)
                 .registerHandler(RecipeTasks::addRecipe);
-        Listener.getPacketPoint()
+        Listener.getPacketPostHandlePoint()
                 .getChannel(RecipeBookRemoveS2CPacket.class)
                 .registerHandler(RecipeTasks::removeRecipe);
-        Listener.registerSinglePacketListener(
-                SynchronizeRecipesS2CPacket.class, (Consumer<SynchronizeRecipesS2CPacket>) (p) -> resetCache());
+        Listener.getPacketPostHandlePoint()
+                .getChannel(SynchronizeRecipesS2CPacket.class)
+                .registerHandler((Consumer<Event<SynchronizeRecipesS2CPacket>>) (p) -> resetCache());
     }
 }

@@ -701,6 +701,14 @@ public class Interact extends BaseModule {
         return interactBlockResult(hitResult, null);
     }
 
+    /**
+     * Interact with a placing hit result, allowing yaw deceive placement for {@code targetState}.
+     * The held item must already be the item to place.
+     */
+    public InteractResult interactPlaceBlock(BlockHitResult hitResult, @Nullable BlockState targetState) {
+        return interactBlockResult(hitResult, targetState);
+    }
+
     private InteractResult interactBlockResult(BlockHitResult hitResult, @Nullable BlockState targetState) {
         boolean isWithinDistance =
                 InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), hitResult.getBlockPos());
