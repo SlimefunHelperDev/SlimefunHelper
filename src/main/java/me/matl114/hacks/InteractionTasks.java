@@ -1699,7 +1699,7 @@ public class InteractionTasks {
     private static AutoUse autoUse;
 
     @Getter
-    private static InteractManager interactManager;
+    private static InteractTweaks interactTweaks;
 
     private static void initModules(ModuleManager m) {
         interactExtra = new InteractExtra().register(m);
@@ -1720,7 +1720,7 @@ public class InteractionTasks {
         autoRide = new AutoRide().register(m);
         autoEat = new AutoEat().register(m);
         autoUse = new AutoUse().register(m);
-        interactManager = new InteractManager().register(m);
+        interactTweaks = new InteractTweaks().register(m);
     }
 
     static {
