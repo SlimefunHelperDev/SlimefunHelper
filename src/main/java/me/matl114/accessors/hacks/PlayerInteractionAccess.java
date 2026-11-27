@@ -29,15 +29,15 @@ public interface PlayerInteractionAccess {
      *
      * <p>使用 MineExtra 的默认鬼手设置，见 {@link MineExtra#getDefaultGhostHand()}。
      */
-    default void startMiningBlock(BlockPos pos, Direction direction) {
-        startMiningBlock(pos, direction, MineExtra.INSTANCE.getDefaultGhostHand());
+    default boolean startMiningBlock(BlockPos pos, Direction direction) {
+        return startMiningBlock(pos, direction, MineExtra.INSTANCE.getDefaultGhostHand());
     }
 
     /**
      * 同 {@link #startMiningBlock(BlockPos, Direction)}，但由调用方指定判定瞬间破坏时是否用鬼手及其模式；
      * 为空时只按手持物判定。
      */
-    public void startMiningBlock(BlockPos pos, Direction direction, Optional<GhostHandMode> useGhostHand);
+    public boolean startMiningBlock(BlockPos pos, Direction direction, Optional<GhostHandMode> useGhostHand);
 
     /**
      * 对指定位置发送“break 收尾”语义。
@@ -64,6 +64,7 @@ public interface PlayerInteractionAccess {
 
     /**
      * 当前主挖掘位进度足够时发送 stop 收尾。使用 MineExtra 的默认鬼手设置。
+     * 返回是否成功
      */
     default boolean breakIfComplete() {
         return breakIfComplete(MineExtra.INSTANCE.getDefaultGhostHand());
@@ -200,24 +201,25 @@ public interface PlayerInteractionAccess {
 
     /**
      * 兼容旧调用名：语义等价于 {@link #startMiningBlock(BlockPos, Direction)}。
+     * 返回是否是瞬时挖掘
      */
-    default void sendStartBreakPacket(BlockPos pos, Direction direction) {
-        startMiningBlock(pos, direction);
+    default boolean sendStartBreakPacket(BlockPos pos, Direction direction) {
+        return startMiningBlock(pos, direction);
     }
 
-    default void sendStartBreakPacket(BlockPos pos, Direction direction, Optional<GhostHandMode> useGhostHand) {
-        startMiningBlock(pos, direction, useGhostHand);
+    default boolean sendStartBreakPacket(BlockPos pos, Direction direction, Optional<GhostHandMode> useGhostHand) {
+        return startMiningBlock(pos, direction, useGhostHand);
     }
 
-    default void sendStartBreakPacket(BlockPos pos) {
-        sendStartBreakPacket(pos, MineExtra.INSTANCE.getDefaultGhostHand());
+    default boolean sendStartBreakPacket(BlockPos pos) {
+        return sendStartBreakPacket(pos, MineExtra.INSTANCE.getDefaultGhostHand());
     }
 
-    default void sendStartBreakPacket(BlockPos pos, Optional<GhostHandMode> useGhostHand) {
+    default boolean sendStartBreakPacket(BlockPos pos, Optional<GhostHandMode> useGhostHand) {
         Vec3d shouldFacing =
                 pos.toCenterPos().subtract(MinecraftClient.getInstance().player.getEyePos());
         Direction direction = Direction.getFacing(shouldFacing).getOpposite();
-        sendStartBreakPacket(pos, direction, useGhostHand);
+        return sendStartBreakPacket(pos, direction, useGhostHand);
     }
 
     default void sendAbortBreakPacket() {

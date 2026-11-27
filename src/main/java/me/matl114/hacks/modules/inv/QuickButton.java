@@ -85,7 +85,7 @@ public class QuickButton extends BaseModule {
             ElementFactory factory) {
         String fullPrefix = prefix + ".";
         int y = startY;
-        acceptor.accept(factory.createTitle(titleKey, 0, y, dx, dy));
+        acceptor.accept(factory.createTitle(titleKey, 0, dblank, dx, dy));
         y += dy + dblank;
         for (String registeredKey : registeredKeys) {
             if (!registeredKey.startsWith(fullPrefix)) {
@@ -106,7 +106,7 @@ public class QuickButton extends BaseModule {
                         selectedValues.set(values);
                     }),
                     0,
-                    y,
+                    dblank,
                     dx,
                     dy));
             y += dy + dblank;

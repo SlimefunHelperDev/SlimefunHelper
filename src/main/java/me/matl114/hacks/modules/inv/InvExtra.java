@@ -314,18 +314,25 @@ public class InvExtra extends BaseModule {
         return switch (mode) {
             case INV_SWAP, INV_CLICK -> swapInventoryIndexToHand(hand);
             case HOT_BAR_ONLY -> swapInventoryHotBar(hand);
+            case HOT_BAR_CACHED -> swapItemToHotbarCache(hand);
         };
     }
 
     public Runnable swapItemToHotbarCache(int inventoryIndex) {
         if (mc.player == null || inventoryIndex < 0) return null;
+
         if (inventoryIndex < 9) {
             return swapInventoryHotBar(inventoryIndex);
         }
-
+        ItemStack currentStack = mc.player.getInventory().getStack(inventoryIndex);
+        // use inv for tools
+        if (isToolsForHotbar(currentStack)) {
+            return swapInventoryIndexToHand(inventoryIndex);
+        }
+        // swap it to cache slots for non-tools
         int hotbarSlot = findHotbarCacheSlot();
         if (hotbarSlot < 0 || hotbarSlot >= 9) {
-            return swapItemToHand(inventoryIndex, false, GhostHandMode.INV_SWAP);
+            return swapInventoryIndexToHand(inventoryIndex);
         }
         int current = InventoryUtils.getSelectedSlot();
         try {
@@ -340,6 +347,13 @@ public class InvExtra extends BaseModule {
         return swapInventoryHotBar(hotbarSlot);
     }
 
+    private boolean isToolsForHotbar(ItemStack stack) {
+        if (stack.get(DataComponentTypes.MAX_DAMAGE) != null || stack.isOf(Items.TOTEM_OF_UNDYING)) {
+            return true;
+        }
+        return false;
+    }
+
     private int findHotbarCacheSlot() {
         PlayerInventory playerInventory = mc.player.getInventory();
         for (int slot = 0; slot < 9; slot++) {
@@ -351,7 +365,7 @@ public class InvExtra extends BaseModule {
         int leastUsage = Integer.MAX_VALUE;
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = playerInventory.getStack(slot);
-            if (stack.get(DataComponentTypes.MAX_DAMAGE) != null || stack.isOf(Items.TOTEM_OF_UNDYING)) {
+            if (isToolsForHotbar(stack)) {
                 continue;
             }
             int usage = hotbarItemUsageCounts.getOrDefault(stack.getItem(), 0);
