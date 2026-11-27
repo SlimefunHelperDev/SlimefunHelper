@@ -671,6 +671,43 @@ public class MineExtra extends BaseModule {
         }
     }
 
+    public boolean tickUpdateMiningProgress(BlockPos pos, boolean considerCooldown) {
+        return tickUpdateMiningProgress(pos, considerCooldown, getDefaultGhostHand());
+    }
+
+    public boolean tickUpdateMiningProgress(
+            BlockPos pos, boolean considerCooldown, Optional<GhostHandMode> ghostHandMode) {
+        PlayerInteractionAccess access = PlayerInteractionAccess.of(mc.interactionManager);
+        if (access == null) return false;
+        access.syncSelectedHotbar(InventoryUtils.getSelectedSlot());
+        if (considerCooldown) {
+            int cooldown = getMiningPacketCooldown(1);
+            if (cooldown > 0) {
+                return true;
+            }
+        }
+        BlockState state;
+        if (mc.player.getAbilities().creativeMode) {
+            access.sendStartBreakPacket(pos, ghostHandMode);
+            return true;
+        } else if (Objects.equals(access.getCurrentMiningPos(), pos)) {
+            state = mc.world.getBlockState(pos);
+            if (state.isAir()) {
+                return false;
+            } else {
+                access.breakIfComplete(ghostHandMode);
+                return true;
+            }
+        } else {
+            boolean instantBreak = access.sendStartBreakPacket(pos, ghostHandMode);
+            // same as the injected quickMine
+            if (!instantBreak && quickMine.get()) {
+                access.breakIfComplete();
+            }
+            return true;
+        }
+    }
+
     public void tickGhostHandDoubleBreak(Runnable currentTickCallback, GhostHandMode mode, boolean groundDeceive) {
         if (lastTickGhostHandFailBreak == Tasks.getTick()) {
             if (currentTickCallback != null) {
@@ -707,7 +744,7 @@ public class MineExtra extends BaseModule {
             if (currentTickCallback != null) {
                 finishMineGhostHand(currentTickCallback);
             }
-            GhostHandMode preferredMode = mode.isAcceptable(currentItemSlot.index()) ? mode : GhostHandMode.INV_SWAP;
+            GhostHandMode preferredMode = mode.getPreferredMode(currentItemSlot.index());
             Runnable callback = InvExtra.INSTANCE.swapItemToHand(currentItemSlot.index(), false, preferredMode);
             InvExtra.INSTANCE.pushNextTickGhostHandCallback(callback);
         } else {

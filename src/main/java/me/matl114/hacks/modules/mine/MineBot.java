@@ -307,7 +307,7 @@ public class MineBot extends BaseModule {
         }
 
         PlayerInteractionAccess access = PlayerInteractionAccess.of(mc.interactionManager);
-        access.setMiningCooldown(0);
+
         BlockState mineState = mc.world.getBlockState(bp);
         IndexEntry<ItemStack> bestStack = settings.autoSwap() && mineState.getHardness(mc.world, bp) > 0
                 ? InventoryUtils.findBestPlayerItem(
@@ -326,9 +326,7 @@ public class MineBot extends BaseModule {
             bestStack = InventoryUtils.getSelectedItem();
         }
         InvExtra.INSTANCE.swapItemToHand(bestStack.index(), false, settings.ghostHand());
-        Vec3d shouldFacing = bp.toCenterPos().subtract(mc.player.getEyePos());
-        Direction dir = Direction.getFacing(shouldFacing).getOpposite();
-        mc.interactionManager.updateBlockBreakingProgress(bp, dir);
+        MineExtra.INSTANCE.tickUpdateMiningProgress(bp, false);
         if (settings.swingHand()) {
             mc.player.swingHand(Hand.MAIN_HAND);
         }
