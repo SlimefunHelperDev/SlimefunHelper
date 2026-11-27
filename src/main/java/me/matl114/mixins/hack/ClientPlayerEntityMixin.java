@@ -200,8 +200,7 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
 
     @Unique
     public double getAttributeValue(RegistryEntry<EntityAttribute> attribute) {
-        if (attribute == EntityAttributes.MOVEMENT_SPEED
-                && MovTasks.getFlight().overrideWalkSpeed.get()) {
+        if (attribute == EntityAttributes.MOVEMENT_SPEED && Flight.INSTANCE.overrideWalkSpeed.get()) {
             return MovTasks.getFlight().getOverridingWalkSpeed();
         }
         return super.getAttributeValue(attribute);

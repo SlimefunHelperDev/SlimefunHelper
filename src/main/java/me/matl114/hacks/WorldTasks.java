@@ -230,10 +230,14 @@ public class WorldTasks {
         listener.registerHandler(handler);
     }
 
+    private static <W> void registerListener(ListenerPoint<W> listener, Consumer<W> handler, int prio) {
+        listener.registerHandler(handler, prio);
+    }
+
     static {
         loadSeedMap();
-        registerListener(Listener.getBlockUpdateListener(), WorldTasks::onBlockStateUpdate);
-        registerListener(Listener.getChunkUpdateListener(), WorldTasks::onChunkUpdate);
+        registerListener(Listener.getBlockUpdateListener(), WorldTasks::onBlockStateUpdate, Integer.MIN_VALUE);
+        registerListener(Listener.getChunkUpdateListener(), WorldTasks::onChunkUpdate, Integer.MIN_VALUE);
         registerListener(Listener.getWorldSwitchPoint(), WorldTasks::onWorldChange);
         registerListener(Listener.getServerLeavePoint(), WorldTasks::onGameExit);
         registerListener(Listener.getPostTick(), WorldTasks::onTick);

@@ -1,8 +1,6 @@
 package me.matl114.hacks.modules.combat;
 
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import me.matl114.accessors.interfaces.MetadataHolder;
@@ -30,7 +28,6 @@ import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
-import me.matl114.utils.MathUtils;
 import me.matl114.utils.ScreenUtils;
 import net.minecraft.block.ShulkerBoxBlock;
 import net.minecraft.block.entity.ShulkerBoxBlockEntity;
@@ -41,7 +38,6 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3i;
 
 public class AntiReplenish extends BaseModule {
     private static final String KEY_NEWLY_PLACED_SHULKER_BOX = "slimefunhelper:anti_replenish/newly_placed_shulker_box";
@@ -56,12 +52,6 @@ public class AntiReplenish extends BaseModule {
 
     public final KeyBindRef hotkey =
             moduleEntry(root.addHotkey(), new MultiKeyBind(), root.addEnable()).build();
-    public List<Vec3i> blockSeq = new ArrayList<>();
-    public final DoubleRef searchRange = doubleBuilder(root.add("search-range"))
-            .defaultValue(4.5D)
-            .validator(Configs.doubleRange(0, 100))
-            .updateListener(s -> blockSeq = MathUtils.create3DPointListAroundPlayer(s))
-            .build();
 
     public final FlagRef onlyWhenEnemyNearby =
             flagBuilder(root.add("only-when-enemy-nearby")).build();
@@ -145,10 +135,9 @@ public class AntiReplenish extends BaseModule {
                 return;
             }
 
-            BlockPos currentPlayerPos = mc.player.getBlockPos();
-            for (var re : blockSeq) {
-                BlockPos testPos = currentPlayerPos.add(re);
-                if (!cachedStolenPoses.contains(testPos)
+            for (var testPos : InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos())) {
+                if (InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), testPos)
+                        && !cachedStolenPoses.contains(testPos)
                         && mc.world.getBlockState(testPos).getBlock() instanceof ShulkerBoxBlock
                         && mc.world.getBlockEntity(testPos) instanceof ShulkerBoxBlockEntity be
                         && (!onlyNewPlacedBoxes.get()
@@ -157,8 +146,7 @@ public class AntiReplenish extends BaseModule {
                                         && holder.getMetadata().get(this, KEY_NEWLY_PLACED_SHULKER_BOX) != null))
                         && (!ChestHistory.INSTANCE.isShulkerBoxPlacedBySelf(testPos) && !doesShulkerContainsAnyData(be))
                         && !mc.player.shouldCancelInteraction()
-                        && InteractUtils.canShulkerOpen(mc.world, testPos, mc.world.getBlockState(testPos))
-                        && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), testPos)) {
+                        && InteractUtils.canShulkerOpen(mc.world, testPos, mc.world.getBlockState(testPos))) {
                     if (timerExecutor.canRun(delay.get())) {
                         Consumer<ScreenHandler> runnable = (ch) -> {
                             timerExecutor.mark();

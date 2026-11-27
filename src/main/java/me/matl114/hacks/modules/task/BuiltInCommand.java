@@ -455,13 +455,13 @@ public class BuiltInCommand extends BaseModule {
             case "command" -> Tasks.scheduleDelayed(MainCommand::reloadCommand, 1);
                 // case "vanilla" -> Tasks.scheduleDelayed(ChatTasks::reloadVanillaClientCommand, 1);
             case "module" -> {
-                CompletableFuture.runAsync(() -> mc.execute(HackModules::reloadModuleGroups));
+                mc.send(HackModules::reloadModuleGroups);
             }
             case "all" -> {
-                CompletableFuture.runAsync(() -> mc.execute(() -> {
+                mc.send(() -> {
                     HackModules.reloadModuleGroups();
                     MainCommand.reloadCommand();
-                }));
+                });
             }
             default -> Debug.chat(Text.translatable("message.command.sfh.reload.unsupported-parameter", re));
         }

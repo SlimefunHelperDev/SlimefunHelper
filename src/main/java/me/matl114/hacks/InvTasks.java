@@ -898,6 +898,9 @@ public class InvTasks {
     private static ChestHistory chestHistory;
 
     @Getter
+    private static AutoOpenScreen autoOpenScreen;
+
+    @Getter
     private static KitReplenish kitReplenish;
 
     @Getter
@@ -941,6 +944,7 @@ public class InvTasks {
         autoStore = new AutoStore().register(m);
         autoSteal = new AutoSteal().register(m);
         chestHistory = new ChestHistory().register(m);
+        autoOpenScreen = new AutoOpenScreen().register(m);
         kitReplenish = new KitReplenish().register(m);
 
         itemEditor = new ItemEditor().register(m);
@@ -955,14 +959,14 @@ public class InvTasks {
             InvTasks.unlimitedClickExecutor.reset();
         });
 
-        Listener.getGameJoinPoint().registerHandler(InvTasks::onGameJoin);
-        Listener.getPostOpenHandledScreen().registerHandler(InvTasks::onOpenScreenCreate);
+        Listener.getGameJoinPoint().registerHandler(InvTasks::onGameJoin, Integer.MIN_VALUE);
+        Listener.getPostOpenHandledScreen().registerHandler(InvTasks::onOpenScreenCreate, Integer.MIN_VALUE);
         Listener.getPacketPostHandlePoint()
                 .getChannel(ScreenHandlerSlotUpdateS2CPacket.class)
-                .registerHandler(InvTasks::onInventoryOld);
+                .registerHandler(InvTasks::onInventoryOld, Integer.MIN_VALUE);
         Listener.getPacketPostHandlePoint()
                 .getChannel(InventoryS2CPacket.class)
-                .registerHandler(InvTasks::onInventoryOld2);
+                .registerHandler(InvTasks::onInventoryOld2, Integer.MIN_VALUE);
         moduleManager.registerFactories(InvTasks::initModules);
         HackModules.registerModuleGroup(moduleManager);
         clickExecutor = new LimitedSpeedExecutor(invExtra.inventoryClickLimit);

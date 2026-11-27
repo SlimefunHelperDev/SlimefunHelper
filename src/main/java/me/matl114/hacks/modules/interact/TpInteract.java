@@ -190,12 +190,14 @@ public class TpInteract extends BaseModule {
         // compat Freecam
         Vec3d selectedPos = RenderUtils.getCameraEntityPos();
         double eyeHeight = mc.player.getEyeHeight(mc.player.getPose());
-        if (MineTasks.distanceOutOfReach(pos, selectedPos.add(0, eyeHeight, 0))
+        if (new Box(pos).squaredMagnitude(selectedPos.add(0, eyeHeight, 0))
+                        > MathUtils.s2(InteractExtra.INSTANCE.getBlockReachAttribute() + 1)
                 || MovTasks.ENGIN.checkEnvironmentCollision(mc.player, selectedPos, true)) {
             selectedPos = null;
             for (var deltaPos : InteractExtra.INSTANCE.getBlocksAround()) {
                 Vec3d checkPos = pos.add(deltaPos).toBottomCenterPos().add(0, 1E-4, 0);
-                if (!MineTasks.distanceOutOfReach(pos, checkPos.add(0, eyeHeight, 0))
+                if (new Box(pos).squaredMagnitude(checkPos.add(0, eyeHeight, 0))
+                                <= MathUtils.s2(InteractExtra.INSTANCE.getBlockReachAttribute() + 1)
                         && !MovTasks.ENGIN.checkEnvironmentCollision(mc.player, checkPos, true)) {
                     selectedPos = checkPos;
                     break;

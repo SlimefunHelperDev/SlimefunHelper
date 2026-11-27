@@ -31,6 +31,7 @@ import me.matl114.hacks.utils.config.PrimitiveList;
 import me.matl114.hacks.utils.config.PrimitiveMap;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hooks.LitematicaHooks;
 import me.matl114.managers.Configs;
@@ -427,8 +428,9 @@ public class PrinterRewrite extends BaseModule {
                 putCanNotPlace(pos);
                 return false;
             }
-            if (!BlockRotate.INSTANCE.handleYawDeceivePlace(
-                    mode.get(), result.val(), Hand.MAIN_HAND, targetState, swingHand.get())) {
+            if (!BlockRotate.INSTANCE
+                    .handleYawDeceivePlace(mode.get(), result.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                    .isSuccess()) {
                 putCanNotPlace(pos);
                 return false;
             }
@@ -654,8 +656,9 @@ public class PrinterRewrite extends BaseModule {
                         return false;
                     }
                     if (InvExtra.INSTANCE.swapItemToHotbarCache(re.index()) != null) {
-                        if (!BlockRotate.INSTANCE.handleYawDeceivePlace(
-                                mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())) {
+                        InteractResult result = BlockRotate.INSTANCE.handleYawDeceivePlace(
+                                mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get());
+                        if (!result.isSuccess()) {
                             putCanNotPlace(pos);
                             return false;
                         }

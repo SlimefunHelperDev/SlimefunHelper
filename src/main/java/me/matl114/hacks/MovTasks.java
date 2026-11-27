@@ -1032,12 +1032,11 @@ public class MovTasks {
         //        }
     }
 
-    private static boolean doIntercepteMovingPacketsWhileTp(PlayerMoveC2SPacket packet) {
+    private static void doIntercepteMovingPacketsWhileTp(Event<PlayerMoveC2SPacket> packet) {
         if (doingTp) {
             // capture no-tp packets
-            return false;
+            packet.cancel();
         }
-        return true;
     }
 
     private static boolean doIntercepteMoveVehiclePacketsWhileTp(VehicleMoveC2SPacket packet) {
@@ -1837,7 +1836,9 @@ public class MovTasks {
 
         //        Listener.registerSinglePacketListener(PlayerPositionLookS2CPacket.class,
         // MovTasks::listenPositionResync);
-        Listener.registerSinglePacketListener(PlayerMoveC2SPacket.class, MovTasks::doIntercepteMovingPacketsWhileTp);
+        Listener.getPacketPoint()
+                .getChannel(PlayerMoveC2SPacket.class)
+                .registerHandler(MovTasks::doIntercepteMovingPacketsWhileTp);
         Listener.getClientPlayerSendMovementPoint().registerHandler(MovTasks::doStopPlayerSendMovementPackets);
 
         moduleManager.registerFactories(MovTasks::initModules);
