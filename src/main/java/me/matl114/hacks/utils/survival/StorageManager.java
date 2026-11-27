@@ -19,6 +19,7 @@ import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.ChestHistory;
 import me.matl114.hacks.modules.inv.InventoryManager;
 import me.matl114.hacks.modules.move.PlayerInputManager;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.world.ContainerPosition;
 import net.minecraft.block.Block;
@@ -218,7 +219,9 @@ public final class StorageManager {
                     && !SequencedActionManager.INSTANCE.isWaitingBlockResponse(
                             pos.getFirst().getPos())) {
                 pendingPreExplore.remove(pos);
-                if (Interact.INSTANCE.interactBlock(pos.getFirst().getPos())) {
+                InteractResult result =
+                        Interact.INSTANCE.interactBlock(pos.getFirst().getPos());
+                if (result.isSuccess()) {
                     pendingExplore.put(pos, Tasks.getTick());
                 }
             }

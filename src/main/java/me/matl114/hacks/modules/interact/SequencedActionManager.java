@@ -166,6 +166,10 @@ public class SequencedActionManager extends BaseModule {
                 .anyMatch(s -> Objects.equals(s.val().hitResult().getBlockPos(), bp));
     }
 
+    public boolean isWaitingBlockResponse(int sequenceId) {
+        return blockPlaceSequences.stream().anyMatch(s -> s.index() == sequenceId);
+    }
+
     public boolean isWaitingBlockPlaceResponse(BlockPos pos) {
         return blockPlaceSequences.stream()
                 .anyMatch(s -> s.val().placingBlockPos().isPresent()

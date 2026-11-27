@@ -54,6 +54,11 @@ public class CombatExtra extends BaseModule {
             .validator(Configs.doubleRange(0.0D, 64.0D))
             .build();
 
+    public final DoubleRef realMaxExtraDistance = doubleBuilder(combat.add("max-extra-distance-ignore-expanding"))
+            .defaultValue(3.0D)
+            .validator(Configs.doubleRange(1.0D, 10.0D))
+            .build();
+
     public final FlagRef spearReach =
             flagBuilder(combat.add("grim-spear-reach")).build();
 
@@ -100,6 +105,10 @@ public class CombatExtra extends BaseModule {
             }
         }
         return reachValue;
+    }
+
+    public double getMaxedServerAttackRange() {
+        return mc.player.getAttributeValue(EntityAttributes.ENTITY_INTERACTION_RANGE) + realMaxExtraDistance.get();
     }
 
     @Override

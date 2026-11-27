@@ -21,6 +21,7 @@ import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.*;
@@ -128,8 +129,8 @@ public class InteractionTasks {
         }
     }
 
-    public static void addPostRotationCorrectTask(BlockPos pos, Runnable callback) {
-        RotationManager.INSTANCE.request(
+    public static boolean addPostRotationCorrectTask(BlockPos pos, Runnable callback) {
+        return RotationManager.INSTANCE.request(
                 RotationManager.ofBlock(() -> pos).applyMoveFix(true).postTickTask(callback));
     }
 
@@ -141,7 +142,7 @@ public class InteractionTasks {
         return InteractExtra.INSTANCE.getRaycast(playerPos, pos);
     }
 
-    public static boolean handlePlaceMode(LegalInteractMode mode, BlockHitResult result, Hand hand) {
+    public static InteractResult handlePlaceMode(LegalInteractMode mode, BlockHitResult result, Hand hand) {
         return handlePlaceMode(mode, result, hand, true);
     }
 
@@ -151,8 +152,7 @@ public class InteractionTasks {
         }
         return switch (mode) {
             case LEGACY_SLIENT_ROT, NONE -> true;
-            case DELAY_MOVEMENT -> !RotationManager.INSTANCE.isOccupied();
-            case MOVEMENT_POST -> false;
+            case DELAY_MOVEMENT, MOVEMENT_POST -> !RotationManager.INSTANCE.isOccupied();
         };
     }
 
@@ -165,29 +165,32 @@ public class InteractionTasks {
                 InteractExtra.INSTANCE.getBlockReachDistance());
     }
 
-    public static boolean handlePlaceMode(LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand) {
+    public static InteractResult handlePlaceMode(
+            LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand) {
         boolean directlyHit = canDirectHit(result);
         switch (mode) {
             case DELAY_MOVEMENT -> {
                 if (!directlyHit) {
                     if (!RotationManager.INSTANCE.request(
                             RotationManager.ofBlock(result::getBlockPos).applyMoveFix(true))) {
-                        return false;
+                        return InteractResult.ROTATION_CONFLICT;
                     }
                     RotationManager.INSTANCE.startQueuePacket();
                 }
                 InteractionTasks.interactBlock(hand, result, swingHand);
-                return true;
+                return InteractResult.SUCCESS;
             }
             case MOVEMENT_POST -> {
                 if (!directlyHit) {
-                    InteractionTasks.addPostRotationCorrectTask(result.getBlockPos(), () -> {
+                    if (!InteractionTasks.addPostRotationCorrectTask(result.getBlockPos(), () -> {
                         InteractionTasks.interactBlock(hand, result, swingHand);
-                    });
-                    return false;
+                    })) {
+                        return InteractResult.ROTATION_CONFLICT;
+                    }
+                    return InteractResult.PENDING_SUCCESS;
                 } else {
                     InteractionTasks.interactBlock(hand, result, swingHand);
-                    return true;
+                    return InteractResult.SUCCESS;
                 }
             }
             case LEGACY_SLIENT_ROT -> {
@@ -196,11 +199,11 @@ public class InteractionTasks {
                     LegacySnapRotManager.INSTANCE.snapAt(rotation.x, rotation.y, false);
                 }
                 InteractionTasks.interactBlock(hand, result, swingHand);
-                return true;
+                return InteractResult.SUCCESS;
             }
             case NONE -> {
                 InteractionTasks.interactBlock(hand, result, swingHand);
-                return true;
+                return InteractResult.SUCCESS;
             }
         }
         throw new IllegalStateException("Unhandled interaction mode: " + mode);

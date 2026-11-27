@@ -10,7 +10,6 @@ import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
-import me.matl114.hacks.MineTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.api.ModulePreset;
@@ -406,7 +405,7 @@ public class MineBot extends BaseModule {
         if (Objects.equals(access.getCurrentFailBreakPos(), newPos)) {
             return false;
         }
-        if (MineTasks.distanceOutOfReach(newPos, mc.player.getEyePos())) {
+        if (!InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), newPos)) {
             return false;
         }
         if (!isMineable(mc.world.getBlockState(newPos))) {

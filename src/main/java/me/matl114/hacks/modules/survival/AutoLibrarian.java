@@ -373,9 +373,11 @@ public class AutoLibrarian extends BaseModule {
                     if (callback != null) {
                         Direction direction = MathUtils.getHorizontalFacing(
                                 targetWorkspace.toCenterPos().subtract(targetVillager.getPos()));
-                        if (Interact.INSTANCE.placeBlockStrict(
-                                targetWorkspace,
-                                Blocks.LECTERN.getDefaultState().with(HorizontalFacingBlock.FACING, direction))) {
+                        if (Interact.INSTANCE
+                                .placeBlockStrict(
+                                        targetWorkspace,
+                                        Blocks.LECTERN.getDefaultState().with(HorizontalFacingBlock.FACING, direction))
+                                .isSuccess()) {
                             lecternRefreshTimer.mark();
                             waitingForLecternRefresh = true;
                         }

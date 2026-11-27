@@ -18,6 +18,7 @@ import me.matl114.hacks.modules.move.RotationManager;
 import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.move.Rotation;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hooks.LitematicaHooks;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
@@ -100,7 +101,7 @@ public class BlockRotate extends BaseModule {
         }
     }
 
-    public boolean handleYawDeceivePlace(
+    public InteractResult handleYawDeceivePlace(
             LegalInteractMode mode,
             BlockHitResult result,
             Hand hand,
@@ -113,7 +114,7 @@ public class BlockRotate extends BaseModule {
         return handleYawDeceiveMode(mode, result, hand, swingHand, deceive);
     }
 
-    private boolean handleYawDeceiveMode(
+    private InteractResult handleYawDeceiveMode(
             LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand, PitchYawDeceive deceive) {
         if (deceive == null || !deceive.hasDeceive()) {
             return InteractionTasks.handlePlaceMode(mode, result, hand, swingHand);
@@ -121,37 +122,38 @@ public class BlockRotate extends BaseModule {
         // DO NOT USE handlePlaceMode,
         // because it may send rotation before place
         // but isForce() is base on current, pitch and yaw
+        boolean pendingJudge = mode.isIn(LegalInteractMode.DELAY_MOVEMENT, LegalInteractMode.MOVEMENT_POST);
+        boolean pendingDirectHit = InteractionTasks.canDirectHit(result);
+        if (pendingJudge && !pendingDirectHit) {
+            if (!RotationManager.INSTANCE.request(
+                    RotationManager.ofBlock(result::getBlockPos).applyMoveFix(true))) {
+                return InteractResult.ROTATION_CONFLICT;
+            }
+        }
         if (deceive.isForce()) {
             boolean legacy = ViaFabricPlusHooks.isSupportDupRot() || mode.canMultiRotPlace();
             sendYawDeceiveRotation(legacy, result, hand, deceive);
         }
         // use the rotation after the yawDeceive, grim doesn't consider high version useItem rotation into rayCast
         boolean directlyHit = InteractionTasks.canDirectHit(result);
-        if (!directlyHit && !mode.isIn(LegalInteractMode.NONE)) {
-            RotationManager.INSTANCE.startQueuePacket();
-        }
-        InteractionTasks.interactBlock(hand, result, swingHand);
         switch (mode) {
             case LEGACY_SLIENT_ROT -> {
+                if (!directlyHit) {
+                    RotationManager.INSTANCE.startQueuePacket();
+                }
+                InteractionTasks.interactBlock(hand, result, swingHand);
                 if (!directlyHit) {
                     LegacySnapRotManager.INSTANCE.snapAt(
                             InteractionTasks.createBlockRayCastDirection(result.getBlockPos()), true);
                     RotationManager.INSTANCE.flushQueuePackets();
                 }
-                return true;
+                return InteractResult.SUCCESS;
             }
-            case DELAY_MOVEMENT, MOVEMENT_POST -> {
-                if (!directlyHit) {
-                    InteractionTasks.addPostRotationCorrectTask(result.getBlockPos(), Runnables.doNothing());
-                    return false;
-                }
-                return true;
-            }
-            case NONE -> {
-                return true;
+            case DELAY_MOVEMENT, MOVEMENT_POST, NONE -> {
+                return InteractResult.SUCCESS;
             }
         }
-        return true;
+        return InteractResult.SUCCESS;
     }
 
     public boolean hasPlaceYawDeceive(BlockHitResult result, @Nonnull BlockState targetState) {

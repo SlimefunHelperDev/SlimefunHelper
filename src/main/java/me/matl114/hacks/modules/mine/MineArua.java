@@ -2,7 +2,6 @@ package me.matl114.hacks.modules.mine;
 
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.hacks.MineTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.InteractExtra;
@@ -110,15 +109,14 @@ public class MineArua extends BaseModule {
             Vec3d eyepos = mc.player.getEyePos();
             if (this.cachePosition != null
                     && isMineAruaTarget(mc.world, this.cachePosition)
-                    && !MineTasks.distanceOutOfReach(this.cachePosition, eyepos)) {
+                    && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), this.cachePosition)) {
                 return this.cachePosition;
             }
             // refresh only 4 ticks once
             if (Tasks.getTick() >= lastRefreshTick + 4) {
-                BlockPos currentBlockPos = mc.player.getBlockPos();
-                for (var vec : InteractExtra.INSTANCE.getBlocksAround()) {
-                    BlockPos pos = currentBlockPos.add(vec);
-                    if (isMineAruaTarget(mc.world, pos) && !MineTasks.distanceOutOfReach(pos, eyepos)) {
+                for (var pos : InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos())) {
+                    if (InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), pos)
+                            && isMineAruaTarget(mc.world, pos)) {
                         return pos;
                     }
                 }

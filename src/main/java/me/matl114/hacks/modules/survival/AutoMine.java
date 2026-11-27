@@ -15,7 +15,6 @@ import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
 import me.matl114.events.impl.Render3D;
-import me.matl114.hacks.MineTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.InteractExtra;
@@ -508,7 +507,7 @@ public class AutoMine extends BaseModule {
         if (!isMineable(mc.world.getBlockState(newPos))) {
             return false;
         }
-        return !MineTasks.distanceOutOfReach(newPos, mc.player.getEyePos());
+        return InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), newPos);
     }
 
     private int onMineCommon(Supplier<BlockPos> posFinder) {

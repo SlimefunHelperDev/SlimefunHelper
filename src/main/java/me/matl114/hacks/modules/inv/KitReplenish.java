@@ -87,7 +87,6 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.Vec3i;
 import org.apache.commons.lang3.function.Consumers;
 import org.apache.commons.lang3.mutable.MutableObject;
 
@@ -101,7 +100,6 @@ public class KitReplenish extends BaseModule {
     }
 
     public final ModulePath replenishRoot = makePath(Configs.INV_CONFIG, "auto-inv.replenish");
-    public List<Vec3i> blockSeq = new ArrayList<>();
 
     public final EnumRef<Choice> shulkerMatchChoice = builder(replenishRoot.add("shulker-match-choice"), Choice.class)
             .defaultValue(Choice.NUM_MATCH)
@@ -114,12 +112,6 @@ public class KitReplenish extends BaseModule {
                     replenishRoot.add("specific-slot"), OptionalPrimitive.INT_TYPE)
             .defaultValue(new OptionalPrimitive<>(false, NBTTypes.INT_TYPE, 8))
             .validator(s -> s.getValue() < 9 && s.getValue() >= 0)
-            .build();
-
-    public final DoubleRef searchRange = doubleBuilder(replenishRoot.add("search-range"))
-            .defaultValue(4.5D)
-            .validator(Configs.doubleRange(0, 100))
-            .updateListener(s -> blockSeq = MathUtils.create3DPointListAroundPlayer(s))
             .build();
 
     public final FlagRef zeroTickSupplyShulker =
@@ -158,7 +150,7 @@ public class KitReplenish extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPlayerRespawnPoint(), this::onSwitchWorld);
-        registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvent);
+        registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvent, -10000);
         registerCommandBootstrap(this::registerReplenishCommand);
     }
 
@@ -1680,7 +1672,7 @@ public class KitReplenish extends BaseModule {
         BlockPos playerPos = mc.player.getBlockPos();
         Vec3d playerFeet = mc.player.getPos();
         Direction playerLook = mc.player.getFacing();
-        return blockSeq.stream()
+        return InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos()).stream()
                 .map(playerPos::add)
                 .map(s -> {
                     BlockState state = mc.world.getBlockState(s);
@@ -1724,7 +1716,7 @@ public class KitReplenish extends BaseModule {
         BlockPos playerPos = mc.player.getBlockPos();
         Vec3d currentPos = mc.player.getPos();
         Direction playerLook = mc.player.getFacing();
-        return blockSeq.stream()
+        return InteractExtra.INSTANCE.getBlocksAround().stream()
                 .map(playerPos::add)
                 .map(s -> {
                     BlockState state = mc.world.getBlockState(s);
@@ -1759,7 +1751,7 @@ public class KitReplenish extends BaseModule {
 
     public BlockPos findCurrentOpenEnderChest() {
         BlockPos playerPos = mc.player.getBlockPos();
-        return blockSeq.stream()
+        return InteractExtra.INSTANCE.getBlocksAround().stream()
                 .map(playerPos::add)
                 .map(s -> {
                     if (!InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), s)) {
