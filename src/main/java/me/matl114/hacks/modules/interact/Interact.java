@@ -339,6 +339,12 @@ public class Interact extends BaseModule {
         }
     }
 
+    public boolean interactEntity(Entity target, Hand hand) {
+        if (hand == Hand.MAIN_HAND) return interactEntity(target);
+        InteractionTasks.interactEntity(mc.player, target, hand, swingHandEntity.get());
+        return true;
+    }
+
     public void finishEntityGhostHand(boolean completed, Runnable callback) {
         if (callback == null) return;
         if (!completed) {
@@ -701,6 +707,12 @@ public class Interact extends BaseModule {
     @ApiMethod
     public boolean interactBlock(BlockHitResult hitResult) {
         return interactBlock(hitResult, null);
+    }
+
+    public boolean interactBlock(BlockHitResult hitResult, Hand hand) {
+        if (hand == Hand.MAIN_HAND) return interactBlock(hitResult);
+        InteractionTasks.interactBlock(hand, hitResult, swingHandBlock.get());
+        return true;
     }
 
     private boolean interactBlock(BlockHitResult hitResult, @Nullable BlockState targetState) {
