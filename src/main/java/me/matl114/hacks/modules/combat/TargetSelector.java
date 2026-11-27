@@ -260,11 +260,6 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
     public final FlagRef grimInterpolateBox =
             flagBuilder(attack.add("use-grim-interpolation-box")).build();
 
-    public final DoubleRef realMaxExtraDistance = doubleBuilder(attack.add("max-extra-distance-ignore-expanding"))
-            .defaultValue(3.6D)
-            .validator(Configs.doubleRange(1.0D, 10.0D))
-            .build();
-
     public final NBTRef<EntityTypeEntrySet> whiteListTypes = builder(attack.add("whitelist"), EntityTypeEntrySet.class)
             .defaultValue(new EntityTypeEntrySet(new Regex("^(monster|!endermite|player)$")))
             .build();
@@ -436,7 +431,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         Vec3d syncPos = PositionPredict.INSTANCE.getPredictor(entity).getCurrentSyncedPos();
         Box syncBox = entity.dimensions.getBoxAt(syncPos);
         if (syncBox.squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                >= MathUtils.s2(CombatExtra.INSTANCE.getAttackRangeAttribute() + realMaxExtraDistance.get())) {
+                >= MathUtils.s2(CombatExtra.INSTANCE.getMaxedServerAttackRange())) {
             return false;
         }
         return isWithinAttackRange(pos, getEffectiveBox(entity), CombatExtra.INSTANCE.getAttackAtTargetRange(entity));
@@ -445,7 +440,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
     public boolean isWithinAttackRange(Vec3d pos, Entity entity, double range) {
         if (pos.squaredDistanceTo(entity.getPos())
                 > MathUtils.s2(range
-                        + realMaxExtraDistance.get()
+                        + CombatExtra.INSTANCE.realMaxExtraDistance.get()
                         + Math.max(entity.dimensions.height(), entity.dimensions.width()))) {
             return false;
         }
@@ -453,7 +448,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             Vec3d syncPos = PositionPredict.INSTANCE.getPredictor(entity).getCurrentSyncedPos();
             Box syncBox = entity.dimensions.getBoxAt(syncPos);
             if (syncBox.squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                    >= MathUtils.s2(range + realMaxExtraDistance.get())) {
+                    >= MathUtils.s2(range + CombatExtra.INSTANCE.realMaxExtraDistance.get())) {
                 return false;
             }
         }
@@ -466,7 +461,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
 
     public boolean isWithinAttackRange(Vec3d pos, Box box, double range) {
         if (box.squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                >= MathUtils.s2(range + realMaxExtraDistance.get())) {
+                >= MathUtils.s2(range + CombatExtra.INSTANCE.realMaxExtraDistance.get())) {
             // filter all outofrange
             // optimize calculation
             return false;

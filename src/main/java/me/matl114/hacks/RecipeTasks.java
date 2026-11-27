@@ -130,7 +130,14 @@ public class RecipeTasks {
         Listener.getServerLeavePoint().registerHandler((v) -> {
             resetCache();
         });
-        Listener.registerSinglePacketListener(
-                SynchronizeRecipesS2CPacket.class, (Consumer<SynchronizeRecipesS2CPacket>) (p) -> resetCache());
+        Listener.getPacketPostHandlePoint()
+                .getChannel(RecipeBookAddS2CPacket.class)
+                .registerHandler(RecipeTasks::addRecipe);
+        Listener.getPacketPostHandlePoint()
+                .getChannel(RecipeBookRemoveS2CPacket.class)
+                .registerHandler(RecipeTasks::removeRecipe);
+        Listener.getPacketPostHandlePoint()
+                .getChannel(SynchronizeRecipesS2CPacket.class)
+                .registerHandler((Consumer<Event<SynchronizeRecipesS2CPacket>>) (p) -> resetCache());
     }
 }

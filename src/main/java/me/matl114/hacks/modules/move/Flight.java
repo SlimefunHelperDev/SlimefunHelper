@@ -147,7 +147,8 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
         super.registerAll();
         registerListener(
                 Listener.getPacketPreHandlePoint().getChannel(PlayerAbilitiesS2CPacket.class), this::onAbility);
-        registerListener(Listener.getPacketListenerPoint(UpdatePlayerAbilitiesC2SPacket.class), this::onAbilityUpdate);
+        registerListener(
+                Listener.getPacketPoint().getChannel(UpdatePlayerAbilitiesC2SPacket.class), this::onAbilityUpdate);
         registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetLoad);
         registerListener(Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class), this::onStartMine);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInputC2SPacket.class), this::onInterceptFlyInput);

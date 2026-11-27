@@ -19,17 +19,11 @@ import me.matl114.gui.complex.tree.VerticalTreeView;
 import me.matl114.gui.elements.RawTextElement;
 import me.matl114.gui.elements.SlotElement;
 import me.matl114.gui.interfaces.ElementFactory;
-import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.interact.InteractExtra;
-import me.matl114.hacks.modules.interact.SequencedActionManager;
-import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.modules.inv.AutoOpenScreen;
 import me.matl114.hacks.utils.config.ItemStackTemplate;
-import me.matl114.hacks.utils.enums.GhostHandMode;
-import me.matl114.hacks.utils.interact.InteractRequestImpl;
-import me.matl114.hacks.utils.interact.InteractionQueue;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.BookPlan;
 import me.matl114.hacks.utils.survival.EnchantPathCalculator.CostMetric;
@@ -68,7 +62,6 @@ import net.minecraft.screen.AnvilScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
@@ -185,9 +178,9 @@ public class EnchantHelper extends BaseModule {
     private int pendingOutputWaitTicks;
     private final StorageManager storageManager = new StorageManager();
     private final List<ItemStack> neededBooks = new ArrayList<>();
-    private int anvilCooldown;
+    private boolean anvilRequested;
+    private int anvilToken;
     private boolean anvilSession;
-    private @Nullable InteractionQueue anvilPlacementQueue;
     private @Nullable Need lastNeed;
     private @Nullable Need lastLoggedNeed;
     /** Need already sent to the supply once; a second miss for the same need stops instead of looping. */
@@ -301,14 +294,13 @@ public class EnchantHelper extends BaseModule {
         registerListener(
                 Listener.getPostInitializeScreen().getChannel(HandledScreen.class), this::onHandledScreenInitialized);
         registerListener(Listener.getPostTick(), this::onTick);
-        registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvent);
         registerListener(Listener.getBlockUpdateListener(), this::onBlockUpdate);
         registerListener(Listener.getWorldSwitchPoint(), event -> {
             storageManager.clear();
             neededBooks.clear();
-            anvilCooldown = 0;
+            anvilToken++;
+            anvilRequested = false;
             anvilSession = false;
-            clearAnvilPlacementQueue();
         });
     }
 
@@ -318,43 +310,20 @@ public class EnchantHelper extends BaseModule {
                 && update.world() == mc.world
                 && autoEnchantEnable.get()
                 && autoReplenishAnvil.get()
+                && !autoOpen.get()
                 && update.oldState().getBlock() instanceof AnvilBlock
                 && update.newState().isAir()
-                && Interact.INSTANCE != null) {
-            clearAnvilPlacementQueue();
-            BlockPos target = update.pos().toImmutable();
-            anvilPlacementQueue = Interact.INSTANCE.createInteractQueue(Hand.MAIN_HAND, GhostHandMode.INV_SWAP);
-            anvilPlacementQueue.enqueueAll(
-                    List.of(new InteractRequestImpl(stack -> stack.isOf(Items.ANVIL), (queue, matched) -> {
-                        if (!matched) return queue.abort();
-                        if (!mc.world.getBlockState(target).isReplaceable()) return queue.abort();
-                        var supporting = InteractionTasks.getPlaceSupportingResult(
-                                target, queue.enableAirPlace(), queue.enablePositionPlace());
-                        return InteractUtils.canInteractAndPlace(mc.player, supporting)
-                                ? queue.success(supporting.val())
-                                : queue.abort();
-                    })));
-        }
-    }
-
-    private void onPreInputEvent() {
-        if (anvilPlacementQueue == null) {
-            return;
-        }
-        if (checkNull() || !autoEnchantEnable.get() || !autoReplenishAnvil.get()) {
-            clearAnvilPlacementQueue();
-            return;
-        }
-        anvilPlacementQueue.tick();
-        if (anvilPlacementQueue.isSuccess() || anvilPlacementQueue.isTerminate()) {
-            anvilPlacementQueue = null;
-        }
-    }
-
-    private void clearAnvilPlacementQueue() {
-        if (anvilPlacementQueue != null) {
-            anvilPlacementQueue.clear();
-            anvilPlacementQueue = null;
+                && AutoOpenScreen.INSTANCE != null) {
+            var manager = AutoOpenScreen.INSTANCE.getAnvilManager();
+            if (!anvilRequested && manager.hasPlaceItem(null)) {
+                anvilToken++;
+                anvilRequested = true;
+                int token = anvilToken;
+                manager.requestPlace(null, false, null, null, handler -> {
+                    if (token != anvilToken) return;
+                    anvilRequested = false;
+                });
+            }
         }
     }
 
@@ -391,9 +360,9 @@ public class EnchantHelper extends BaseModule {
             storageManager.clear();
             anvilSession = false;
             neededBooks.clear();
-            anvilCooldown = 0;
+            anvilToken++;
+            anvilRequested = false;
             resetPending();
-            clearAnvilPlacementQueue();
             lastRequestedNeed = null;
             return;
         }
@@ -406,9 +375,6 @@ public class EnchantHelper extends BaseModule {
         if (!(mc.currentScreen instanceof AnvilScreen)) {
             resetPending();
             if (anvilSession && autoOpen.get() && mc.currentScreen == null) {
-                if (anvilPlacementQueue != null) {
-                    return;
-                }
                 if (!tickOpenAnvil()) {
                     log(Text.translatable("message.enchant-helper.no-anvil"));
                     anvilSession = false;
@@ -1082,30 +1048,26 @@ public class EnchantHelper extends BaseModule {
     }
 
     private boolean tickOpenAnvil() {
-        if (anvilCooldown > 0) {
-            anvilCooldown--;
-            return true;
-        }
-        int radius = (int) Math.ceil(InteractExtra.INSTANCE.getBlockReachDistance());
-        BlockPos eyeBlock = BlockPos.ofFloored(mc.player.getEyePos());
-        BlockPos min = eyeBlock.add(-radius, -radius, -radius);
-        BlockPos max = eyeBlock.add(radius, radius, radius);
-        BlockPos nearest = null;
-        double nearestDistance = Double.MAX_VALUE;
-        for (BlockPos pos : BlockPos.iterate(min, max)) {
-            if (!(mc.world.getBlockState(pos).getBlock() instanceof AnvilBlock)
-                    || !InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), pos)) continue;
-            double distance = mc.player.getPos().squaredDistanceTo(pos.toCenterPos());
-            if (distance < nearestDistance) {
-                nearestDistance = distance;
-                nearest = pos.toImmutable();
+        var manager = AutoOpenScreen.INSTANCE.getAnvilManager();
+        // only dedupe this module's own request; other modules' requests simply queue ahead in the manager
+        if (anvilRequested) return true;
+        boolean existing = manager.searchBlocks().findAny().isPresent();
+        if (!existing
+                && !(autoReplenishAnvil.get()
+                        && manager.hasPlaceItem(null)
+                        && manager.searchPlaces().findAny().isPresent())) return false;
+        anvilRequested = true;
+        int token = anvilToken;
+        Consumer<ScreenHandler> done = handler -> {
+            if (token != anvilToken) return;
+            anvilRequested = false;
+            if (handler == null) {
+                log(Text.translatable("message.enchant-helper.no-anvil"));
+                anvilSession = false;
             }
-        }
-        if (nearest == null) return false;
-        if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(nearest)) {
-            Interact.INSTANCE.interactBlock(nearest);
-            anvilCooldown = 10;
-        }
+        };
+        if (existing) manager.requestOpen(manager.searchBlocks().findFirst().get(), null, done);
+        else manager.placeOrOpen(false, null, null, done);
         return true;
     }
 }
