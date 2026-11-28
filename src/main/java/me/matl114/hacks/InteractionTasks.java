@@ -119,14 +119,14 @@ public class InteractionTasks {
         }
     }
 
-    public static void interactEntity(PlayerEntity player, Entity entity, Hand hand, boolean swing) {
+    public static void interactEntity(PlayerEntity player, Entity entity, boolean swing) {
         ActionResult result = mc.interactionManager.interactEntityAtLocation(
-                mc.player, entity, RaycastUtils.createRealHitResult(entity, player.getEyePos()), hand);
+                mc.player, entity, RaycastUtils.createRealHitResult(entity, player.getEyePos()), Hand.MAIN_HAND);
         if (!result.isAccepted()) {
-            result = mc.interactionManager.interactEntity(player, entity, hand);
+            result = mc.interactionManager.interactEntity(player, entity, Hand.MAIN_HAND);
         }
         if (swing) {
-            InteractUtils.swingHandIfSuccess(result, hand);
+            InteractUtils.swingHandIfSuccess(result, Hand.MAIN_HAND);
         }
     }
 

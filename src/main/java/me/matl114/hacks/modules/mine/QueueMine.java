@@ -105,7 +105,7 @@ public class QueueMine extends BaseModule {
                 tickQueue();
             }
             if (PlayerInteractionAccess.of(mc.interactionManager).getCurrentFailBreakPos() != null) {
-                if (useDoubleBreak.get() && supportDoubleBreakGhostHand.get()) {
+                if (useDoubleBreak.get() && supportDoubleBreakGhostHand.get() && lastRequestContainsDoubleBreak) {
                     MineExtra.INSTANCE.tickGhostHandDoubleBreak(null, ghostHandPreferredMode.get(), false);
                 }
             } else {
