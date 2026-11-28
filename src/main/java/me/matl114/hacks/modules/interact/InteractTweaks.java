@@ -1374,12 +1374,10 @@ public class InteractTweaks extends BaseModule {
         public void execute(InteractTweaks manager, PlayerEntity player) {
             var entry = hand.getUseContext();
             if (entry == null) return;
-            Hand selected = entry.index() == 40 ? Hand.OFF_HAND : Hand.MAIN_HAND;
-            Runnable restore =
-                    InvExtra.INSTANCE.swapItemToHand(entry.index(), selected == Hand.OFF_HAND, manager.ghostHand.get());
+            Runnable restore = InvExtra.INSTANCE.swapItemToHand(entry.index(), false, manager.ghostHand.get());
             if (restore == null) return;
             for (Entity entity : target.apply(PlayerStateManager.createServer())) {
-                if (entity != null && !entity.isRemoved()) Interact.INSTANCE.interactEntity(entity, selected);
+                if (entity != null && !entity.isRemoved()) Interact.INSTANCE.interactEntity(entity);
             }
             restore.run();
         }
@@ -1455,7 +1453,7 @@ public class InteractTweaks extends BaseModule {
     }
 
     @AllArgsConstructor
-    public class HoldUseContext implements InteractContext {
+    public static class HoldUseContext implements InteractContext {
         UseContextSelector hand;
         int releaseTicks;
 
