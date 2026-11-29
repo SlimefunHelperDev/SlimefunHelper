@@ -368,7 +368,7 @@ public class AutoLibrarian extends BaseModule {
                         InventoryUtils.findPlayerItem(s -> s.isOf(Items.LECTERN), false, false);
                 if (findStack != null) {
                     noLecternNotify = false;
-                    Runnable callback = InvExtra.INSTANCE.swapItemToHand(findStack.index(), false);
+                    Runnable callback = InvExtra.INSTANCE.swapItemToHotbarCache(findStack.index());
                     if (callback != null) {
                         Direction direction = MathUtils.getHorizontalFacing(
                                 targetWorkspace.toCenterPos().subtract(targetVillager.getPos()));
@@ -586,22 +586,27 @@ public class AutoLibrarian extends BaseModule {
 
     boolean pickupLecterns = false;
 
+    /** The nearest dropped lectern around the player, ignoring items inside the villager's cell. */
+    private ItemEntity findNearestDroppedLectern() {
+        BlockPos doNotIntersect = targetVillager.getBlockPos();
+        Box doNotIntersectBox = new Box(doNotIntersect).expand(0, 1, 0);
+        List<ItemEntity> nearbyLecterns = mc.world.getEntitiesByType(
+                EntityType.ITEM,
+                mc.player.getBoundingBox().expand(6, 2, 6),
+                (item) -> !doNotIntersectBox.intersects(item.getBoundingBox())
+                        && (item).getStack().isOf(Items.LECTERN));
+        return nearbyLecterns.stream()
+                .min(Comparator.comparingDouble(s -> s.getPos().squaredDistanceTo(mc.player.getPos())))
+                .orElse(null);
+    }
+
     public IPathGoal processGoal() {
         IndexEntry<ItemStack> findLectern = InventoryUtils.findItem(mc.player.getInventory(), Items.LECTERN);
         if (findLectern == null) {
             pickupLecterns = true;
         }
         if (pickupLecterns) {
-            BlockPos doNotIntersect = targetVillager.getBlockPos();
-            Box doNotIntersectBox = new Box(doNotIntersect).expand(0, 1, 0);
-            List<ItemEntity> nearbyLecterns = mc.world.getEntitiesByType(
-                    EntityType.ITEM,
-                    mc.player.getBoundingBox().expand(6, 2, 6),
-                    (item) -> !doNotIntersectBox.intersects(item.getBoundingBox())
-                            && (item).getStack().isOf(Items.LECTERN));
-            ItemEntity nearest = nearbyLecterns.stream()
-                    .min(Comparator.comparingDouble(s -> s.getPos().squaredDistanceTo(mc.player.getPos())))
-                    .orElse(null);
+            ItemEntity nearest = findNearestDroppedLectern();
             if (nearest == null) {
                 pickupLecterns = false;
                 return null;
@@ -641,6 +646,14 @@ public class AutoLibrarian extends BaseModule {
 
     public Vec3d adjustmentGoal() {
         if (adjustmentControl.get() && targetVillager != null && targetWorkStationBase != null) {
+            if (pickupLecterns) {
+                // Baritone only reaches the block next to a dropped lectern (GoalNearBlockPos), which can leave the
+                // item outside the pickup range: the adjustment scheduler walks the last part onto the nearby item.
+                ItemEntity nearest = findNearestDroppedLectern();
+                if (nearest != null) {
+                    return nearest.getPos();
+                }
+            }
             BlockPos targetWorkSpace = targetWorkStationBase.add(0, 1, 0);
             Vec3d playerVec = mc.player.getPos();
 

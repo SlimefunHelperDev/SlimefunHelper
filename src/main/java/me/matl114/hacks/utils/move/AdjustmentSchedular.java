@@ -1,6 +1,9 @@
 package me.matl114.hacks.utils.move;
 
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.Setter;
@@ -10,12 +13,15 @@ import me.matl114.events.impl.Render3D;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.survival.SchedularSettings;
 import me.matl114.hacks.utils.EntityUtils;
+import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.utils.MathUtils;
 import me.matl114.utils.render.RenderCollector;
+import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec2f;
@@ -29,6 +35,57 @@ public class AdjustmentSchedular {
     private static final double EDGE_STEP = 1E-2;
     private static final double LINE_LENGTH = 0.8;
     private static final double VERTICAL_TOLERANCE = 0.3D;
+    private static final int UNREACHABLE_RETRY_TICKS = 20;
+    private static final double[] SWEEP_HEIGHTS = {0.01, 0.9, 1.75};
+
+    public enum Status {
+        IDLE,
+        MOVING,
+        ARRIVED,
+        UNREACHABLE
+    }
+
+    private final LocalPathPlanner planner = new LocalPathPlanner();
+    private final BlockPos.Mutable floorPos = new BlockPos.Mutable();
+
+    @Getter
+    private Status status = Status.IDLE;
+
+    @Nullable
+    @Getter
+    private Vec3d unreachableTarget;
+
+    @Nullable
+    @Setter
+    private Consumer<Vec3d> onUnreachable;
+
+    private int unavailableX, unavailableY, unavailableZ, unavailableFeetX, unavailableFeetY, unavailableFeetZ;
+    private int unavailableTicks;
+    private int planTicks;
+    private int stuckTicks;
+    // > 0 after the position sweep led into a stall (e.g. a wall corner): use the box sweep for a while.
+    private int pointSweepCooldown;
+    private double stuckX, stuckZ;
+    private boolean hasPath;
+    private int goalX;
+    private int goalY;
+    private int goalZ;
+    private int planFeetX;
+    private int planFeetY;
+    private int planFeetZ;
+    private ClimbAction climb;
+    private final BlockPos.Mutable scanPos = new BlockPos.Mutable();
+
+    private static final class ClimbAction {
+        LocalPathPlanner.MoveType type;
+        int x;
+        int y;
+        int z;
+        double surface;
+        int ticks;
+        int startX;
+        int startZ;
+    }
 
     @Setter
     @Getter
@@ -55,58 +112,444 @@ public class AdjustmentSchedular {
 
     public AdjustmentSchedular() {}
 
+    /** Reset path and status. */
+    public void reset() {
+        status = Status.IDLE;
+        unreachableTarget = null;
+        hasPath = false;
+        climb = null;
+        unavailableTicks = 0;
+        stuckTicks = 0;
+        pointSweepCooldown = 0;
+    }
+
+    public boolean isUnreachable() {
+        return status == Status.UNREACHABLE;
+    }
+
     public void tickAdjustment(ClientPlayerEntity player) {
         renderCollector.clear();
         this.player = player;
-        if (player == null || center == null) {
+        if (player == null || center == null || PathingSchedular.isCurrentPathing()) {
+            status = Status.IDLE;
             return;
         }
-
-        if (PathingSchedular.isCurrentPathing()) {
-            return;
-        }
-
         Vec3d target = center.get();
         if (target == null) {
+            status = Status.IDLE;
             return;
         }
-        @Nullable Boolean verticalInput = verticalInput(player, target);
-
-        Vec3d playerCenter = player.getPos();
+        Vec3d pos = player.getPos();
         renderCollector.submit(
-                List.of(player.getPos(), target),
+                List.of(pos, target),
                 SchedularSettings.INSTANCE.colorLines.get().withAlpha(255));
-        if (MathUtils.isInBox(playerCenter, target, availableRange)) {
-
-            return;
-        }
-
         double range = adjustRange + extraRange;
-        if (!MathUtils.isInBox(playerCenter.subtract(target), range)) {
+        if (!MathUtils.isInBox(pos.subtract(target), range)) {
+            status = Status.IDLE;
             return;
         }
-        if (Math.abs(playerCenter.x - target.x) < availableRange
-                && Math.abs(playerCenter.z - target.z) < availableRange) {
-            submitVerticalModifier(verticalInput);
+        if (opposite) {
+            tickOpposite(player, target);
             return;
         }
+        BlockPos feet = player.getBlockPos();
+        ClientWorld world = (ClientWorld) player.getEntityWorld();
+        boolean goalExists = planner.resolveGoal(world, target);
+        int gx = goalExists ? planner.goalX() : (int) Math.floor(target.x);
+        int gy = goalExists ? planner.goalY() : (int) Math.floor(target.y);
+        int gz = goalExists ? planner.goalZ() : (int) Math.floor(target.z);
+        double glide = glideFactor(player);
+        double restX = pos.x + player.getVelocity().x * glide;
+        double restZ = pos.z + player.getVelocity().z * glide;
+        if (Math.abs(pos.x - target.x) < availableRange
+                && Math.abs(pos.z - target.z) < availableRange
+                && Math.abs(restX - target.x) < availableRange
+                && Math.abs(restZ - target.z) < availableRange
+                && ((goalExists && feet.getX() == gx && feet.getY() == gy && feet.getZ() == gz)
+                        || (player.isTouchingWater() && Math.abs(pos.y - target.y) <= VERTICAL_TOLERANCE))) {
+            status = Status.ARRIVED;
+            hasPath = false;
+            unreachableTarget = null;
+            submitVerticalModifier(verticalInput(player, target));
+            return;
+        }
+        if (status == Status.UNREACHABLE
+                && gx == unavailableX
+                && gy == unavailableY
+                && gz == unavailableZ
+                && feet.getX() == unavailableFeetX
+                && feet.getY() == unavailableFeetY
+                && feet.getZ() == unavailableFeetZ
+                && ++unavailableTicks < UNREACHABLE_RETRY_TICKS) return;
+        if (climb != null) {
+            if (climb.x == feet.getX()
+                    && climb.y == feet.getY()
+                    && climb.z == feet.getZ()
+                    && (player.isOnGround() || player.isTouchingWater())
+                    && Math.abs(player.getY() - climb.surface) < 0.1) {
+                climb = null;
+                hasPath = false;
+            } else if (climb.ticks > 30
+                    || gx != goalX
+                    || gy != goalY
+                    || gz != goalZ
+                    || (climb.type != LocalPathPlanner.MoveType.DROP
+                            && player.isOnGround()
+                            && player.getY() < climb.surface - 0.6
+                            && (feet.getX() != climb.startX || feet.getZ() != climb.startZ))) {
+                climb = null;
+                hasPath = false;
+                return;
+            } else {
+                executeClimb(player, target, gx, gy, gz);
+                return;
+            }
+        }
+        if (feet.equals(BlockPos.ofFloored(target))) {
+            // Already inside the target block: plain direct steering, no sweep and no A*.
+            status = Status.MOVING;
+            unreachableTarget = null;
+            hasPath = false;
+            steer(player, target.x, target.z, target, true, false);
+            return;
+        }
+        if (pointSweepCooldown > 0) {
+            pointSweepCooldown--;
+        }
+        boolean directTarget = directClear(player, target.x, target.z, pointSweepCooldown > 0);
+        if (directTarget && stuckTicks >= 10 && pointSweepCooldown == 0) {
+            // The ray is clear but the body is stuck (8-direction keys cannot slide off a corner): plan around it.
+            pointSweepCooldown = 20;
+            directTarget = directClear(player, target.x, target.z, true);
+        }
+        if (directTarget
+                && ((goalExists && feet.getY() == gy) || (!goalExists && Math.abs(target.y - player.getY()) < 0.6))) {
+            status = Status.MOVING;
+            unreachableTarget = null;
+            hasPath = false;
+            steer(player, target.x, target.z, target, true, false);
+            return;
+        }
+        boolean replan = !hasPath
+                || gx != goalX
+                || gy != goalY
+                || gz != goalZ
+                || feet.getX() != planFeetX
+                || feet.getY() != planFeetY
+                || feet.getZ() != planFeetZ
+                || stuckTicks >= 10
+                || ++planTicks >= 10;
+        int current = -1;
+        if (!replan) {
+            for (int i = 0; i < planner.pathLength(); i++) {
+                if (sameFeet(feet, i)) {
+                    current = i;
+                    break;
+                }
+            }
+            if (current < 0) {
+                replan = true;
+            }
+        }
+        if (replan) {
+            LocalPathPlanner.Result result =
+                    planner.plan(world, feet, player.getY(), target, range, player.getStepHeight());
+            planTicks = 0;
+            goalX = gx;
+            goalY = gy;
+            goalZ = gz;
+            planFeetX = feet.getX();
+            planFeetY = feet.getY();
+            planFeetZ = feet.getZ();
+            hasPath = result != LocalPathPlanner.Result.UNREACHABLE && planner.pathLength() > 1;
+            current = 0;
+            if (!hasPath && result != LocalPathPlanner.Result.UNREACHABLE) {
+                // Already on the closest reachable block (the target may be inside a wall, e.g. a "press into the
+                // corner" goal): steer straight at the target and let the collision hold the body against it.
+                status = Status.MOVING;
+                unreachableTarget = null;
+                steer(player, target.x, target.z, target, true, false);
+                return;
+            }
+            if (!hasPath) {
+                boolean transition =
+                        status != Status.UNREACHABLE || gx != unavailableX || gy != unavailableY || gz != unavailableZ;
+                status = Status.UNREACHABLE;
+                unreachableTarget = target;
+                unavailableX = gx;
+                unavailableY = gy;
+                unavailableZ = gz;
+                unavailableFeetX = feet.getX();
+                unavailableFeetY = feet.getY();
+                unavailableFeetZ = feet.getZ();
+                unavailableTicks = 0;
+                if (transition && onUnreachable != null) {
+                    onUnreachable.accept(target);
+                }
+                return;
+            }
+            unreachableTarget = null;
+        }
+        status = Status.MOVING;
+        int next = Math.min(current + 1, planner.pathLength() - 1);
+        LocalPathPlanner.MoveType move = planner.pathMove(next);
+        boolean vertical = move != LocalPathPlanner.MoveType.WALK
+                || Math.abs(planner.pathSurface(next) - planner.pathSurface(current)) > 0.01;
+        if (vertical) {
+            climb = new ClimbAction();
+            climb.type = move;
+            climb.x = planner.pathX(next);
+            climb.y = planner.pathY(next);
+            climb.z = planner.pathZ(next);
+            climb.surface = planner.pathSurface(next);
+            climb.startX = feet.getX();
+            climb.startZ = feet.getZ();
+            executeClimb(player, target, gx, gy, gz);
+        } else {
+            double wx = planner.pathX(next) + 0.5;
+            double wz = planner.pathZ(next) + 0.5;
+            if (directTarget) {
+                wx = target.x;
+                wz = target.z;
+            } else if (Math.hypot(
+                                    player.getX() - planner.pathX(current) - 0.5,
+                                    player.getZ() - planner.pathZ(current) - 0.5)
+                            > 0.1
+                    && !directClear(player, wx, wz, true)) {
+                // Off-centre in the current cell, the body overhangs a neighbouring column and would catch on a wall
+                // corner (8-direction keys cannot steer the small sideways part). Re-centre first: moving from the
+                // cell centre to the next node centre is collision free by the planner's no-corner-cutting rule.
+                wx = planner.pathX(current) + 0.5;
+                wz = planner.pathZ(current) + 0.5;
+            } else {
+                for (int i = next + 1; i < planner.pathLength(); i++) {
+                    if (planner.pathMove(i) != LocalPathPlanner.MoveType.WALK
+                            || Math.abs(planner.pathSurface(i) - planner.pathSurface(i - 1)) > 0.01) {
+                        break;
+                    }
+                    double candidateX = planner.pathX(i) + 0.5;
+                    double candidateZ = planner.pathZ(i) + 0.5;
+                    // Intermediate nodes use the box sweep: a ray can pass a wall corner the body would catch on.
+                    if (directClear(player, candidateX, candidateZ, true)) {
+                        wx = candidateX;
+                        wz = candidateZ;
+                    }
+                }
+            }
+            steer(player, wx, wz, target, wx == target.x && wz == target.z, false);
+        }
+        renderPlan(target);
+    }
 
-        Vec3d direction = opposite ? playerCenter.subtract(target) : target.subtract(playerCenter);
-        Vec3d flatDirection = new Vec3d(direction.x, 0, direction.z);
-        if (flatDirection.lengthSquared() < 1.0E-8) {
-            submitVerticalModifier(verticalInput);
+    private void renderPlan(Vec3d target) {
+        if (!hasPath) {
             return;
         }
+        List<Vec3d> points = new ArrayList<>(planner.pathLength() + 1);
+        for (int i = 0; i < planner.pathLength(); i++) {
+            points.add(new Vec3d(planner.pathX(i) + 0.5, planner.pathSurface(i) + 0.05, planner.pathZ(i) + 0.5));
+        }
+        points.add(target);
+        renderCollector.submit(
+                points, SchedularSettings.INSTANCE.colorLines.get().withAlpha(255));
+    }
 
-        int collisionCount = countAdjacentXZCollisions(player, flatDirection);
+    private void executeClimb(ClientPlayerEntity player, Vec3d target, int gx, int gy, int gz) {
+        climb.ticks++;
+        boolean landingGoal = climb.x == gx && climb.y == gy && climb.z == gz;
+        // Steer to the landing cell centre even when it is the goal cell: a drop must carry the whole body past
+        // the edge, and the fine alignment to the target runs after the action completes.
+        double wx = climb.x + 0.5;
+        double wz = climb.z + 0.5;
+        boolean jump = player.isOnGround()
+                && (climb.type == LocalPathPlanner.MoveType.JUMP
+                        || (player.horizontalCollision && climb.surface - player.getY() > player.getStepHeight()))
+                && Math.hypot(player.getX() - climb.x - 0.5, player.getZ() - climb.z - 0.5) < 1.3;
+        steer(player, wx, wz, new Vec3d(wx, climb.surface, wz), false, jump);
+        status = Status.MOVING;
+        renderPlan(target);
+    }
+
+    /**
+     * Whether the player can walk straight to (tx, tz) on the current level.
+     *
+     * @param boxSweep sweep the whole bounding box (path waypoints) instead of only the position (the target)
+     */
+    private boolean directClear(ClientPlayerEntity player, double tx, double tz, boolean boxSweep) {
+        ClientWorld world = (ClientWorld) player.getEntityWorld();
+        double dx = tx - player.getX();
+        double dz = tz - player.getZ();
+        if (boxSweep && boxSweepBlocked(world, player, dx, dz)) {
+            return false;
+        }
+        // Sweep the player's POSITION (a horizontal ray), not its bounding box: walking along a wall, or a target
+        // right beside a wall without room for the full box, is allowed - the game slides the body along it.
+        // Rays at the feet (+0.01, so any step counts as an obstacle), the body middle and just below the head.
+        Box original = player.getBoundingBox();
+        for (double height : SWEEP_HEIGHTS) {
+            Vec3d from = new Vec3d(player.getX(), player.getY() + height, player.getZ());
+            Vec3d to = new Vec3d(tx, player.getY() + height, tz);
+            if (RaycastUtils.raycastOnlyBlockCollisions(from, to) != null) {
+                return false;
+            }
+        }
+        if (player.isTouchingWater()) {
+            return true;
+        }
+        int samples = Math.max(1, (int) Math.ceil(Math.hypot(dx, dz) / 0.25));
+        double half = original.getLengthX() * 0.5;
+        for (int i = 1; i <= samples; i++) {
+            double x = player.getX() + dx * i / samples;
+            double z = player.getZ() + dz * i / samples;
+            double top = Double.NEGATIVE_INFINITY;
+            int feetY = (int) Math.floor(player.getY());
+            for (int bx = (int) Math.floor(x - half); bx <= (int) Math.floor(x + half); bx++) {
+                for (int bz = (int) Math.floor(z - half); bz <= (int) Math.floor(z + half); bz++) {
+                    for (int by = feetY - 1; by <= feetY; by++) {
+                        scanPos.set(bx, by, bz);
+                        BlockState state = world.getBlockState(scanPos);
+                        for (Box collision :
+                                state.getCollisionShape(world, scanPos).getBoundingBoxes()) {
+                            Box box = collision.offset(scanPos);
+                            if (box.maxX > x - half
+                                    && box.minX < x + half
+                                    && box.maxZ > z - half
+                                    && box.minZ < z + half
+                                    && box.maxY <= player.getY() + 0.01) {
+                                top = Math.max(top, box.maxY);
+                            }
+                        }
+                    }
+                }
+            }
+            if (Math.abs(top - player.getY()) > 0.01) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean sameFeet(BlockPos feet, int i) {
+        return feet.getX() == planner.pathX(i) && feet.getY() == planner.pathY(i) && feet.getZ() == planner.pathZ(i);
+    }
+
+    private boolean boxSweepBlocked(ClientWorld world, ClientPlayerEntity player, double dx, double dz) {
+        Vec3d movement = new Vec3d(dx, 0, dz);
+        Box original = player.getBoundingBox();
+        Box raised = new Box(
+                original.minX, original.minY + 0.01, original.minZ, original.maxX, original.maxY, original.maxZ);
+        Box swept = raised.stretch(movement);
+        Iterator<BlockPos> iterator = RaycastUtils.createRaycastBlockPosIterator(raised, movement, true);
+        while (iterator.hasNext()) {
+            BlockPos pos = iterator.next();
+            BlockState state = world.getBlockState(pos);
+            for (Box collision : state.getCollisionShape(world, pos).getBoundingBoxes()) {
+                if (swept.intersects(collision.offset(pos))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Distance factor the player still slides after releasing all keys: v * f / (1 - f). */
+    private double glideFactor(ClientPlayerEntity player) {
+        Vec3d pos = player.getPos();
+        floorPos.set((int) Math.floor(pos.x), (int) Math.floor(pos.y - 0.5000001), (int) Math.floor(pos.z));
+        double friction = player.isOnGround()
+                ? 0.91
+                        * player.getEntityWorld()
+                                .getBlockState(floorPos)
+                                .getBlock()
+                                .getSlipperiness()
+                : 0.91;
+        friction = Math.min(friction, 0.98);
+        return friction / (1 - friction);
+    }
+
+    private void steer(ClientPlayerEntity player, double wx, double wz, Vec3d target, boolean fine, boolean jumpNode) {
+        Vec3d pos = player.getPos();
+        double dx = wx - pos.x;
+        double dz = wz - pos.z;
+        if (fine) {
+            double glide = glideFactor(player);
+            dx -= player.getVelocity().x * glide;
+            dz -= player.getVelocity().z * glide;
+            if (Math.hypot(dx, dz) < availableRange * 0.5) {
+                dx = 0;
+                dz = 0;
+            }
+        }
+        // Slide along a wall: when one axis is already blocked by a collision but the other still has an error, drop
+        // the blocked component. Otherwise the 8-direction key mapping keeps pushing straight into the wall and the
+        // small sideways error (e.g. pressing into a corner) is never corrected.
+        Box box = player.getBoundingBox();
+        double slideThreshold = availableRange * 0.5;
+        boolean blockedX = Math.abs(dx) > 1.0E-3
+                && !player.getEntityWorld().isSpaceEmpty(player, box.offset(Math.signum(dx) * 0.02, 0, 0));
+        boolean blockedZ = Math.abs(dz) > 1.0E-3
+                && !player.getEntityWorld().isSpaceEmpty(player, box.offset(0, 0, Math.signum(dz) * 0.02));
+        if (blockedX && !blockedZ && Math.abs(dz) > slideThreshold) {
+            dx = 0;
+        } else if (blockedZ && !blockedX && Math.abs(dx) > slideThreshold) {
+            dz = 0;
+        }
+        double yaw = Math.toRadians(player.getYaw());
+        double forward = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+        double left = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+        int sector =
+                dx == 0 && dz == 0 ? -1 : Math.floorMod((int) Math.round(Math.atan2(left, forward) * 4 / Math.PI), 8);
+        PlayerInputManager.Modifier modifier = PlayerInputManager.Modifier.empty(0)
+                .forward(sector == 0 || sector == 1 || sector == 7)
+                .backward(sector == 3 || sector == 4 || sector == 5)
+                .left(sector == 1 || sector == 2 || sector == 3)
+                .right(sector == 5 || sector == 6 || sector == 7)
+                .sprint(false);
+        Boolean vertical = verticalInput(player, new Vec3d(wx, target.y, wz));
+        modifier = modifier.jump(jumpNode || Boolean.TRUE.equals(vertical));
+        modifier = modifier.sneak(
+                Boolean.FALSE.equals(vertical) || (fine && Math.hypot(target.x - pos.x, target.z - pos.z) < 0.6));
+        PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
+        if (sector >= 0) {
+            if (stuckTicks == 0) {
+                stuckX = pos.x;
+                stuckZ = pos.z;
+            }
+            if (Math.hypot(pos.x - stuckX, pos.z - stuckZ) >= 0.03) {
+                stuckTicks = 0;
+                stuckX = pos.x;
+                stuckZ = pos.z;
+            } else {
+                stuckTicks++;
+            }
+        } else {
+            stuckTicks = 0;
+        }
+    }
+
+    /** Preserve flat-ground escape steering for opposite mode. */
+    private void tickOpposite(ClientPlayerEntity player, Vec3d target) {
+        Vec3d pos = player.getPos();
+        Boolean vertical = verticalInput(player, target);
+        if (MathUtils.isInBox(pos, target, availableRange)) {
+            status = Status.ARRIVED;
+            return;
+        }
+        if (Math.abs(pos.x - target.x) < availableRange && Math.abs(pos.z - target.z) < availableRange) {
+            submitVerticalModifier(vertical);
+            status = Status.ARRIVED;
+            return;
+        }
+        Vec3d flat = new Vec3d(pos.x - target.x, 0, pos.z - target.z);
+        if (flat.lengthSquared() < 1.0E-8) {
+            submitVerticalModifier(vertical);
+            return;
+        }
+        int collisions = countAdjacentXZCollisions(player, flat);
         PlayerInputManager.Modifier modifier;
-        Vec3d renderDirection;
-        if (collisionCount >= 2) {
-            modifier = null;
-            renderDirection = Vec3d.ZERO;
-        } else if (collisionCount == 1) {
-            Vec2f pitchYaw = EntityUtils.rotationToPitchYaw(target.subtract(player.getPos()));
-            renderDirection = flatDirection.normalize();
+        if (collisions >= 2) modifier = null;
+        else if (collisions == 1) {
+            Vec2f pitchYaw = EntityUtils.rotationToPitchYaw(target.subtract(pos));
             modifier = PlayerInputManager.Modifier.empty(0)
                     .forward(true)
                     .backward(false)
@@ -114,20 +557,13 @@ public class AdjustmentSchedular {
                     .right(false)
                     .pitch(pitchYaw.x)
                     .yaw(pitchYaw.y);
-        } else {
-            renderDirection = flatDirection.normalize();
-            modifier = buildWasdModifier(player, renderDirection);
-        }
+        } else modifier = buildWasdModifier(player, flat.normalize());
         if (modifier != null) {
-            if (verticalInput != null) {
-                modifier = verticalInput ? modifier.jump(true) : modifier.sneak(true);
-            }
+            if (vertical != null) modifier = vertical ? modifier.jump(true) : modifier.sneak(true);
             PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
-        } else {
-            submitVerticalModifier(verticalInput);
-        }
+            status = Status.MOVING;
+        } else submitVerticalModifier(vertical);
     }
-
     /** In water or lava, hold jump to rise and sneak to sink so the player meets the target Y. */
     @Nullable
     private Boolean verticalInput(ClientPlayerEntity player, Vec3d target) {

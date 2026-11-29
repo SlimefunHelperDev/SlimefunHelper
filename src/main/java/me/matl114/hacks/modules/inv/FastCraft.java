@@ -138,7 +138,11 @@ public class FastCraft extends BaseModule {
         int index = access.getSelectedIndex();
         var offers = screen.getScreenHandler().getRecipes();
         if (index < 0 || index >= offers.size()) return;
-        access.setSelectedIndex(index);
+        InvTasks.getClickExecutor().execute(() -> {
+            access.setSelectedIndex(index);
+            return false;
+        });
+
         TradeOffer offer = offers.get(index);
         ItemStack output = offer.getSellItem();
         if (!output.isEmpty()) {
@@ -161,14 +165,21 @@ public class FastCraft extends BaseModule {
         var items = autoSelectTrades.get();
         if (items.set().isEmpty()) return;
         var offers = screen.getScreenHandler().getRecipes();
+        int lastDisabledIndex = -1;
         for (int index = 0; index < offers.size(); index++) {
             TradeOffer offer = offers.get(index);
             if (items.test(offer.getDisplayedFirstBuyItem().getItem())
                     || items.test(offer.getDisplayedSecondBuyItem().getItem())
                     || items.test(offer.getSellItem().getItem())) {
-                MerchantScreenAccess.of(screen).selectIndexLocally(index);
-                return;
+                if (!offer.isDisabled()) {
+                    MerchantScreenAccess.of(screen).selectIndexLocally(index);
+                    return;
+                }
+                lastDisabledIndex = index;
             }
+        }
+        if (lastDisabledIndex >= 0) {
+            MerchantScreenAccess.of(screen).selectIndexLocally(lastDisabledIndex);
         }
     }
 

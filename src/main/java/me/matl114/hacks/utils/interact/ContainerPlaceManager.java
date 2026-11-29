@@ -15,6 +15,7 @@ import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
+import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.player.InteractResult;
@@ -197,11 +198,12 @@ public abstract class ContainerPlaceManager {
                 })) return;
                 onAck(request);
             } else if (request.place) {
-                if (!someBusy || !request.target.openSameTick) {
+                if ((!someBusy || !request.target.openSameTick)
+                        && (!request.target.openSameTick || InvExtra.INSTANCE.getInventoryPacketDelay() <= 0)) {
                     tryPlace(request);
                 }
             } else {
-                if (!someBusy) {
+                if (!someBusy && InvExtra.INSTANCE.getInventoryPacketDelay() <= 0) {
                     tryOpen(request);
                 }
             }
@@ -321,6 +323,7 @@ public abstract class ContainerPlaceManager {
         request.lowSeq = beforeSequence;
         request.highSeq = current.index();
         if (!request.place) {
+            InvExtra.INSTANCE.markInventory();
             Object token = new Object();
             request.openToken = token;
             waitingOpenToken = token;

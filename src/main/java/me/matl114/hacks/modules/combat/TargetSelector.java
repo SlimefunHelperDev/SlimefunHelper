@@ -264,8 +264,12 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             .defaultValue(new EntityTypeEntrySet(new Regex("^(monster|!endermite|player)$")))
             .build();
 
-    public final NBTRef<Regex> friendNameRegex = builder(attack.add("friends"), Regex.class)
-            .defaultValue(new Regex("^(.*NPC.*)$"))
+    public final NBTRef<Regex> friendPlayersRegex = builder(attack.add("friends-players"), Regex.class)
+            .defaultValue(new Regex("^()$"))
+            .build();
+
+    public final NBTRef<Regex> friendMobsRegex = builder(attack.add("friends-mobs"), Regex.class)
+            .defaultValue(new Regex("^()$"))
             .build();
 
     public final KeyBindRef addFriend = hotkey(attack.add("add-friend-hotkey"))
@@ -645,7 +649,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
     public boolean isNotFriendly(Entity e) {
         if (e instanceof PlayerEntity pl) {
             String name = pl.getNameForScoreboard();
-            Regex regex = friendNameRegex.get();
+            Regex regex = friendPlayersRegex.get();
             if (regex != null && regex.test(name)) {
                 // friend
                 return false;
@@ -658,15 +662,14 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             return true;
         } else {
             if (e.hasCustomName()) {
-                if (attackNamedEntity.get()) {
-                    Regex regex = friendNameRegex.get();
-                    if (regex != null && regex.test(ChatUtils.textToString(e.getCustomName()))) {
-                        return false;
-                    }
-                    return true;
-                } else {
+                if (!attackNamedEntity.get()) {
                     return false;
                 }
+                Regex regex = friendMobsRegex.get();
+                if (regex != null && regex.test(ChatUtils.textToString(e.getCustomName()))) {
+                    return false;
+                }
+                return true;
             } else {
                 return true;
             }
@@ -715,15 +718,11 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         if (!invulnerable.get()) {
             if (e instanceof PlayerEntity pl) {
                 // login players are invulnerable
-                if (pl.getAttributeValue(EntityAttributes.MOVEMENT_SPEED) < 1e-6) {
+                if (pl.getAttributeValue(EntityAttributes.MOVEMENT_SPEED) < 1e-6 && !pl.isFallFlying()) {
                     return false;
                 }
                 // creative players are invulnerable
                 if (pl.isCreative()) {
-                    return false;
-                }
-                // wtf
-                if (pl.isInvulnerable()) {
                     return false;
                 }
             }

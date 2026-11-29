@@ -22,7 +22,6 @@ import me.matl114.gui.complex.config.ConfigMultiLevelListScreen;
 import me.matl114.gui.interfaces.CombinedElementFactory;
 import me.matl114.gui.interfaces.CustomElementFactory;
 import me.matl114.gui.interfaces.ElementFactory;
-import me.matl114.gui.interfaces.VanillaElementFactory;
 import me.matl114.gui.presets.single.CenterScreen;
 import me.matl114.gui.presets.single.SimpleScreen;
 import me.matl114.hacks.MainTasks;
@@ -213,7 +212,7 @@ public class ClickGui extends BaseModule {
         if (screenEvent.context() instanceof MultiplayerScreen mp) {
             // todo: add
             ExecutableWidget executableWidget = ExecutableWidget.instance(0, 0, 100, 20)
-                    .setElementHandler(VanillaElementFactory.INSTANCE.createButton(
+                    .setElementHandler(BaseModule.ELEMENT_FACTORY.createButton(
                             TextProvider.of(Text.translatable("widget.module.click-gui.button")),
                             TooltipHandler.of(List.of()),
                             ButtonAction.run(this::openClickGui),
