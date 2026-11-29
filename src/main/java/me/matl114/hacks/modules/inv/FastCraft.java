@@ -138,7 +138,11 @@ public class FastCraft extends BaseModule {
         int index = access.getSelectedIndex();
         var offers = screen.getScreenHandler().getRecipes();
         if (index < 0 || index >= offers.size()) return;
-        access.setSelectedIndex(index);
+        InvTasks.getClickExecutor().execute(() -> {
+            access.setSelectedIndex(index);
+            return false;
+        });
+
         TradeOffer offer = offers.get(index);
         ItemStack output = offer.getSellItem();
         if (!output.isEmpty()) {

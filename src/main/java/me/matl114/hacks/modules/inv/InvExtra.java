@@ -24,6 +24,7 @@ import me.matl114.managers.TaskManagers;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.DoubleRef;
 import me.matl114.managers.config.FlagRef;
+import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.KeyCode;
 import me.matl114.managers.input.MultiKeyBind;
@@ -40,6 +41,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
+import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
@@ -52,6 +54,7 @@ public class InvExtra extends BaseModule {
     private final Deque<Runnable> nextTickGhostHandCallbacks = new ArrayDeque<>();
     private final Deque<Item> hotbarItemUsageWindow = new ArrayDeque<>(HOTBAR_ITEM_USAGE_WINDOW_SIZE);
     private final Map<Item, Integer> hotbarItemUsageCounts = new HashMap<>();
+    private int lastInvPacketTicks;
     public final ModulePath inventory = makePath(Configs.INV_CONFIG, "inventory");
 
     public InvExtra() {
@@ -63,6 +66,17 @@ public class InvExtra extends BaseModule {
             .defaultValue(40.0D)
             .validator(Configs.doubleRange(0.0, 1000.0))
             .build();
+
+    public final IntRef invPacketDelayLimitor =
+            intBuilder(inventory.add("packet-delay-limitor")).defaultValue(0).build();
+
+    public int getInventoryPacketDelay() {
+        return Math.max(0, lastInvPacketTicks + invPacketDelayLimitor.get() - Tasks.getTick());
+    }
+
+    public void markInventory() {
+        lastInvPacketTicks = Tasks.getTick();
+    }
 
     public final FlagRef invGrimFix =
             flagBuilder(inventory.add("move-click-grim-fix")).build();
@@ -88,6 +102,11 @@ public class InvExtra extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPreClickSlot(), this::onClickSlot);
         registerListener(Listener.getPacketPoint().getChannel(CloseHandledScreenC2SPacket.class), this::onCloseScreen);
+        registerListener(Listener.getPacketPoint().getChannel(InventoryS2CPacket.class), event -> {
+            if (event.context.syncId() != 0) {
+                markInventory();
+            }
+        });
         registerListener(Listener.getPostGameTick(), this::onClientTickEnd, Integer.MAX_VALUE);
         registerListener(Listener.getPostTick(), this::onClientPostTickEnd, Integer.MIN_VALUE);
         registerListener(Listener.getPreTick(), this::onNewTick, Integer.MIN_VALUE + 11);

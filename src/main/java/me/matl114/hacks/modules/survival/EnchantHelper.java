@@ -5,13 +5,13 @@ import java.util.function.Consumer;
 import me.matl114.accessors.access.ChunkAccess;
 import me.matl114.accessors.access.HandledScreenAccess;
 import me.matl114.accessors.gui.ScreenAccess;
-import me.matl114.accessors.interfaces.TileInventory;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.BlockUpdate;
 import me.matl114.gui.basic.ButtonAction;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.basic.DynamicSubScreenWidget;
+import me.matl114.gui.basic.ExecutableWidget;
 import me.matl114.gui.basic.SubScreenWidget;
 import me.matl114.gui.basic.TextAlign;
 import me.matl114.gui.basic.TooltipHandler;
@@ -19,6 +19,7 @@ import me.matl114.gui.complex.tree.VerticalTreeView;
 import me.matl114.gui.elements.RawTextElement;
 import me.matl114.gui.elements.SlotElement;
 import me.matl114.gui.interfaces.ElementFactory;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.InteractExtra;
@@ -201,7 +202,7 @@ public class EnchantHelper extends BaseModule {
     /** Need already sent to the supply once; a second miss for the same need stops instead of looping. */
     private @Nullable Need lastRequestedNeed;
 
-    private List<ItemStack> lastPlanInventory = List.of();
+    private Map<EnchantmentKey, Integer> lastPlanInventory = Map.of();
     private boolean lastPlanCreative;
     private boolean lastPlanIgnoreRenamed;
     private @Nullable Mode lastPlanMode;
@@ -351,6 +352,9 @@ public class EnchantHelper extends BaseModule {
                 manager.requestPlace(null, false, null, null, handler -> {
                     if (token != anvilToken) return;
                     anvilRequested = false;
+                    if (handler == null && anvilSession) {
+                        tickOpenAnvil();
+                    }
                 });
             }
         }
@@ -368,14 +372,17 @@ public class EnchantHelper extends BaseModule {
     }
 
     private void onTick() {
-        if (!(mc.currentScreen instanceof AnvilScreen)) {
-            clearPlanCache();
-        }
         if (checkNull()) {
+            clearPlanCache();
             resetPending();
             return;
         }
-        if (mc.currentScreen instanceof AnvilScreen anvil) {
+        ScreenHandler serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        if (!(serverHandler instanceof AnvilScreenHandler)) {
+            clearPlanCache();
+        }
+        if (serverHandler instanceof AnvilScreenHandler
+                && InvTasks.getCurrentServerOpeningScreen(mc.player) instanceof AnvilScreen anvil) {
             var metadata = ScreenAccess.of(anvil).getMetadata();
             VisualizationPanels panels = metadata.get(this, VISUALIZATION_PANELS_KEY);
             if (panels != null) {
@@ -396,60 +403,52 @@ public class EnchantHelper extends BaseModule {
             return;
         }
         syncStorages();
-        if (!neededBooks.isEmpty()) {
+        boolean inSupply = !neededBooks.isEmpty();
+        if (inSupply) {
             tickBookSupply();
             resetPending();
             return;
         }
-        if (!(mc.currentScreen instanceof AnvilScreen)) {
+        if (!(serverHandler instanceof AnvilScreenHandler)) {
             resetPending();
-            if (anvilSession && autoOpen.get() && mc.currentScreen == null) {
+            boolean autoOpenReady = autoOpen.get()
+                    && InvTasks.getCurrentServerScreenHandler(mc.player) == mc.player.playerScreenHandler;
+            if ((anvilSession && !inSupply) || autoOpenReady) {
                 if (!tickOpenAnvil()) {
-                    log(Text.translatable("message.enchant-helper.no-anvil"));
                     anvilSession = false;
                 }
             }
             return;
         }
         anvilSession = true;
-        if (!(mc.player.currentScreenHandler instanceof AnvilScreenHandler handler)) {
-            resetPending();
-            return;
-        }
-        List<Integer> inventorySlots = inventorySlotIndexes(handler);
+        AnvilScreenHandler handler = (AnvilScreenHandler) serverHandler;
+        List<Integer> sourceSlots = sourceSlotIndexes(handler);
         if (!pendingFirst.isEmpty() && !pendingSecond.isEmpty()) {
-            handlePending(handler, inventorySlots);
+            handlePending(handler, sourceSlots);
             return;
         }
         if (!handler.getCursorStack().isEmpty()) {
             return;
         }
-        // leftover inputs (aborted step, manual placement): shift-click one back per tick, then plan again
-        for (int input = 0; input <= 1; input++) {
-            if (!handler.getSlot(input).getStack().isEmpty()) {
-                mc.interactionManager.clickSlot(handler.syncId, input, 0, SlotActionType.QUICK_MOVE, mc.player);
-                return;
-            }
-        }
         List<ItemStack> books = new ArrayList<>();
-        for (int slotIndex : inventorySlots) {
+        for (int slotIndex : sourceSlots) {
             ItemStack stack = handler.getSlot(slotIndex).getStack();
             if (stack.isOf(Items.ENCHANTED_BOOK) && stack.getCount() == 1) {
                 books.add(stack.copy());
             }
         }
-        List<ItemStack> inventorySnapshot = inventorySnapshot(inventorySlots, handler);
+        Map<EnchantmentKey, Integer> inventorySnapshot = inventorySnapshot(sourceSlots, handler);
         boolean creative = mc.interactionManager.getCurrentGameMode().isCreative();
         EnchantPathCalculator.Merge step;
         Mode mode = calculationMode.get();
-        if (sameInventory(lastPlanInventory, inventorySnapshot)
+        if (lastPlanInventory.equals(inventorySnapshot)
                 && lastPlanCreative == creative
                 && lastPlanIgnoreRenamed == ignoreRenamed.get()
                 && lastPlanMode == mode) {
             step = lastPlanStep;
             lastNeed = lastPlanNeed;
         } else {
-            step = findNextStep(inventorySlots, handler, books);
+            step = findNextStep(sourceSlots, handler, books);
             lastPlanInventory = inventorySnapshot;
             lastPlanCreative = creative;
             lastPlanIgnoreRenamed = ignoreRenamed.get();
@@ -461,7 +460,7 @@ public class EnchantHelper extends BaseModule {
             if (lastNeed != null) {
                 if (autoReplenish.get() && !sameNeed(lastRequestedNeed, lastNeed)) {
                     lastRequestedNeed = lastNeed;
-                    requestBooks(lastNeed.tool(), lastNeed.template(), creative);
+                    requestBooks(lastNeed.tool(), lastNeed.template(), creative, sourceSlots, handler);
                 } else {
                     if (!sameNeed(lastLoggedNeed, lastNeed)) {
                         String names = lastNeed.uncovered().stream()
@@ -485,7 +484,7 @@ public class EnchantHelper extends BaseModule {
         pendingFirst = step.left().stack().copy();
         pendingSecond = step.right().stack().copy();
         pendingOutputWaitTicks = 0;
-        handlePending(handler, inventorySlots);
+        handlePending(handler, sourceSlots);
     }
 
     private boolean updateVisualization(AnvilScreen anvil) {
@@ -497,13 +496,17 @@ public class EnchantHelper extends BaseModule {
         ItemStack template = matchedTemplate == null ? ItemStack.EMPTY : matchedTemplate.copy();
         boolean creative = mc.interactionManager.getCurrentGameMode().isCreative();
         Mode mode = calculationMode.get();
-        boolean matched = enabled && !template.isEmpty() && !slot.isEmpty();
+        boolean invalid = slot.isEmpty()
+                || template.isEmpty()
+                || hasInternalConflictingEnchantments(template)
+                || hasInternalConflictingEnchantments(slot)
+                || hasConflictingEnchantments(slot, template);
 
         View right = state.right;
         boolean changed = false;
         if (!right.hasKey
-                || !ItemStack.areEqual(right.lastItemStack, slot)
-                || !ItemStack.areEqual(right.lastTemplate, template)
+                || !areEnchantmentEquals(right.lastItemStack, slot)
+                || !areEnchantmentEquals(right.lastTemplate, template)
                 || right.lastCreative != creative
                 || right.lastMode != mode
                 || right.lastEnabled != enabled) {
@@ -513,7 +516,10 @@ public class EnchantHelper extends BaseModule {
             right.lastCreative = creative;
             right.lastMode = mode;
             right.lastEnabled = enabled;
-            right.result = matched ? EnchantPathCalculator.fromCurrent(slot, template, creative, mode.metric()) : null;
+            right.invalid = invalid;
+            right.result = enabled && !invalid
+                    ? EnchantPathCalculator.fromCurrent(slot, template, creative, mode.metric())
+                    : null;
             right.root = right.result == null ? null : toTreeNode(right.result.root());
             changed = true;
         }
@@ -521,7 +527,8 @@ public class EnchantHelper extends BaseModule {
         View left = state.left;
         ItemStack leftTemplate = visualizationLocked ? lockedVisualizationTemplate : template;
         if (!left.hasKey
-                || !ItemStack.areEqual(left.lastTemplate, leftTemplate)
+                || !areEnchantmentEquals(left.lastItemStack, slot)
+                || !areEnchantmentEquals(left.lastTemplate, leftTemplate)
                 || left.lastCreative != creative
                 || left.lastMode != mode
                 || left.lastEnabled != enabled) {
@@ -531,7 +538,8 @@ public class EnchantHelper extends BaseModule {
             left.lastCreative = creative;
             left.lastMode = mode;
             left.lastEnabled = enabled;
-            left.result = enabled && !leftTemplate.isEmpty() && (visualizationLocked || !slot.isEmpty())
+            left.invalid = invalid || hasInternalConflictingEnchantments(leftTemplate);
+            left.result = enabled && !left.invalid
                     ? EnchantPathCalculator.fromBlank(leftTemplate, creative, mode.metric())
                     : null;
             left.root = left.result == null ? null : toTreeNode(left.result.root());
@@ -579,6 +587,7 @@ public class EnchantHelper extends BaseModule {
         private boolean lastCreative;
         private @Nullable Mode lastMode;
         private boolean lastEnabled;
+        private boolean invalid;
         private boolean hasKey;
     }
 
@@ -615,18 +624,18 @@ public class EnchantHelper extends BaseModule {
             right.clearChildren();
             leftWidth = MIN_PANEL_WIDTH;
             rightWidth = MIN_PANEL_WIDTH;
-            if (isShown(state.left, false)) {
+            if (isShown(state.left)) {
                 leftWidth = rebuildPanel(left, state.left, true);
             }
-            if (isShown(state.right, true)) {
+            if (isShown(state.right)) {
                 rightWidth = rebuildPanel(right, state.right, false);
             }
             left.refreshScreenSize();
             right.refreshScreenSize();
         }
 
-        private boolean isShown(View view, boolean rightSide) {
-            return view.lastEnabled && !view.lastTemplate.isEmpty() && (!rightSide || !view.lastItemStack.isEmpty());
+        private boolean isShown(View view) {
+            return view.lastEnabled;
         }
 
         private int rebuildPanel(DynamicSubScreenWidget panel, View view, boolean leftSide) {
@@ -638,21 +647,20 @@ public class EnchantHelper extends BaseModule {
 
             int panelWidth = Math.max(tree.contentWidth(), MIN_PANEL_WIDTH);
             if (leftSide) {
-                ELEMENT_FACTORY
-                        .createToggleButton(
-                                () -> Text.translatable("widget.enchant-helper.visualization.lock-button"),
-                                List::of,
-                                ValueAccessor.of(() -> visualizationLocked, value -> {
-                                    visualizationLocked = value;
-                                    lockedVisualizationTemplate = value ? view.lastTemplate.copy() : ItemStack.EMPTY;
-                                    if (!value) {
-                                        view.hasKey = false;
-                                    }
-                                }),
-                                0,
-                                LOCK_Y,
-                                LOCK_W,
-                                LOCK_H)
+                ExecutableWidget.instance(0, LOCK_Y, LOCK_W, LOCK_H)
+                        .setElementHandler(ELEMENT_FACTORY
+                                .createToggleButton(
+                                        () -> Text.translatable("widget.enchant-helper.visualization.lock-button"),
+                                        List::of,
+                                        ValueAccessor.of(() -> visualizationLocked, value -> {
+                                            visualizationLocked = value;
+                                            lockedVisualizationTemplate =
+                                                    value ? view.lastTemplate.copy() : ItemStack.EMPTY;
+                                            if (!value) {
+                                                view.hasKey = false;
+                                            }
+                                        }))
+                                .withActiveActionCondition(element -> !view.invalid))
                         .addToSub(panel);
                 ELEMENT_FACTORY
                         .createExecuteButton(
@@ -686,7 +694,9 @@ public class EnchantHelper extends BaseModule {
                                     .reduce((first, second) -> first + ", " + second)
                                     .orElse("")))
                     : List.of();
-            Text title = leftSide ? blankTitle(view.result) : currentTitle(view.result);
+            Text title = view.invalid
+                    ? Text.translatable("widget.enchant-helper.visualization.no-template-or-conflict")
+                    : leftSide ? blankTitle(view.result) : currentTitle(view.result);
             ELEMENT_FACTORY
                     .createElement(
                             new RawTextElement(title, unreachable ? WARNING_TITLE_COLOR : TITLE_COLOR, TextAlign.LEFT),
@@ -750,30 +760,19 @@ public class EnchantHelper extends BaseModule {
         }
     }
 
-    /**
-     * Executes the pending step with at most one click per tick and no revision checks: shift-click the first
-     * input, then the second (vanilla fills slot 0 before slot 1), then shift-click the output once it appears.
-     */
-    private void handlePending(AnvilScreenHandler handler, List<Integer> inventorySlots) {
+    /** Swaps each planned input into its anvil slot, then takes the output when it is ready. */
+    private void handlePending(AnvilScreenHandler handler, List<Integer> sourceSlots) {
         if (!handler.getCursorStack().isEmpty()) {
             return;
         }
-        ItemStack first = handler.getSlot(0).getStack();
-        ItemStack second = handler.getSlot(1).getStack();
-        if ((!first.isEmpty() && !sameStack(first, pendingFirst))
-                || (!second.isEmpty() && !sameStack(second, pendingSecond))) {
-            // unexpected inputs: drop the step, the idle branch clears the inputs and replans
-            resetPending();
-            return;
-        }
-        if (first.isEmpty()) {
-            if (!quickMoveFromInventory(handler, pendingFirst, inventorySlots)) {
+        if (!areEnchantmentEquals(handler.getSlot(0).getStack(), pendingFirst)) {
+            if (!moveToInputSlot(handler, pendingFirst, 0, sourceSlots)) {
                 resetPending();
             }
             return;
         }
-        if (second.isEmpty()) {
-            if (!quickMoveFromInventory(handler, pendingSecond, inventorySlots)) {
+        if (!areEnchantmentEquals(handler.getSlot(1).getStack(), pendingSecond)) {
+            if (!moveToInputSlot(handler, pendingSecond, 1, sourceSlots)) {
                 resetPending();
             }
             return;
@@ -805,12 +804,27 @@ public class EnchantHelper extends BaseModule {
         pendingOutputWaitTicks = 0;
     }
 
-    private static boolean sameStack(ItemStack first, ItemStack second) {
-        return ItemStack.areItemsAndComponentsEqual(first, second) && first.getCount() == second.getCount();
+    private static boolean areEnchantmentEquals(ItemStack first, ItemStack second) {
+        return first.getItem() == second.getItem()
+                && Objects.equals(
+                        first.get(DataComponentTypes.ENCHANTMENTS), second.get(DataComponentTypes.ENCHANTMENTS))
+                && Objects.equals(
+                        first.get(DataComponentTypes.STORED_ENCHANTMENTS),
+                        second.get(DataComponentTypes.STORED_ENCHANTMENTS));
+    }
+
+    private record EnchantmentKey(
+            Item item, ItemEnchantmentsComponent enchantments, ItemEnchantmentsComponent storedEnchantments) {
+        private static EnchantmentKey of(ItemStack stack) {
+            return new EnchantmentKey(
+                    stack.getItem(),
+                    stack.get(DataComponentTypes.ENCHANTMENTS),
+                    stack.get(DataComponentTypes.STORED_ENCHANTMENTS));
+        }
     }
 
     private @Nullable EnchantPathCalculator.Merge findNextStep(
-            List<Integer> inventorySlots, ScreenHandler handler, List<ItemStack> books) {
+            List<Integer> sourceSlots, ScreenHandler handler, List<ItemStack> books) {
         boolean creative = mc.interactionManager.getCurrentGameMode().isCreative();
         Need firstNeed = null;
         lastNeed = null;
@@ -827,7 +841,7 @@ public class EnchantHelper extends BaseModule {
             if (desiredCategory == null) {
                 continue;
             }
-            for (int slotIndex : inventorySlots) {
+            for (int slotIndex : sourceSlots) {
                 ItemStack target = handler.getSlot(slotIndex).getStack();
                 if (!target.isEmpty()
                         && target.getCount() == 1
@@ -876,28 +890,32 @@ public class EnchantHelper extends BaseModule {
         return false;
     }
 
-    private List<ItemStack> inventorySnapshot(List<Integer> inventorySlots, ScreenHandler handler) {
-        List<ItemStack> snapshot = new ArrayList<>(inventorySlots.size());
-        for (int slotIndex : inventorySlots) {
-            snapshot.add(handler.getSlot(slotIndex).getStack().copy());
-        }
-        return List.copyOf(snapshot);
-    }
-
-    private static boolean sameInventory(List<ItemStack> first, List<ItemStack> second) {
-        if (first.size() != second.size()) {
-            return false;
-        }
-        for (int index = 0; index < first.size(); index++) {
-            if (!ItemStack.areEqual(first.get(index), second.get(index))) {
-                return false;
+    private static boolean hasInternalConflictingEnchantments(ItemStack stack) {
+        List<RegistryEntry<Enchantment>> enchantments =
+                List.copyOf(EnchantmentHelper.getEnchantments(stack).getEnchantments());
+        for (int first = 0; first < enchantments.size(); first++) {
+            for (int second = first + 1; second < enchantments.size(); second++) {
+                if (!Enchantment.canBeCombined(enchantments.get(first), enchantments.get(second))) {
+                    return true;
+                }
             }
         }
-        return true;
+        return false;
+    }
+
+    private static Map<EnchantmentKey, Integer> inventorySnapshot(List<Integer> sourceSlots, ScreenHandler handler) {
+        Map<EnchantmentKey, Integer> snapshot = new HashMap<>();
+        for (int slotIndex : sourceSlots) {
+            ItemStack stack = handler.getSlot(slotIndex).getStack();
+            if (!stack.isEmpty()) {
+                snapshot.merge(EnchantmentKey.of(stack), stack.getCount(), Integer::sum);
+            }
+        }
+        return Map.copyOf(snapshot);
     }
 
     private void clearPlanCache() {
-        lastPlanInventory = List.of();
+        lastPlanInventory = Map.of();
         lastPlanCreative = false;
         lastPlanMode = null;
         lastPlanStep = null;
@@ -907,8 +925,8 @@ public class EnchantHelper extends BaseModule {
     private static boolean sameNeed(@Nullable Need first, @Nullable Need second) {
         return first != null
                 && second != null
-                && ItemStack.areEqual(first.tool(), second.tool())
-                && ItemStack.areEqual(first.template(), second.template())
+                && areEnchantmentEquals(first.tool(), second.tool())
+                && areEnchantmentEquals(first.template(), second.template())
                 && first.uncovered().equals(second.uncovered());
     }
 
@@ -946,18 +964,29 @@ public class EnchantHelper extends BaseModule {
         return null;
     }
 
-    private List<Integer> inventorySlotIndexes(ScreenHandler handler) {
-        List<Integer> result = new ArrayList<>();
-        for (int inventoryIndex = 0; inventoryIndex < mc.player.getInventory().size(); inventoryIndex++) {
-            handler.getSlotIndex(mc.player.getInventory(), inventoryIndex).ifPresent(result::add);
+    private static List<Integer> sourceSlotIndexes(ScreenHandler handler) {
+        List<Integer> result = new ArrayList<>(handler.slots.size() - 1);
+        for (int slot = 0; slot < handler.slots.size(); slot++) {
+            if (slot != 2) {
+                result.add(slot);
+            }
         }
         return result;
     }
 
-    private boolean quickMoveFromInventory(ScreenHandler handler, ItemStack expected, List<Integer> inventorySlots) {
-        for (int source : inventorySlots) {
-            if (sameStack(handler.getSlot(source).getStack(), expected)) {
-                mc.interactionManager.clickSlot(handler.syncId, source, 0, SlotActionType.QUICK_MOVE, mc.player);
+    private boolean moveToInputSlot(
+            ScreenHandler handler, ItemStack expected, int destination, List<Integer> sourceSlots) {
+        for (int source : sourceSlots) {
+            if (source == destination) continue;
+            ItemStack candidate = handler.getSlot(source).getStack();
+            if (source == 1 - destination
+                    && areEnchantmentEquals(candidate, destination == 0 ? pendingSecond : pendingFirst)) continue;
+            if (areEnchantmentEquals(candidate, expected)) {
+                mc.interactionManager.clickSlot(handler.syncId, source, 0, SlotActionType.PICKUP, mc.player);
+                mc.interactionManager.clickSlot(handler.syncId, destination, 0, SlotActionType.PICKUP, mc.player);
+                if (!handler.getCursorStack().isEmpty()) {
+                    mc.interactionManager.clickSlot(handler.syncId, source, 0, SlotActionType.PICKUP, mc.player);
+                }
                 return true;
             }
         }
@@ -1010,19 +1039,19 @@ public class EnchantHelper extends BaseModule {
         }
     }
 
-    private void requestBooks(ItemStack tool, ItemStack template, boolean creative) {
+    private void requestBooks(
+            ItemStack tool, ItemStack template, boolean creative, List<Integer> sourceSlots, ScreenHandler handler) {
         Result plan = EnchantPathCalculator.fromCurrent(
                 tool, template, creative, calculationMode.get().metric());
         if (plan == null) return;
         neededBooks.clear();
         collectBookLeaves(plan.root());
-        for (int slot = 0; slot < mc.player.getInventory().size(); slot++) {
-            ItemStack available = mc.player.getInventory().getStack(slot);
+        for (int slot : sourceSlots) {
+            ItemStack available = handler.getSlot(slot).getStack();
             for (int count = 0; count < available.getCount(); count++) {
                 if (!removeNeededBook(available)) break;
             }
         }
-        if (!neededBooks.isEmpty() && mc.currentScreen != null) mc.player.closeHandledScreen();
     }
 
     private void collectBookLeaves(Node node) {
@@ -1038,7 +1067,7 @@ public class EnchantHelper extends BaseModule {
 
     private boolean removeNeededBook(ItemStack stack) {
         for (int index = 0; index < neededBooks.size(); index++) {
-            if (ItemStack.areItemsAndComponentsEqual(neededBooks.get(index), stack)) {
+            if (areEnchantmentEquals(neededBooks.get(index), stack)) {
                 neededBooks.remove(index);
                 return true;
             }
@@ -1048,9 +1077,8 @@ public class EnchantHelper extends BaseModule {
 
     private boolean isNeededBook(ItemStack stack) {
         return stack != null
-                && !stack.isEmpty()
-                && stack.getCount() == 1
-                && neededBooks.stream().anyMatch(book -> ItemStack.areItemsAndComponentsEqual(book, stack));
+                && stack.isOf(Items.ENCHANTED_BOOK)
+                && neededBooks.stream().anyMatch(book -> areEnchantmentEquals(book, stack));
     }
 
     private void tickBookSupply() {
@@ -1058,27 +1086,23 @@ public class EnchantHelper extends BaseModule {
             finishBookSupply();
             return;
         }
-        if (mc.currentScreen instanceof HandledScreen<?> screen
-                && screen instanceof TileInventory tile
-                && storageManager.contains(tile.getContainerPosition())) {
-            Inventory inventory = InventoryUtils.getTopInventory(screen);
+        ScreenHandler serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        if (serverHandler != mc.player.playerScreenHandler) {
+            Inventory inventory = InventoryUtils.getTopInventory(serverHandler);
             // at most one click per tick
             for (int slot = 0; slot < inventory.size(); slot++) {
                 ItemStack stack = inventory.getStack(slot);
                 if (!isNeededBook(stack)) continue;
                 // quick move empties the slot's stack instance, so match against a copy taken before the click
                 ItemStack taken = stack.copy();
-                mc.interactionManager.clickSlot(
-                        screen.getScreenHandler().syncId, slot, 0, SlotActionType.QUICK_MOVE, mc.player);
+                mc.interactionManager.clickSlot(serverHandler.syncId, slot, 0, SlotActionType.QUICK_MOVE, mc.player);
                 removeNeededBook(taken);
                 if (neededBooks.isEmpty()) {
                     finishBookSupply();
                 }
                 return;
             }
-            // nothing needed left in this container
-            screen.close();
-            return;
+            // nothing needed left in this container; continue looking elsewhere
         }
 
         ContainerPosition target = storageManager.nearest(storageManager.queryContainers(this::isNeededBook));
@@ -1100,8 +1124,8 @@ public class EnchantHelper extends BaseModule {
 
     private void finishBookSupply() {
         neededBooks.clear();
-        if (mc.currentScreen instanceof HandledScreen<?> screen && screen instanceof TileInventory) {
-            screen.close();
+        if (InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler) {
+            mc.player.closeHandledScreen();
         }
     }
 
@@ -1115,6 +1139,8 @@ public class EnchantHelper extends BaseModule {
 
     private boolean tickOpenAnvil() {
         var manager = AutoOpenScreen.INSTANCE.getAnvilManager();
+        if (InvTasks.getCurrentServerScreenHandler(mc.player) instanceof AnvilScreenHandler || manager.isWaitingOpen())
+            return true;
         // only dedupe this module's own request; other modules' requests simply queue ahead in the manager
         if (anvilRequested) return true;
         boolean existing = manager.searchBlocks().findAny().isPresent();

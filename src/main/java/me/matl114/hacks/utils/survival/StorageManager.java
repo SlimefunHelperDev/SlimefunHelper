@@ -12,12 +12,10 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import me.matl114.accessors.interfaces.TileInventory;
-import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.ChestHistory;
-import me.matl114.hacks.modules.inv.InventoryManager;
+import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.managers.Tasks;
@@ -32,7 +30,6 @@ import net.minecraft.block.entity.DispenserBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
 import net.minecraft.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.entity.mob.ShulkerEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
@@ -183,7 +180,7 @@ public final class StorageManager {
         explored.clear();
     }
 
-    /** 每刻核对方块与容器位置变化，并处理探索响应；只有确认服务端打开了目标容器才解除待刷新标记。 */
+    /** 每刻核对方块与容器位置变化，并在交互响应完成后结束对应容器的探索。 */
     public void tick() {
         World world = mc.world;
         if (world == null) {
@@ -216,12 +213,13 @@ public final class StorageManager {
                 }
             } else if (Interact.INSTANCE != null
                     && SequencedActionManager.INSTANCE != null
-                    && !SequencedActionManager.INSTANCE.isWaitingBlockResponse(
-                            pos.getFirst().getPos())) {
+                    && InvExtra.INSTANCE.getInventoryPacketDelay() <= 0
+                    && !isWaitingBlockResponse(pos)) {
                 pendingPreExplore.remove(pos);
                 InteractResult result =
                         Interact.INSTANCE.interactBlock(pos.getFirst().getPos());
                 if (result.isSuccess()) {
+                    InvExtra.INSTANCE.markInventory();
                     pendingExplore.put(pos, Tasks.getTick());
                 }
             }
@@ -234,27 +232,20 @@ public final class StorageManager {
             ContainerPosition pos = entry.getKey();
             if (!storages.containsKey(pos)) {
                 iterator.remove();
-            } else if (Tasks.getTick() > entry.getValue()
-                    && (SequencedActionManager.INSTANCE == null
-                            || !SequencedActionManager.INSTANCE.isWaitingBlockResponse(
-                                    pos.getFirst().getPos()))) {
+            } else if (Tasks.getTick() > entry.getValue() && !isWaitingBlockResponse(pos)) {
                 iterator.remove();
-                if (isCurrentServerContainer(pos)) {
-                    invalidated.remove(pos);
-                    explored.add(pos);
-                }
+                invalidated.remove(pos);
+                explored.add(pos);
             }
         }
     }
 
-    private boolean isCurrentServerContainer(ContainerPosition pos) {
-        if (mc.player == null || InventoryManager.INSTANCE == null) {
-            return false;
-        }
-        HandledScreen<?> screen = InventoryManager.INSTANCE.getCurrentServerOpeningScreen(mc.player);
-        return screen instanceof TileInventory tile
-                && Objects.equals(tile.getContainerPosition(), pos)
-                && InvTasks.getCurrentServerScreenHandler(mc.player) == screen.getScreenHandler();
+    private static boolean isWaitingBlockResponse(ContainerPosition pos) {
+        return SequencedActionManager.INSTANCE != null
+                && (SequencedActionManager.INSTANCE.isWaitingBlockResponse(
+                                pos.getFirst().getPos())
+                        || SequencedActionManager.INSTANCE.isWaitingBlockResponse(
+                                pos.getSecond().getPos()));
     }
 
     /** 将容器加入待探索队列；tick 会逐个解除潜行后发起交互。 */
