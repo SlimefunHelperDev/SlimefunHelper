@@ -198,7 +198,7 @@ public final class EnchantPathCalculator {
         ItemEnchantmentsComponent enchantments =
                 template.getOrDefault(DataComponentTypes.ENCHANTMENTS, ItemEnchantmentsComponent.DEFAULT);
         if (enchantments.isEmpty()) {
-            return null;
+            return new Result(new Leaf(new ItemStack(template.getItem())), 0, 0, metric, 0, List.of());
         }
 
         ItemStack tool = new ItemStack(template.getItem());

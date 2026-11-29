@@ -14,16 +14,16 @@ import javax.annotation.Nonnull;
 import me.matl114.accessors.gui.ScreenAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.gui.FilterService;
 import me.matl114.gui.GenericScreen;
-import me.matl114.gui.McWidgetHelpers;
 import me.matl114.gui.basic.*;
 import me.matl114.gui.complex.config.KeyValueInputWidget;
 import me.matl114.gui.complex.config.ListModifyWidget;
-import me.matl114.gui.elements.ButtonElement;
 import me.matl114.gui.elements.IconElement;
 import me.matl114.gui.elements.LabelElement;
 import me.matl114.gui.elements.MultiLineTextElement;
 import me.matl114.gui.elements.RawTextElement;
+import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.managers.Configs;
@@ -36,12 +36,12 @@ import me.matl114.managers.file.FileStorage;
 import me.matl114.renderer.TextRenderers;
 import me.matl114.utils.ChatUtils;
 import me.matl114.utils.Debug;
+import me.matl114.utils.config.ValueAccessor;
 import me.matl114.versioned.api.VDrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.gui.screen.world.WorldIcon;
-import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.network.*;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.nbt.*;
@@ -85,9 +85,8 @@ public class ServerScanner extends BaseModule {
             delegateWidget = null;
             ContentDelegateWidget<ExecutableWidget> widget = new ContentDelegateWidget<>(0, 5, 50, 20);
             ExecutableWidget executableWidget = ExecutableWidget.instance(0, 0, 50, 20)
-                    .setElementHandler(new ButtonElement(
-                            TextProvider.of(Text.translatable("widget.module.server-scanner.open")),
-                            ButtonAction.run(this::openScannerScreen)));
+                    .setElementHandler(ELEMENT_FACTORY.createExecuteButton(
+                            "widget.module.server-scanner.open", ButtonAction.run(this::openScannerScreen)));
             widget.setContentDelegate(executableWidget);
             widget.addTo(mp);
             delegateWidget = new WeakReference<>(widget);
@@ -123,50 +122,47 @@ public class ServerScanner extends BaseModule {
 
     private Text logInfo = Text.empty();
 
-    public DrawableWidget createInputWidget() {
+    public DrawableWidget createInputWidget(ElementFactory factory) {
         SubScreenWidget subScreenWidget = new SubScreenWidget(0, 0, 400, 40);
-        subScreenWidget.addDrawableChild(new KeyValueInputWidget<>(0, 0, 200, 20, 30, ipField.createKeyValue("IP")));
         subScreenWidget.addDrawableChild(
-                new KeyValueInputWidget<>(0, 20, 80, 20, 30, portRange1.createKeyValue("PortA")));
+                new KeyValueInputWidget<>(0, 0, 200, 20, 30, 0, 170, ipField.createKeyValue("IP"), factory));
         subScreenWidget.addDrawableChild(
-                new KeyValueInputWidget<>(80, 20, 80, 20, 30, portRange2.createKeyValue("PortB")));
+                new KeyValueInputWidget<>(0, 20, 80, 20, 30, 0, 50, portRange1.createKeyValue("PortA"), factory));
         subScreenWidget.addDrawableChild(
-                new KeyValueInputWidget<>(160, 20, 80, 20, 30, requestDelay.createKeyValue("DelayMS")));
+                new KeyValueInputWidget<>(80, 20, 80, 20, 30, 0, 50, portRange2.createKeyValue("PortB"), factory));
         subScreenWidget.addDrawableChild(
-                new KeyValueInputWidget<>(240, 20, 80, 20, 30, limitSample.createKeyValue("Limit")));
+                new KeyValueInputWidget<>(160, 20, 80, 20, 30, 0, 50, requestDelay.createKeyValue("DelayMS"), factory));
         subScreenWidget.addDrawableChild(
-                new KeyValueInputWidget<>(320, 20, 40, 20, 20, randomRequest.createKeyValue("R"))
+                new KeyValueInputWidget<>(240, 20, 80, 20, 30, 0, 50, limitSample.createKeyValue("Limit"), factory));
+        subScreenWidget.addDrawableChild(
+                new KeyValueInputWidget<>(320, 20, 40, 20, 20, 0, 20, randomRequest.createKeyValue("R"), factory)
                         .setTooltips(List.of(Text.translatable("widget.module.server-scanner.random"))));
-        subScreenWidget.addDrawableChild(new KeyValueInputWidget<>(360, 20, 40, 20, 20, filter.createKeyValue("F"))
-                .setTooltips(List.of(Text.translatable("widget.module.server-scanner.filter"))));
-        subScreenWidget.addDrawableChild(ExecutableWidget.instance(200, 0, 40, 20)
-                .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.translatable("widget.module.server-scanner.scan")),
-                        ButtonAction.run(this::startScanTask))));
-        subScreenWidget.addDrawableChild(ExecutableWidget.instance(240, 0, 40, 20)
-                .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.translatable("widget.module.server-scanner.stop")),
-                        ButtonAction.run(this::abortScanTask))));
-        subScreenWidget.addDrawableChild(ExecutableWidget.instance(280, 0, 40, 20)
-                .setElementHandler(new ButtonElement(
-                        TextProvider.of(Text.translatable("widget.module.server-scanner.async-scan")),
-                        ButtonAction.run(this::startScanTaskAsync))));
-        subScreenWidget.addDrawableChild(ExecutableWidget.instance(320, 0, 80, 20)
-                .setElementHandler(new LabelElement((s) -> logInfo, Colors.WHITE, TextAlign.MIDDLE)));
+        subScreenWidget.addDrawableChild(
+                new KeyValueInputWidget<>(360, 20, 40, 20, 20, 0, 20, filter.createKeyValue("F"), factory)
+                        .setTooltips(List.of(Text.translatable("widget.module.server-scanner.filter"))));
+        subScreenWidget.addDrawableChild(factory.createExecuteButton(
+                "widget.module.server-scanner.scan", ButtonAction.run(this::startScanTask), 200, 0, 40, 20));
+        subScreenWidget.addDrawableChild(factory.createExecuteButton(
+                "widget.module.server-scanner.stop", ButtonAction.run(this::abortScanTask), 240, 0, 40, 20));
+        subScreenWidget.addDrawableChild(factory.createExecuteButton(
+                "widget.module.server-scanner.async-scan", ButtonAction.run(this::startScanTaskAsync), 280, 0, 40, 20));
+        subScreenWidget.addDrawableChild(factory.createLabel(() -> logInfo, List::of, 320, 0, 80, 20));
         return subScreenWidget;
     }
 
-    public DrawableWidget createOutputWidget() {
+    public DrawableWidget createOutputWidget(ElementFactory factory) {
         SubScreenWidget subScreenWidget = new SubScreenWidget(0, 300, 400, 60);
         subScreenWidget.addDrawableChild(DisplayWidget.instance(0, 10, 80, 20)
-                .setRenderHandler(new ButtonElement(
+                .setRenderHandler(button(
+                        factory,
                         TextProvider.of(Text.translatable("widget.module.server-scanner.add-server")),
                         ButtonAction.empty())));
-        ContentDelegateWidget<TextFieldWidget> textField = McWidgetHelpers.createTextFieldEditBox(
-                80, 10, 100, 20, s -> this.currentInputAdd = s, this.currentInputAdd);
+        DrawableWidget textField = createTextInput(
+                factory, ValueAccessor.of(() -> currentInputAdd, s -> currentInputAdd = s), 80, 10, 100, 20);
         subScreenWidget.addDrawableChild(textField);
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(180, 10, 20, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                                factory,
                                 TextProvider.of(Text.translatable("widget.module.server-scanner.add-symbol")
                                         .formatted(Formatting.BOLD)),
                                 ButtonAction.run(() -> {
@@ -179,11 +175,13 @@ public class ServerScanner extends BaseModule {
                         .withTooltips(TooltipHandler.of(
                                 List.of(Text.translatable("widget.module.server-scanner.add-server"))))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(200, 10, 100, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                        factory,
                         TextProvider.of(Text.translatable("widget.module.server-scanner.refresh-all")),
                         ButtonAction.run(this::refreshServerList))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(300, 10, 100, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                        factory,
                         TextProvider.of(Text.translatable("widget.module.server-scanner.copy-server-list")),
                         ButtonAction.run(() -> {
                             JsonArray jsonArray = new JsonArray();
@@ -218,14 +216,16 @@ public class ServerScanner extends BaseModule {
                             logInfo("已拷贝IP列表");
                         }))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(0, 30, 80, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                        factory,
                         TextProvider.of(Text.translatable("widget.module.server-scanner.remove-server")),
                         ButtonAction.empty())));
-        ContentDelegateWidget<TextFieldWidget> textField2 = McWidgetHelpers.createTextFieldEditBox(
-                80, 30, 100, 20, s -> this.currentInputRemove = s, this.currentInputRemove);
+        DrawableWidget textField2 = createTextInput(
+                factory, ValueAccessor.of(() -> currentInputRemove, s -> currentInputRemove = s), 80, 30, 100, 20);
         subScreenWidget.addDrawableChild(textField2);
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(180, 30, 20, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                                factory,
                                 TextProvider.of(Text.translatable("widget.module.server-scanner.remove-symbol")
                                         .formatted(Formatting.BOLD)),
                                 ButtonAction.run(() -> {
@@ -238,7 +238,8 @@ public class ServerScanner extends BaseModule {
                         .withTooltips(TooltipHandler.of(
                                 List.of(Text.translatable("widget.module.server-scanner.remove-server"))))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(200, 30, 100, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                        factory,
                         TextProvider.of(Text.translatable("widget.module.server-scanner.refresh-shown")),
                         ButtonAction.run(() -> {
                             List<String> refreshList = new ArrayList<>();
@@ -250,13 +251,23 @@ public class ServerScanner extends BaseModule {
                             refreshServerList(refreshList, 100);
                         }))));
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(300, 30, 100, 20)
-                .setElementHandler(new ButtonElement(
+                .setElementHandler(button(
+                        factory,
                         TextProvider.of(Text.translatable("widget.module.server-scanner.back")),
                         ButtonAction.run(() -> {
                             if (mc.currentScreen != null) mc.currentScreen.close();
                         }))));
 
         return subScreenWidget;
+    }
+
+    private DrawableWidget createTextInput(
+            ElementFactory factory, ValueAccessor<String> accessor, int x, int y, int width, int height) {
+        return factory.createInput(FilterService.createFilterValue(accessor, value -> {}), x, y, width, height);
+    }
+
+    private ElementHandler button(ElementFactory factory, TextProvider text, ButtonAction action) {
+        return factory.createExecuteButton(text, TooltipHandler.of(List.of()), action);
     }
 
     public void logInfo(String message) {
@@ -584,18 +595,18 @@ public class ServerScanner extends BaseModule {
             selectWidget = new ListModifyWidget<>(
                             scannedIps,
                             this::createCurrentInputServer,
-                            (factory, ip) -> createJoinServerWidget(ip),
+                            this::createJoinServerWidget,
                             40,
                             310,
-                            me.matl114.gui.interfaces.DefaultElementFactory.INSTANCE,
+                            ELEMENT_FACTORY,
                             0,
                             40,
                             390,
                             260)
                     .appendAddButton(false);
         }
-        DrawableWidget inputWidget = createInputWidget();
-        DrawableWidget outputWidget = createOutputWidget();
+        DrawableWidget inputWidget = createInputWidget(ELEMENT_FACTORY);
+        DrawableWidget outputWidget = createOutputWidget(ELEMENT_FACTORY);
         var screen = new GenericScreen(Text.translatable("widget.module.server-scanner.title"), 400, 360) {
             @Override
             protected void refreshWidgets() {
@@ -627,7 +638,7 @@ public class ServerScanner extends BaseModule {
 
     private static final int updateInterval = 200;
 
-    public DrawableWidget createJoinServerWidget(String ip) {
+    public DrawableWidget createJoinServerWidget(ElementFactory factory, String ip) {
         int textHeight = Math.round(TextRenderers.get().getTextHeight() + 1.0F);
         int textLineStep = Math.round(TextRenderers.get().getTextHeight());
         SubScreenWidget subScreenWidget = new SubScreenWidget(0, 0, 310, 40);
@@ -666,7 +677,7 @@ public class ServerScanner extends BaseModule {
         subScreenWidget.addDrawableChild(ExecutableWidget.instance(45, 0, 100, textHeight)
                 .setElementHandler(RawTextElement.instance(Text.translatable("widget.module.server-scanner.ip", ip))
                         .setAlignment(TextAlign.LEFT)
-                        .withInputHandler(new ButtonElement(TextProvider.of(Text.empty()), ButtonAction.run(() -> {
+                        .withInputHandler(button(factory, TextProvider.of(Text.empty()), ButtonAction.run(() -> {
                             mc.keyboard.setClipboard(ip);
                             logInfo("成功拷贝ip");
                         })))
