@@ -369,7 +369,7 @@ public class AutoLibrarian extends BaseModule {
                         InventoryUtils.findPlayerItem(s -> s.isOf(Items.LECTERN), false, false);
                 if (findStack != null) {
                     noLecternNotify = false;
-                    Runnable callback = InvExtra.INSTANCE.swapItemToHand(findStack.index(), false);
+                    Runnable callback = InvExtra.INSTANCE.swapItemToHotbarCache(findStack.index());
                     if (callback != null) {
                         Direction direction = MathUtils.getHorizontalFacing(
                                 targetWorkspace.toCenterPos().subtract(targetVillager.getPos()));

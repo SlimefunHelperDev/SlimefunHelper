@@ -361,6 +361,13 @@ public class InvExtra extends BaseModule {
                 return slot;
             }
         }
+        Set<Item> seenItems = new HashSet<>();
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = playerInventory.getStack(slot);
+            if (!isToolsForHotbar(stack) && !seenItems.add(stack.getItem())) {
+                return slot;
+            }
+        }
         int leastUsedSlot = -1;
         int leastUsage = Integer.MAX_VALUE;
         for (int slot = 0; slot < 9; slot++) {

@@ -51,6 +51,7 @@ import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.Item;
@@ -94,6 +95,7 @@ public class EnchantHelper extends BaseModule {
     private static final int MIN_PANEL_WIDTH = 120;
     private static final int LOCK_W = 24;
     private static final int MODE_W = 48;
+    private static final int AUTO_W = 44;
     private static final int LOCK_H = 12;
     private static final int LOCK_Y = -14;
     private static final int LINE_COLOR = 0xFFA0A0A0;
@@ -131,6 +133,8 @@ public class EnchantHelper extends BaseModule {
             flagBuilder(autoEnchantRoot.addEnable()).build();
     public final FlagRef autoReplenish =
             flagBuilder(autoEnchantRoot.add("auto-replenish")).build();
+    public final FlagRef ignoreRenamed =
+            flagBuilder(autoEnchantRoot.add("ignore-renamed")).build();
     public final FlagRef autoReplenishAnvil =
             flagBuilder(autoEnchantRoot.add("auto-replenish-anvil")).build();
     public final FlagRef autoOpen =
@@ -140,6 +144,10 @@ public class EnchantHelper extends BaseModule {
 
     public final NBTRef<ItemStackTemplate> swordTemplate = builder(root.add("sword-template"), ItemStackTemplate.class)
             .defaultValue(new ItemStackTemplate(Items.NETHERITE_SWORD))
+            .build();
+
+    public final NBTRef<ItemStackTemplate> bowTemplate = builder(root.add("bow-template"), ItemStackTemplate.class)
+            .defaultValue(new ItemStackTemplate(Items.BOW))
             .build();
 
     public final NBTRef<ItemStackTemplate> axeTemplate = builder(root.add("axe-template"), ItemStackTemplate.class)
@@ -160,6 +168,11 @@ public class EnchantHelper extends BaseModule {
             .defaultValue(new ItemStackTemplate(Items.NETHERITE_CHESTPLATE))
             .build();
 
+    public final NBTRef<ItemStackTemplate> elytraTemplate = builder(
+                    root.add("elytra-template"), ItemStackTemplate.class)
+            .defaultValue(new ItemStackTemplate(Items.ELYTRA))
+            .build();
+
     public final NBTRef<ItemStackTemplate> leggingsTemplate = builder(
                     root.add("leggings-template"), ItemStackTemplate.class)
             .defaultValue(new ItemStackTemplate(Items.NETHERITE_LEGGINGS))
@@ -175,6 +188,8 @@ public class EnchantHelper extends BaseModule {
 
     private ItemStack pendingFirst = ItemStack.EMPTY;
     private ItemStack pendingSecond = ItemStack.EMPTY;
+    private boolean visualizationLocked;
+    private ItemStack lockedVisualizationTemplate = ItemStack.EMPTY;
     private int pendingOutputWaitTicks;
     private final StorageManager storageManager = new StorageManager();
     private final List<ItemStack> neededBooks = new ArrayList<>();
@@ -188,6 +203,7 @@ public class EnchantHelper extends BaseModule {
 
     private List<ItemStack> lastPlanInventory = List.of();
     private boolean lastPlanCreative;
+    private boolean lastPlanIgnoreRenamed;
     private @Nullable Mode lastPlanMode;
     private @Nullable EnchantPathCalculator.Merge lastPlanStep;
     private @Nullable Need lastPlanNeed;
@@ -226,6 +242,14 @@ public class EnchantHelper extends BaseModule {
                 enchantment(Enchantments.UNBREAKING, 3),
                 enchantment(Enchantments.MENDING, 1));
         setTemplate(
+                bowTemplate,
+                Items.BOW,
+                enchantment(Enchantments.POWER, 5),
+                enchantment(Enchantments.PUNCH, 2),
+                enchantment(Enchantments.FLAME, 1),
+                enchantment(Enchantments.INFINITY, 1),
+                enchantment(Enchantments.UNBREAKING, 3));
+        setTemplate(
                 axeTemplate,
                 Items.NETHERITE_AXE,
                 enchantment(Enchantments.SHARPNESS, 5),
@@ -245,6 +269,11 @@ public class EnchantHelper extends BaseModule {
                 armorEnchantments(
                         enchantment(Enchantments.RESPIRATION, 3), enchantment(Enchantments.AQUA_AFFINITY, 1)));
         setTemplate(chestplateTemplate, Items.NETHERITE_CHESTPLATE, armorEnchantments());
+        setTemplate(
+                elytraTemplate,
+                Items.ELYTRA,
+                enchantment(Enchantments.UNBREAKING, 3),
+                enchantment(Enchantments.MENDING, 1));
         setTemplate(leggingsTemplate, Items.NETHERITE_LEGGINGS, armorEnchantments());
         setTemplate(
                 bootsTemplate,
@@ -415,6 +444,7 @@ public class EnchantHelper extends BaseModule {
         Mode mode = calculationMode.get();
         if (sameInventory(lastPlanInventory, inventorySnapshot)
                 && lastPlanCreative == creative
+                && lastPlanIgnoreRenamed == ignoreRenamed.get()
                 && lastPlanMode == mode) {
             step = lastPlanStep;
             lastNeed = lastPlanNeed;
@@ -422,6 +452,7 @@ public class EnchantHelper extends BaseModule {
             step = findNextStep(inventorySlots, handler, books);
             lastPlanInventory = inventorySnapshot;
             lastPlanCreative = creative;
+            lastPlanIgnoreRenamed = ignoreRenamed.get();
             lastPlanMode = mode;
             lastPlanStep = step;
             lastPlanNeed = lastNeed;
@@ -468,10 +499,6 @@ public class EnchantHelper extends BaseModule {
         Mode mode = calculationMode.get();
         boolean matched = enabled && !template.isEmpty() && !slot.isEmpty();
 
-        if (!enabled) {
-            state.left.locked = false;
-        }
-
         View right = state.right;
         boolean changed = false;
         if (!right.hasKey
@@ -492,21 +519,21 @@ public class EnchantHelper extends BaseModule {
         }
 
         View left = state.left;
-        if (left.locked && left.root != null) {
-            return changed;
-        }
+        ItemStack leftTemplate = visualizationLocked ? lockedVisualizationTemplate : template;
         if (!left.hasKey
-                || !ItemStack.areEqual(left.lastTemplate, template)
+                || !ItemStack.areEqual(left.lastTemplate, leftTemplate)
                 || left.lastCreative != creative
                 || left.lastMode != mode
                 || left.lastEnabled != enabled) {
             left.hasKey = true;
-            left.lastTemplate = template.copy();
+            left.lastTemplate = leftTemplate.copy();
             left.lastItemStack = slot.copy();
             left.lastCreative = creative;
             left.lastMode = mode;
             left.lastEnabled = enabled;
-            left.result = matched ? EnchantPathCalculator.fromBlank(template, creative, mode.metric()) : null;
+            left.result = enabled && !leftTemplate.isEmpty() && (visualizationLocked || !slot.isEmpty())
+                    ? EnchantPathCalculator.fromBlank(leftTemplate, creative, mode.metric())
+                    : null;
             left.root = left.result == null ? null : toTreeNode(left.result.root());
             changed = true;
         }
@@ -523,6 +550,9 @@ public class EnchantHelper extends BaseModule {
     private static Text blankTitle(@Nullable Result result) {
         if (result == null) {
             return Text.translatable("widget.enchant-helper.visualization.impossible");
+        }
+        if (result.root() instanceof Leaf) {
+            return Text.translatable("widget.enchant-helper.visualization.complete");
         }
         return Text.translatable("widget.enchant-helper.visualization.blank-title", result.totalCost());
     }
@@ -550,7 +580,6 @@ public class EnchantHelper extends BaseModule {
         private @Nullable Mode lastMode;
         private boolean lastEnabled;
         private boolean hasKey;
-        private boolean locked;
     }
 
     private static final class VisualizationState {
@@ -613,8 +642,9 @@ public class EnchantHelper extends BaseModule {
                         .createToggleButton(
                                 () -> Text.translatable("widget.enchant-helper.visualization.lock-button"),
                                 List::of,
-                                ValueAccessor.of(() -> view.locked, value -> {
-                                    view.locked = value;
+                                ValueAccessor.of(() -> visualizationLocked, value -> {
+                                    visualizationLocked = value;
+                                    lockedVisualizationTemplate = value ? view.lastTemplate.copy() : ItemStack.EMPTY;
                                     if (!value) {
                                         view.hasKey = false;
                                     }
@@ -632,6 +662,16 @@ public class EnchantHelper extends BaseModule {
                                 LOCK_W + 2,
                                 LOCK_Y,
                                 MODE_W,
+                                LOCK_H)
+                        .addToSub(panel);
+                ELEMENT_FACTORY
+                        .createToggleButton(
+                                () -> Text.translatable("widget.enchant-helper.visualization.auto-button"),
+                                List::of,
+                                ValueAccessor.of(autoEnchantEnable::get, autoEnchantEnable::set),
+                                LOCK_W + 2 + MODE_W + 2,
+                                LOCK_Y,
+                                AUTO_W,
                                 LOCK_H)
                         .addToSub(panel);
             }
@@ -776,7 +816,11 @@ public class EnchantHelper extends BaseModule {
         lastNeed = null;
         for (NBTRef<ItemStackTemplate> ref : templates()) {
             ItemStack desired = ref.get().itemStack();
-            if (desired.isEmpty() || desired.isOf(Items.ENCHANTED_BOOK) || desired.isOf(Items.AIR)) {
+            if (desired.isEmpty()
+                    || desired.isOf(Items.ENCHANTED_BOOK)
+                    || desired.isOf(Items.AIR)
+                    || desired.getOrDefault(DataComponentTypes.ENCHANTMENTS, ItemEnchantmentsComponent.DEFAULT)
+                            .isEmpty()) {
                 continue;
             }
             ToolCategory desiredCategory = ToolCategory.of(desired);
@@ -788,7 +832,9 @@ public class EnchantHelper extends BaseModule {
                 if (!target.isEmpty()
                         && target.getCount() == 1
                         && !target.isOf(Items.ENCHANTED_BOOK)
-                        && ToolCategory.of(target) == desiredCategory) {
+                        && ToolCategory.of(target) == desiredCategory
+                        && (!ignoreRenamed.get() || !target.contains(DataComponentTypes.CUSTOM_NAME))
+                        && !hasConflictingEnchantments(target, desired)) {
                     BookPlan plan = EnchantPathCalculator.planWithBooks(
                             target,
                             books,
@@ -810,6 +856,24 @@ public class EnchantHelper extends BaseModule {
         }
         lastNeed = firstNeed;
         return null;
+    }
+
+    private static boolean hasConflictingEnchantments(ItemStack target, ItemStack desired) {
+        ItemEnchantmentsComponent current = EnchantmentHelper.getEnchantments(target);
+        ItemEnchantmentsComponent template =
+                desired.getOrDefault(DataComponentTypes.ENCHANTMENTS, ItemEnchantmentsComponent.DEFAULT);
+        for (var entry : template.getEnchantmentEntries()) {
+            RegistryEntry<Enchantment> missing = entry.getKey();
+            if (current.getLevel(missing) >= entry.getIntValue()) {
+                continue;
+            }
+            for (RegistryEntry<Enchantment> existing : current.getEnchantments()) {
+                if (!existing.equals(missing) && !Enchantment.canBeCombined(missing, existing)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private List<ItemStack> inventorySnapshot(List<Integer> inventorySlots, ScreenHandler handler) {
@@ -851,10 +915,12 @@ public class EnchantHelper extends BaseModule {
     public List<NBTRef<ItemStackTemplate>> templates() {
         return List.of(
                 swordTemplate,
+                bowTemplate,
                 axeTemplate,
                 maceTemplate,
                 helmetTemplate,
                 chestplateTemplate,
+                elytraTemplate,
                 leggingsTemplate,
                 bootsTemplate,
                 toolTemplate);

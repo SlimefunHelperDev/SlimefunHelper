@@ -178,7 +178,7 @@ public class BlockFarm extends BaseModule {
                     }
                     var entry = supplyItems(blockItem);
                     if (entry != null) {
-                        callback = InvExtra.INSTANCE.swapItemToHand(entry.index(), false);
+                        callback = InvExtra.INSTANCE.swapItemToHotbarCache(entry.index());
                     } else {
                         break;
                     }
