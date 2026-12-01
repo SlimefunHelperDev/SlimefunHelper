@@ -6,8 +6,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -277,7 +277,7 @@ public class TpInteract extends BaseModule {
                 }
             }
             MovTasks.setupAutoResync();
-            ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+            PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
             return true;
         }
     }

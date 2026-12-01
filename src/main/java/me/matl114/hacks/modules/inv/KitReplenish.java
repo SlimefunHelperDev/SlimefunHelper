@@ -33,6 +33,7 @@ import me.matl114.hacks.utils.config.NBTTypes;
 import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.gui.InventoryViewScreen;
+import me.matl114.hacks.utils.inventory.ReplenishTemplate;
 import me.matl114.managers.Configs;
 import me.matl114.managers.FileManager;
 import me.matl114.managers.Tasks;
@@ -59,7 +60,6 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.ShulkerBoxBlock;
 import net.minecraft.block.entity.ShulkerBoxBlockEntity;
-import net.minecraft.component.ComponentType;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ContainerComponent;
 import net.minecraft.entity.player.PlayerEntity;
@@ -651,7 +651,7 @@ public class KitReplenish extends BaseModule {
             if (isShulker(currentStack)) {
                 continue;
             }
-            if (!currentStack.isEmpty() && !canReplenish(templateItem, currentStack)) {
+            if (!currentStack.isEmpty() && !ReplenishTemplate.canReplenish(templateItem, currentStack)) {
                 if (!rule.dump()) {
                     continue;
                 } else if (dropBlackListedItem.get().test(currentStack.getItem())) {
@@ -661,7 +661,7 @@ public class KitReplenish extends BaseModule {
             int slotI = handler.getSlotIndex(playerInventory, i).getAsInt();
             for (var s = 0; s < topInventory.size(); ++s) {
                 ItemStack stack = topInventory.getStack(s);
-                if (canReplenish(templateItem, stack)) {
+                if (ReplenishTemplate.canReplenish(templateItem, stack)) {
                     InvExtra.INSTANCE.mergeScreenSlotTo(s, slotI);
                     if (playerInventory.getStack(i).getCount() >= templateItem.getCount()) {
                         break;
@@ -949,7 +949,7 @@ public class KitReplenish extends BaseModule {
                 continue;
             }
             ItemStack currentStack = playerInventory.getStack(i);
-            if (canReplenish(templateStack, currentStack)) {
+            if (ReplenishTemplate.canReplenish(templateStack, currentStack)) {
                 matches[i] = true;
             } else if (!templateStack.isEmpty()) {
                 int candidate = findResortSwapCandidate(playerInventory, templateStack, i, matches);
@@ -973,7 +973,7 @@ public class KitReplenish extends BaseModule {
                 continue;
             }
             ItemStack currentStack = playerInventory.getStack(i);
-            matches[i] = canReplenish(templateStack, currentStack);
+            matches[i] = ReplenishTemplate.canReplenish(templateStack, currentStack);
         }
         match_count:
         for (int i = from; i < to; ++i) {
@@ -992,7 +992,7 @@ public class KitReplenish extends BaseModule {
                 continue;
             }
             ItemStack currentStack = playerInventory.getStack(i);
-            if (!currentStack.isEmpty() && !canReplenish(templateStack, currentStack)) {
+            if (!currentStack.isEmpty() && !ReplenishTemplate.canReplenish(templateStack, currentStack)) {
                 continue;
             }
             if (currentStack.getCount() >= templateStack.getCount()) {
@@ -1009,7 +1009,7 @@ public class KitReplenish extends BaseModule {
                     continue;
                 }
                 ItemStack otherStack = playerInventory.getStack(j);
-                if (!canReplenish(templateStack, otherStack)) {
+                if (!ReplenishTemplate.canReplenish(templateStack, otherStack)) {
                     continue;
                 }
                 int sourceSlot = handler.getSlotIndex(playerInventory, j).orElse(-1);
@@ -1029,7 +1029,7 @@ public class KitReplenish extends BaseModule {
                     continue;
                 }
                 ItemStack otherStack = playerInventory.getStack(j);
-                if (!canReplenish(templateStack, otherStack)) {
+                if (!ReplenishTemplate.canReplenish(templateStack, otherStack)) {
                     continue;
                 }
                 int sourceSlot = handler.getSlotIndex(playerInventory, j).orElse(-1);
@@ -1142,7 +1142,7 @@ public class KitReplenish extends BaseModule {
             }
             if (alreadyMatches[i]) continue;
             ;
-            if (!canReplenish(templateStack, candidate)) {
+            if (!ReplenishTemplate.canReplenish(templateStack, candidate)) {
                 continue;
             }
             return i;
@@ -1540,11 +1540,10 @@ public class KitReplenish extends BaseModule {
     }
 
     public Stream<Pair<BlockPos, BlockHitResult>> searchAvailableShulkerPosition() {
-        BlockPos playerPos = mc.player.getBlockPos();
         Vec3d playerFeet = mc.player.getPos();
         Direction playerLook = mc.player.getFacing();
+        // getCurrentInteractBlocksAround already returns absolute positions
         return InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos()).stream()
-                .map(playerPos::add)
                 .map(s -> {
                     BlockState state = mc.world.getBlockState(s);
                     if (!state.isAir() && !state.isLiquid() && !state.isReplaceable()) {
@@ -1879,19 +1878,6 @@ public class KitReplenish extends BaseModule {
         return Kit.fromItem(name, stack, maxSize, type);
     }
 
-    private static final List<ComponentType<?>> MUST_MATCH = List.of(
-            DataComponentTypes.FIREWORKS,
-            DataComponentTypes.CONSUMABLE,
-            DataComponentTypes.DEATH_PROTECTION,
-            DataComponentTypes.POTION_CONTENTS,
-            DataComponentTypes.POTION_DURATION_SCALE,
-            DataComponentTypes.OMINOUS_BOTTLE_AMPLIFIER);
-
-    public static boolean canReplenish(ItemStack template, ItemStack realStack) {
-        return template.isOf(realStack.getItem())
-                && MUST_MATCH.stream().allMatch(s -> Objects.equals(template.get(s), realStack.get(s)));
-    }
-
     public static record Kit(String name, List<IndexEntry<NbtCompound>> itemNBT, int maxSize, Rule rule) {
         public static final Kit EMPTY = new Kit("", List.of(), 0, new Rule());
 
@@ -2004,39 +1990,6 @@ public class KitReplenish extends BaseModule {
 
         public Rule() {
             this(Type.GREEDY, 0, 36, false, false, false, true, false, false);
-        }
-    }
-
-    public static record ReplenishTemplate(ItemStack stackTemplate, int hash) {
-        public ReplenishTemplate(ItemStack stack) {
-            this(stack.copyWithCount(1), hashTemplate(stack));
-        }
-
-        public static ReplenishTemplate of(ItemStack stack) {
-            return new ReplenishTemplate(stack);
-        }
-
-        private static int hashTemplate(ItemStack stack) {
-            int code = stack.getItem().hashCode();
-            for (var re : MUST_MATCH) {
-                var r = stack.get(re);
-                code = 31 * code + (r == null ? 0 : r.hashCode());
-            }
-            return code;
-        }
-
-        public boolean match(ItemStack stack) {
-            return canReplenish(stackTemplate, stack);
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            return o == this || (o instanceof ReplenishTemplate temp && match(temp.stackTemplate));
-        }
-
-        @Override
-        public int hashCode() {
-            return hash;
         }
     }
 

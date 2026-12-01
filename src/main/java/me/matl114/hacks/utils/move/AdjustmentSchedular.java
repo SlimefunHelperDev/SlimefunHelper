@@ -16,6 +16,7 @@ import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.render.RenderCollectors;
+import me.matl114.utils.CollisionUtil;
 import me.matl114.utils.MathUtils;
 import me.matl114.utils.render.RenderCollector;
 import net.minecraft.block.BlockState;
@@ -36,7 +37,6 @@ public class AdjustmentSchedular {
     private static final double LINE_LENGTH = 0.8;
     private static final double VERTICAL_TOLERANCE = 0.3D;
     private static final int UNREACHABLE_RETRY_TICKS = 20;
-    private static final double[] SWEEP_HEIGHTS = {0.01, 0.9, 1.75};
 
     public enum Status {
         IDLE,
@@ -63,8 +63,6 @@ public class AdjustmentSchedular {
     private int unavailableTicks;
     private int planTicks;
     private int stuckTicks;
-    // > 0 after the position sweep led into a stall (e.g. a wall corner): use the box sweep for a while.
-    private int pointSweepCooldown;
     private double stuckX, stuckZ;
     private boolean hasPath;
     private int goalX;
@@ -107,6 +105,11 @@ public class AdjustmentSchedular {
     @Getter
     double availableRange = 0.05;
 
+    // true: steer even while a PathingSchedular has a Baritone goal (the caller decides when Baritone is not moving)
+    @Setter
+    @Getter
+    boolean ignorePathing = false;
+
     ClientPlayerEntity player;
     RenderCollector<List<Vec3d>> renderCollector = RenderCollectors.createLinesCollector();
 
@@ -120,7 +123,6 @@ public class AdjustmentSchedular {
         climb = null;
         unavailableTicks = 0;
         stuckTicks = 0;
-        pointSweepCooldown = 0;
     }
 
     public boolean isUnreachable() {
@@ -130,7 +132,7 @@ public class AdjustmentSchedular {
     public void tickAdjustment(ClientPlayerEntity player) {
         renderCollector.clear();
         this.player = player;
-        if (player == null || center == null || PathingSchedular.isCurrentPathing()) {
+        if (player == null || center == null || (!ignorePathing && PathingSchedular.isCurrentPathing())) {
             status = Status.IDLE;
             return;
         }
@@ -152,8 +154,8 @@ public class AdjustmentSchedular {
             tickOpposite(player, target);
             return;
         }
-        BlockPos feet = player.getBlockPos();
         ClientWorld world = (ClientWorld) player.getEntityWorld();
+        BlockPos feet = standingPos(player, world);
         boolean goalExists = planner.resolveGoal(world, target);
         int gx = goalExists ? planner.goalX() : (int) Math.floor(target.x);
         int gy = goalExists ? planner.goalY() : (int) Math.floor(target.y);
@@ -213,15 +215,7 @@ public class AdjustmentSchedular {
             steer(player, target.x, target.z, target, true, false);
             return;
         }
-        if (pointSweepCooldown > 0) {
-            pointSweepCooldown--;
-        }
-        boolean directTarget = directClear(player, target.x, target.z, pointSweepCooldown > 0);
-        if (directTarget && stuckTicks >= 10 && pointSweepCooldown == 0) {
-            // The ray is clear but the body is stuck (8-direction keys cannot slide off a corner): plan around it.
-            pointSweepCooldown = 20;
-            directTarget = directClear(player, target.x, target.z, true);
-        }
+        boolean directTarget = directClear(player, target.x, target.z);
         if (directTarget
                 && ((goalExists && feet.getY() == gy) || (!goalExists && Math.abs(target.y - player.getY()) < 0.6))) {
             status = Status.MOVING;
@@ -315,7 +309,7 @@ public class AdjustmentSchedular {
                                     player.getX() - planner.pathX(current) - 0.5,
                                     player.getZ() - planner.pathZ(current) - 0.5)
                             > 0.1
-                    && !directClear(player, wx, wz, true)) {
+                    && !directClear(player, wx, wz)) {
                 // Off-centre in the current cell, the body overhangs a neighbouring column and would catch on a wall
                 // corner (8-direction keys cannot steer the small sideways part). Re-centre first: moving from the
                 // cell centre to the next node centre is collision free by the planner's no-corner-cutting rule.
@@ -329,8 +323,7 @@ public class AdjustmentSchedular {
                     }
                     double candidateX = planner.pathX(i) + 0.5;
                     double candidateZ = planner.pathZ(i) + 0.5;
-                    // Intermediate nodes use the box sweep: a ray can pass a wall corner the body would catch on.
-                    if (directClear(player, candidateX, candidateZ, true)) {
+                    if (directClear(player, candidateX, candidateZ)) {
                         wx = candidateX;
                         wz = candidateZ;
                     }
@@ -370,33 +363,24 @@ public class AdjustmentSchedular {
         renderPlan(target);
     }
 
-    /**
-     * Whether the player can walk straight to (tx, tz) on the current level.
-     *
-     * @param boxSweep sweep the whole bounding box (path waypoints) instead of only the position (the target)
-     */
-    private boolean directClear(ClientPlayerEntity player, double tx, double tz, boolean boxSweep) {
+    /** Whether the first block toward (tx, tz) is clear on the current level. */
+    private boolean directClear(ClientPlayerEntity player, double tx, double tz) {
         ClientWorld world = (ClientWorld) player.getEntityWorld();
         double dx = tx - player.getX();
         double dz = tz - player.getZ();
-        if (boxSweep && boxSweepBlocked(world, player, dx, dz)) {
+        double distance = Math.hypot(dx, dz);
+        if (distance > 1.0) {
+            dx /= distance;
+            dz /= distance;
+        }
+        if (boxSweepBlocked(world, player, dx, dz)) {
             return false;
         }
-        // Sweep the player's POSITION (a horizontal ray), not its bounding box: walking along a wall, or a target
-        // right beside a wall without room for the full box, is allowed - the game slides the body along it.
-        // Rays at the feet (+0.01, so any step counts as an obstacle), the body middle and just below the head.
         Box original = player.getBoundingBox();
-        for (double height : SWEEP_HEIGHTS) {
-            Vec3d from = new Vec3d(player.getX(), player.getY() + height, player.getZ());
-            Vec3d to = new Vec3d(tx, player.getY() + height, tz);
-            if (RaycastUtils.raycastOnlyBlockCollisions(from, to) != null) {
-                return false;
-            }
-        }
         if (player.isTouchingWater()) {
             return true;
         }
-        int samples = Math.max(1, (int) Math.ceil(Math.hypot(dx, dz) / 0.25));
+        int samples = Math.max(1, (int) Math.ceil(Math.min(distance, 1.0) / 0.25));
         double half = original.getLengthX() * 0.5;
         for (int i = 1; i <= samples; i++) {
             double x = player.getX() + dx * i / samples;
@@ -427,6 +411,33 @@ public class AdjustmentSchedular {
             }
         }
         return true;
+    }
+
+    /**
+     * The block cell the player stands in: blocks colliding with the player's box (horizontal extent only) over
+     * y = (minY - 0.5, minY) hold the body up. If one of them is in the getBlockPos() column, that is the cell;
+     * otherwise the cell above the supporting column closest to getBlockPos() (the centre may hang over air while
+     * the box still rests on a ledge). getBlockPos() when nothing supports the box.
+     */
+    private static BlockPos standingPos(ClientPlayerEntity player, ClientWorld world) {
+        BlockPos feet = player.getBlockPos();
+        Box box = player.getBoundingBox();
+        Box below = new Box(box.minX, box.minY - 0.5, box.minZ, box.maxX, box.minY, box.maxZ);
+        BlockPos best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (BlockPos support : CollisionUtil.getBoxCollision(world, player, below)) {
+            int dx = support.getX() - feet.getX();
+            int dz = support.getZ() - feet.getZ();
+            if (dx == 0 && dz == 0) {
+                return feet;
+            }
+            int distance = dx * dx + dz * dz;
+            if (distance < bestDistance) {
+                best = support;
+                bestDistance = distance;
+            }
+        }
+        return best == null ? feet : new BlockPos(best.getX(), feet.getY(), best.getZ());
     }
 
     private boolean sameFeet(BlockPos feet, int i) {
@@ -507,8 +518,9 @@ public class AdjustmentSchedular {
                 .sprint(false);
         Boolean vertical = verticalInput(player, new Vec3d(wx, target.y, wz));
         modifier = modifier.jump(jumpNode || Boolean.TRUE.equals(vertical));
-        modifier = modifier.sneak(
-                Boolean.FALSE.equals(vertical) || (fine && Math.hypot(target.x - pos.x, target.z - pos.z) < 0.6));
+        // Sneaking stops at ledges, so keep it off while aligning to a target on lower ground.
+        modifier = modifier.sneak(Boolean.FALSE.equals(vertical)
+                || (fine && target.y >= pos.y - 0.6 && Math.hypot(target.x - pos.x, target.z - pos.z) < 0.6));
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
         if (sector >= 0) {
             if (stuckTicks == 0) {

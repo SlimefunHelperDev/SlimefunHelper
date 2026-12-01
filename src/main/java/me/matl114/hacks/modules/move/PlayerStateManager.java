@@ -6,9 +6,9 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
 import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.interfaces.MetadataHolder;
 import me.matl114.events.CombatListener;
 import me.matl114.events.Event;
@@ -425,7 +425,7 @@ public class PlayerStateManager extends BaseModule {
     public void onPrePlayerSendMovePacket() {
         // force resync
         if (isRotationDifferent()) {
-            ClientPlayerAccess.of(mc.player).setLastRot(lastPitch, lastYaw);
+            ClientPlayerEntityAccess.of(mc.player).setLastRot(lastPitch, lastYaw);
         }
     }
 
@@ -901,7 +901,7 @@ public class PlayerStateManager extends BaseModule {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
             }
-            ClientPlayerAccess.of(mc.player).setLastSprintFlag(sprint);
+            ClientPlayerEntityAccess.of(mc.player).setLastSprintFlag(sprint);
             mc.player.setSprinting(sprint);
             if (vanillaResync) {
                 PlayerInputManager.INSTANCE.addSprintModifier(0, !sprint, 1);

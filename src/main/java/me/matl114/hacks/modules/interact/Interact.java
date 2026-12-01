@@ -4,7 +4,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.Streams;
 import java.util.*;
 import javax.annotation.Nullable;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
@@ -588,7 +588,7 @@ public class Interact extends BaseModule {
                 }
                 // calculate max deltaY
                 if (Math.abs(maxY - minY) > player.getAttributeValue(EntityAttributes.SAFE_FALL_DISTANCE) - 1) {
-                    ClientPlayerAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
+                    PlayerNoFallStatusAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
                     // in case that resync packet cause OnGround falldamage
                     player.setOnGround(false);
                 }

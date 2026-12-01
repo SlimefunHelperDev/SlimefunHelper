@@ -5,7 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.authlib.GameProfile;
 import java.util.Objects;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.hacks.*;
 import me.matl114.hacks.modules.extra.BadPacketsFix;
@@ -37,6 +38,7 @@ import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.screen.PlayerScreenHandler;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.Vec2f;
 import net.minecraft.util.math.Vec3d;
@@ -51,7 +53,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Environment(EnvType.CLIENT)
 @Mixin(ClientPlayerEntity.class)
-public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity implements ClientPlayerAccess {
+public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
+        implements PlayerNoFallStatusAccess, ClientPlayerEntityAccess {
 
     @Unique
     private boolean forceNoFall;
@@ -110,6 +113,12 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
 
     @Shadow
     public abstract boolean shouldSlowDown();
+
+    @Unique
+    @Override
+    public ScreenHandler getCurrentServerHandler() {
+        return InvTasks.getCurrentServerScreenHandler((ClientPlayerEntity) (AbstractClientPlayerEntity) this);
+    }
 
     @Override
     public float getEffectFadeFactor(RegistryEntry<StatusEffect> effect, float tickProgress) {

@@ -6,7 +6,8 @@ import it.unimi.dsi.fastutil.doubles.DoubleList;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
@@ -161,7 +162,7 @@ public class SpearAttack extends BaseModule implements LegalMovementManager.Move
             // DO NOT CONSIDER NOFALL, it may send extra packets
             MovTasks.scheduleMoveSequence(MovTasks.createPlayerMovContext(), toList, false, true);
             // DO NOT SEND PACKET HERE
-            ClientPlayerAccess.of(mc.player).setForceNoFall(false);
+            PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(false);
 
             logI18NSub(
                     "Spear",
@@ -378,10 +379,10 @@ public class SpearAttack extends BaseModule implements LegalMovementManager.Move
                 if (RenderTasks.DEBUG_RENDER_SPEAR) {
                     Debug.chat("Delay finish");
                 }
-                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
                 // trigger pitch yaw resync and pos resync
-                ClientPlayerAccess.of(mc.player).resyncPos();
-                ClientPlayerAccess.of(mc.player).resyncRot();
+                ClientPlayerEntityAccess.of(mc.player).resyncPos();
+                ClientPlayerEntityAccess.of(mc.player).resyncRot();
             }
         }
     }

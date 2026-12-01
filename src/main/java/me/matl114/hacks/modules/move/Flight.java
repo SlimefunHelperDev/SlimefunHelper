@@ -1,7 +1,7 @@
 package me.matl114.hacks.modules.move;
 
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.KeyBindAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -342,13 +342,13 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
 
             player.setOnGround(true);
             // server side onGround may change without noticing us, so
-            ClientPlayerAccess.of(player).resyncOnGround();
+            ClientPlayerEntityAccess.of(player).resyncOnGround();
             lastTimeModifyOnGround = 2;
         } else if (mineTick > 0) {
             --mineTick;
             player.setOnGround(true);
             // server side onGround may change without noticing us, so
-            ClientPlayerAccess.of(player).resyncOnGround();
+            ClientPlayerEntityAccess.of(player).resyncOnGround();
             lastTimeModifyOnGround = onGround ? 1 : 2;
         }
         if (antiKickMode.get() == AntiKickMode.PACKET) {

@@ -1,7 +1,7 @@
 package me.matl114.hacks.modules.inv;
 
-import me.matl114.accessors.access.LivingEntityAccess;
 import me.matl114.accessors.access.PlayerInteractItemC2SPacketAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
