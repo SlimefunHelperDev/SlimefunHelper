@@ -256,7 +256,7 @@ public class RecipeDatabase extends BaseModule {
                                 var packet = packetEvent.context();
                                 if (packet.getSyncId() == container.getScreenHandler().syncId) {
                                     // execute immediately after the update of menu
-                                    mc.executeSync(() -> {
+                                    mc.send(() -> {
                                         onScreenContent(container);
                                     });
                                     return true;
