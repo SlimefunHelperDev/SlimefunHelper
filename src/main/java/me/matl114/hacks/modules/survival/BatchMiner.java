@@ -257,6 +257,8 @@ public class BatchMiner extends BaseModule {
     private BlockPos anchor;
     private final StateExecutor farFromStorageState = new StateExecutor();
     private final StateMachine machine = createStateMachine();
+    private Stage stageBeforePausing = Stage.PICKUP;
+    private boolean resumingFromPause;
     private BlockPos target;
     // replenishingState
     private boolean replenishing;
@@ -297,16 +299,27 @@ public class BatchMiner extends BaseModule {
                 stateMachine -> idleAction(stateMachine).ordinal();
         actions[Stage.EATING.ordinal()] =
                 stateMachine -> eatingAction(stateMachine).ordinal();
-        StateMachine stateMachine = new StateMachine(Stage.PICKUP.ordinal(), this::updateStage, actions);
-        stateMachine.registerListener(Stage.STORE.ordinal(), entering -> storageReached = false);
+        actions[Stage.PAUSING.ordinal()] =
+                stateMachine -> pausingAction(stateMachine).ordinal();
+        StateMachine stateMachine = new StateMachine(Stage.PICKUP.ordinal(), this::onTickStateUpdate, actions);
+        stateMachine.registerListener(Stage.STORE.ordinal(), entering -> {
+            if (entering && !resumingFromPause) {
+                storageReached = false;
+            }
+        });
         stateMachine.registerListener(Stage.PICKUP.ordinal(), entering -> {
-            if (entering) {
+            if (entering && !resumingFromPause) {
                 miningTicks = 0;
             }
         });
         stateMachine.registerListener(Stage.COLLECT.ordinal(), entering -> {
-            if (entering) {
+            if (entering && !resumingFromPause) {
                 collectTicks = 0;
+            }
+        });
+        stateMachine.registerListener(Stage.PAUSING.ordinal(), entering -> {
+            if (entering) {
+                pathingSchedular.disable();
             }
         });
         // Baritone is paused (not stopped) while eating, so its goal and mining continue afterwards
@@ -345,6 +358,8 @@ public class BatchMiner extends BaseModule {
             BaritoneHooks.getInstance().resetPausing();
         }
         machine.setState(Stage.PICKUP.ordinal());
+        stageBeforePausing = Stage.PICKUP;
+        resumingFromPause = false;
         lastMinePos = null;
         ignoredDrops.clear();
         target = null;
@@ -380,7 +395,7 @@ public class BatchMiner extends BaseModule {
         if (anchor == null && !startRuntime()) {
             return;
         }
-        tickRuntime();
+        machine.step();
     }
 
     private boolean startRuntime() {
@@ -393,25 +408,7 @@ public class BatchMiner extends BaseModule {
         return true;
     }
 
-    private void tickRuntime() {
-        ignoredDrops.removeIf(item -> !EntityUtils.isEntityValid(item));
-        boolean awayFromStorage = isAwayFromStorage();
-        farFromStorageState.state(awayFromStorage, () -> {
-            if (awayFromStorage && log.get()) {
-                logI18N("message.module.batch-mine.far-from-storage");
-            }
-        });
-        if (awayFromStorage) {
-            // e.g. reconnected somewhere else: nothing runs until the player is back near the storage
-            pathingSchedular.disable();
-            return;
-        }
-        if (currentStage() == Stage.EATING) {
-            // keep Baritone's goal: pathing is not ticked, Baritone is paused and resumes after eating
-            BaritoneHooks.getInstance().setPausing(EAT_PAUSE_TICKS);
-            machine.step();
-            return;
-        }
+    private void tickPathing() {
         refreshTarget();
         pathToDropsFirst = collectDrops.get() && (collectWhileMining.get() || isCollectThresholdReached());
         Stage stage = currentStage();
@@ -433,12 +430,13 @@ public class BatchMiner extends BaseModule {
                 }
             });
         }
-        machine.step();
     }
 
     /** Eat until saturation is full or no eligible food remains. */
     private Stage eatingAction(StateMachine stateMachine) {
         stateMachine.markForEndState();
+        // Keep Baritone paused without ticking pathing, so its goal resumes after eating.
+        BaritoneHooks.getInstance().setPausing(EAT_PAUSE_TICKS);
         if (!autoEat.get() || isSaturationFull()) {
             return Stage.PICKUP;
         }
@@ -455,6 +453,13 @@ public class BatchMiner extends BaseModule {
                     UseContextSelector.item(new ItemStackSelector(food.val().getItem(), null)), EAT_RETRY_TICKS);
         }
         return Stage.EATING;
+    }
+
+    private boolean shouldEat() {
+        return autoEat.get()
+                && mc.player.getHungerManager().getFoodLevel() <= eatFoodLevel.get()
+                && !isSaturationFull()
+                && selectFood() != null;
     }
 
     private boolean isSaturationFull() {
@@ -741,16 +746,24 @@ public class BatchMiner extends BaseModule {
         return !instantMineTimer.canRun(instantMineInterval.get());
     }
 
-    private int updateStage(StateMachine stateMachine, int state) {
-        if (state == Stage.EATING.ordinal()) {
+    private int onTickStateUpdate(StateMachine stateMachine, int state) {
+        resumingFromPause = false;
+        ignoredDrops.removeIf(item -> !EntityUtils.isEntityValid(item));
+        if (state == Stage.PAUSING.ordinal()) {
             return state;
         }
-        if (autoEat.get()
-                && (state == Stage.PICKUP.ordinal() || state == Stage.COLLECT.ordinal())
-                && mc.player.getHungerManager().getFoodLevel() <= eatFoodLevel.get()
-                && !isSaturationFull()
-                && selectFood() != null) {
-            return Stage.EATING.ordinal();
+        boolean awayFromStorage = isAwayFromStorage();
+        farFromStorageState.state(awayFromStorage, () -> {
+            if (awayFromStorage && log.get()) {
+                logI18N("message.module.batch-mine.far-from-storage");
+            }
+        });
+        if (awayFromStorage) {
+            stageBeforePausing = Stage.values()[state];
+            return Stage.PAUSING.ordinal();
+        }
+        if (state == Stage.EATING.ordinal()) {
+            return state;
         }
         if (!autoStore.get()) {
             // auto-store off: leave storage states at once
@@ -778,11 +791,26 @@ public class BatchMiner extends BaseModule {
 
     private Stage idleAction(StateMachine stateMachine) {
         stateMachine.markForEndState();
+        tickPathing();
         return Stage.FULL_STORAGE_IDLE;
     }
 
-    private Stage pickupAction(StateMachine stateMachine) {
+    private Stage pausingAction(StateMachine stateMachine) {
         stateMachine.markForEndState();
+        if (isAwayFromStorage()) {
+            return Stage.PAUSING;
+        }
+        farFromStorageState.state(false);
+        resumingFromPause = true;
+        return stageBeforePausing;
+    }
+
+    private Stage pickupAction(StateMachine stateMachine) {
+        if (shouldEat()) {
+            return Stage.EATING;
+        }
+        stateMachine.markForEndState();
+        tickPathing();
         if (autoStore.get() && countUsableShovels() == 0 && (enableStorage.get() || autoReplenishShovel.get())) {
             replenishing = autoReplenishShovel.get() && shouldReplenish();
             return Stage.STORE;
@@ -809,7 +837,11 @@ public class BatchMiner extends BaseModule {
      * inventory is full enough to go back (updateStage), or back in PICKUP when no drop is left to pick up.
      */
     private Stage collectAction(StateMachine stateMachine) {
+        if (shouldEat()) {
+            return Stage.EATING;
+        }
         stateMachine.markForEndState();
+        tickPathing();
         // no drop to pick up within reach of the search (10 blocks horizontally), or collect-max-ticks over: mine on
         if (!separatePickup.get()
                 || ++collectTicks > collectMaxTicks.get()
@@ -821,6 +853,7 @@ public class BatchMiner extends BaseModule {
 
     private Stage storeAction(StateMachine stateMachine) {
         stateMachine.markForEndState();
+        tickPathing();
         if (enableStorage.get() && !storageReached) {
             // the storage is at the start: walk back there first (storageGoal); only then does the discharge run,
             // so containers are never looked for or placed where the inventory happened to fill up
@@ -1174,6 +1207,7 @@ public class BatchMiner extends BaseModule {
         COLLECT,
         STORE,
         FULL_STORAGE_IDLE,
-        EATING
+        EATING,
+        PAUSING
     }
 }
