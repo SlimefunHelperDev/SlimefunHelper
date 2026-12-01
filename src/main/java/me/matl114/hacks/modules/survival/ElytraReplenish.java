@@ -77,7 +77,9 @@ public class ElytraReplenish extends BaseModule {
         if (checkNull() || !enable.get()) {
             return;
         }
-        manager.tick();
+        if (manager.canContinue()) {
+            manager.tick();
+        }
     }
 
     public void onPrePathing(Event<BlockPos> event) {
@@ -88,7 +90,9 @@ public class ElytraReplenish extends BaseModule {
             lastDestination = event.context.toImmutable();
         }
         if (manager.isReplenishing()) {
-            event.cancel();
+            if (manager.canContinue()) {
+                event.cancel();
+            }
         }
     }
 
@@ -97,7 +101,7 @@ public class ElytraReplenish extends BaseModule {
             return;
         }
         // ElytraProcess fires the emergency hook every tick while gliding; keep the task already running.
-        if (manager.isReplenishing()) {
+        if (manager.isReplenishing() && manager.canContinue()) {
             event.context().getOnCompleteFutures().add(() -> {});
             return;
         }

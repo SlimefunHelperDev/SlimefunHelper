@@ -5,7 +5,7 @@
 #          2. Prepare the area, build/request a 27-totem kit, give its 27-totem shulker, and
 #             capture serverbound play packets around `kit start`.
 #          3. Group by outbound movement markers (move_player_*, player_input, client_tick_end);
-#             packetdebug has no per-packet client tick number. Save each raw capture under out/.
+#             packetdebug has no per-packet client tick number. Save each raw capture in test-mcp-scripts/logs/.
 #   Pass: 27 totems arrive; zero-tick: place + open interacts and all replenish clicks in one tick;
 #         normal: interacts first, replenish clicks in a later tick. Post-reorder clicks (~10 ticks
 #         later, KitReplenish post actions) are listed but not judged. Fail otherwise.
@@ -30,6 +30,9 @@ from sfh_test_common import (  # noqa: E402
     sfh_cmd,
     wait_until,
 )
+
+LOG_DIR = Path(__file__).resolve().parents[1] / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 TOTEM_ID = "minecraft:totem_of_undying"
 MAIN_INVENTORY_SLOTS = range(9, 36)
@@ -239,7 +242,7 @@ def evaluate_mode(
 
 
 def save_capture(mode: str, capture: Any) -> Path:
-    output_dir = Path(__file__).resolve().parent / "out"
+    output_dir = LOG_DIR
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     output_path = output_dir / f"kit-replenish-packet-order-{timestamp}-{mode}.json"

@@ -249,6 +249,13 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
         }
     }
 
+    @Inject(method = "getTargetMillisPerTick", at = @At("RETURN"), cancellable = true)
+    private void onTimerMillisPerTick(float millis, CallbackInfoReturnable<Float> cir) {
+        if (me.matl114.hacks.modules.extra.Timer.INSTANCE != null) {
+            cir.setReturnValue(me.matl114.hacks.modules.extra.Timer.INSTANCE.modifyMillisPerTick(cir.getReturnValue()));
+        }
+    }
+
     @Inject(method = "hasReducedDebugInfo", at = @At("HEAD"), cancellable = true)
     private void onEnhanceDebug(CallbackInfoReturnable<Boolean> cir) {
         if (RenderExtra.INSTANCE.enhancedDebugHud.get()) {

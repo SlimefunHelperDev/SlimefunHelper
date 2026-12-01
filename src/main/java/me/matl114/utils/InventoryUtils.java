@@ -12,7 +12,7 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.Nonnull;
-import me.matl114.hacks.InvTasks;
+import me.matl114.accessors.events.PlayerEntityAccess;
 import me.matl114.utils.collections.IndexEntry;
 import me.matl114.utils.inventory.*;
 import me.matl114.versioned.api.VItem;
@@ -316,8 +316,8 @@ public class InventoryUtils {
             }
         }
         // while player is open Screen
-        boolean openScreen =
-                InvTasks.getCurrentServerScreenHandler(mc.player).syncId != mc.player.playerScreenHandler.syncId;
+        boolean openScreen = PlayerEntityAccess.of(mc.player).getCurrentServerHandler().syncId
+                != mc.player.playerScreenHandler.syncId;
         if (doNotFSearchWhenOpenOtherScreen && openScreen) {
             return result;
         }
@@ -427,8 +427,8 @@ public class InventoryUtils {
         Double maxValue = null;
         IndexEntry<ItemStack> result = null;
         IndexEntry<ItemStack> test = null;
-        boolean openScreen =
-                InvTasks.getCurrentServerScreenHandler(mc.player).syncId != mc.player.playerScreenHandler.syncId;
+        boolean openScreen = PlayerEntityAccess.of(mc.player).getCurrentServerHandler().syncId
+                != mc.player.playerScreenHandler.syncId;
         boolean ret = doNotFSearchWhenOpenOtherScreen && openScreen;
         if (handPriority || ret) {
             if ((acceptEmpty || !item.isEmpty())) {
@@ -480,7 +480,7 @@ public class InventoryUtils {
     public static IndexEntry<Slot> findPlayerBackpackSlot(
             Predicate<Slot> predicate, boolean acceptEmpty, boolean includeCraft) {
         var handler = mc.player.playerScreenHandler;
-        var serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var serverHandler = PlayerEntityAccess.of(mc.player).getCurrentServerHandler();
         if (serverHandler.syncId == handler.syncId) {
             if (includeCraft) {
                 for (var i = 1; i < 5; ++i) {
@@ -551,10 +551,15 @@ public class InventoryUtils {
     }
 
     public static double computePlayerInventory(Function<ItemStack, Double> maxFunction, boolean acceptEmpty) {
+        return computePlayerInventory(maxFunction, getPlayerInvSize(), acceptEmpty);
+    }
+
+    public static double computePlayerInventory(
+            Function<ItemStack, Double> maxFunction, int size, boolean acceptEmpty) {
         double sum = 0.0D;
         Double currentValue;
         PlayerInventory pinv = mc.player.getInventory();
-        for (var i = 0; i < getPlayerInvSize(); ++i) {
+        for (var i = 0; i < size; ++i) {
             ItemStack stack = pinv.getStack(i);
             if ((acceptEmpty || !stack.isEmpty()) && (currentValue = maxFunction.apply(stack)) != null) {
                 sum += currentValue;

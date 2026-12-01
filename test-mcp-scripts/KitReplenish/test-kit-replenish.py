@@ -16,10 +16,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-sys.path.insert(
-    0,
-    str(Path(__file__).resolve().parents[2] / ".claude" / "skills" / "minecraft-client-testing" / "tools"),
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kit_path import add_kit_path_arg, bootstrap_kit_path  # noqa: E402
+
+bootstrap_kit_path(__file__)
 from mcp_client import McpClient  # noqa: E402
 
 from sfh_test_common import (  # noqa: E402
@@ -155,6 +155,7 @@ def run_case(client: McpClient, name: str, action: Callable[[McpClient], tuple[b
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run KitReplenish controller-mcp cases")
     add_common_arguments(parser)
+    add_kit_path_arg(parser)
     parser.add_argument(
         "--enable-ender",
         action="store_true",

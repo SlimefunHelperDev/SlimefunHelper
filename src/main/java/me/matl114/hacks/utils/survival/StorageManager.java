@@ -48,6 +48,14 @@ public final class StorageManager {
     private final Set<ContainerPosition> pendingPreExplore = new LinkedHashSet<>();
     /** 已确认打开过界面的容器；用于避免没有历史记录的容器被反复探索。 */
     private final Set<ContainerPosition> explored = new HashSet<>();
+    /** 每个容器已发起的探索次数；打开失败过多（被遮挡、服务端拒绝）的容器不再探索，避免调用方无限重试。 */
+    private final Map<ContainerPosition, Integer> exploreAttempts = new HashMap<>();
+
+    private static final int MAX_EXPLORE_ATTEMPTS = 3;
+    /** 走不到交互距离内的容器（悬空、被围住、寻路失败）及其放弃时刻；冷却期内不再探索，地形可能之后改变。 */
+    private final Map<ContainerPosition, Integer> unreachable = new HashMap<>();
+
+    private static final int UNREACHABLE_RETRY_TICKS = 1200;
 
     /** 查询命中的物品，以及它所在的容器位置和槽位。 */
     public record StorageEntry(ContainerPosition position, int slot, ItemStack stack) {}
@@ -139,7 +147,28 @@ public final class StorageManager {
         pendingExplore.remove(pos);
         pendingPreExplore.remove(pos);
         explored.remove(pos);
+        unreachable.remove(pos);
         return wasManaged;
+    }
+
+    /** 标记容器暂时走不到：UNREACHABLE_RETRY_TICKS 内不再出现在 {@link #exploreStream()} 中。 */
+    public void markUnreachable(ContainerPosition pos) {
+        if (storages.containsKey(pos)) {
+            unreachable.put(pos, Tasks.getTick());
+        }
+    }
+
+    /** 判断容器是否处于走不到的冷却期内。 */
+    public boolean isUnreachable(ContainerPosition pos) {
+        Integer since = unreachable.get(pos);
+        if (since == null) {
+            return false;
+        }
+        if (Tasks.getTick() - since >= UNREACHABLE_RETRY_TICKS) {
+            unreachable.remove(pos);
+            return false;
+        }
+        return true;
     }
 
     /** 返回已登记位置的只读视图；内容会随管理器变化。 */
@@ -156,6 +185,7 @@ public final class StorageManager {
     public void invalidateAll() {
         invalidated.addAll(storages.keySet());
         explored.removeAll(storages.keySet());
+        exploreAttempts.clear();
     }
 
     /** 将指定容器标记为待刷新；在确认打开该容器前，不再信任旧的 ChestHistory 记录。 */
@@ -178,6 +208,8 @@ public final class StorageManager {
         pendingExplore.clear();
         pendingPreExplore.clear();
         explored.clear();
+        exploreAttempts.clear();
+        unreachable.clear();
     }
 
     /** 每刻核对方块与容器位置变化，并在交互响应完成后结束对应容器的探索。 */
@@ -236,6 +268,7 @@ public final class StorageManager {
                 iterator.remove();
                 invalidated.remove(pos);
                 explored.add(pos);
+                exploreAttempts.remove(pos);
             }
         }
     }
@@ -256,6 +289,7 @@ public final class StorageManager {
                 || mc.player == null) {
             return false;
         }
+        exploreAttempts.merge(pos, 1, Integer::sum);
         return pendingPreExplore.add(pos);
     }
 
@@ -303,7 +337,12 @@ public final class StorageManager {
                 .filter(pos -> !isAccessible(pos)
                         && !pendingPreExplore.contains(pos)
                         && !pendingExplore.containsKey(pos)
-                        && !(explored.contains(pos) && !invalidated.contains(pos)));
+                        && !(explored.contains(pos) && !invalidated.contains(pos))
+                        // a container that cannot be opened (blocked chest / shulker box) or keeps failing to
+                        // open would otherwise be offered forever
+                        && canOpen(pos)
+                        && exploreAttempts.getOrDefault(pos, 0) < MAX_EXPLORE_ATTEMPTS
+                        && !isUnreachable(pos));
     }
 
     /** 在可信缓存中逐槽查找匹配物品；不会主动打开容器。 */

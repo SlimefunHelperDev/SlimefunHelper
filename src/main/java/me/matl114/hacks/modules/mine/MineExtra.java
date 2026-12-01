@@ -46,6 +46,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.c2s.play.HandSwingC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
@@ -224,10 +225,9 @@ public class MineExtra extends BaseModule {
         IndexEntry<ItemStack> defaultEntry = InventoryUtils.getSelectedItem();
         BlockState calculatingState =
                 (currentState.isAir() || currentState.isLiquid()) ? Blocks.OBSIDIAN.getDefaultState() : currentState;
-        float defaultSpeed = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                mc.player, calculatingState, defaultEntry.val(), attributeSwap);
+        double defaultSpeed = scoreTool(calculatingState, defaultEntry.val(), attributeSwap);
         float hardNess = currentState.getBlock().getHardness();
-        float predictProgress = hardNess < 0 ? 0 : (defaultSpeed / hardNess);
+        double predictProgress = hardNess < 0 ? 0 : (defaultSpeed / hardNess);
         // consider insta break situation
         if (predictProgress > 1.1f) {
             return defaultEntry;
@@ -235,24 +235,32 @@ public class MineExtra extends BaseModule {
         // only select speed > handItem, in the case that player holding a low dur tool
         IndexEntry<ItemStack> result = InventoryUtils.findBestPlayerItem(
                 item -> {
-                    if (item.isEmpty()
-                            || item.getMaxDamage() < 10
-                            || item.contains(DataComponentTypes.UNBREAKABLE)
-                            || item.getDamage() < item.getMaxDamage() - 10) {
-                        double speed = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                                mc.player, calculatingState, item, attributeSwap);
-                        if (speed >= defaultSpeed) {
-                            return speed;
-                        } else {
-                            return null;
-                        }
-                    }
-                    return null;
+                    if (!hasEnoughDurability(item)) return null;
+                    double speed = scoreTool(calculatingState, item, attributeSwap);
+                    return speed > defaultSpeed ? speed : null;
                 },
                 mode.getSearchSize(false),
                 false,
                 true);
         return result != null ? result : defaultEntry;
+    }
+
+    public static double scoreTool(BlockState state, ItemStack item, boolean attributeSwap) {
+        return scoreTool(MinecraftClient.getInstance().player, state, item, attributeSwap);
+    }
+
+    public static double scoreTool(PlayerEntity player, BlockState state, ItemStack item, boolean attributeSwap) {
+        if (state.getBlock().getHardness() <= 0) {
+            return 1_000_000D;
+        }
+        return WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(player, state, item, attributeSwap);
+    }
+
+    public static boolean hasEnoughDurability(ItemStack item) {
+        return item.isEmpty()
+                || item.getMaxDamage() < 10
+                || item.contains(DataComponentTypes.UNBREAKABLE)
+                || item.getDamage() < item.getMaxDamage() - 10;
     }
 
     /**

@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.function.Predicate;
 import javax.annotation.Nonnull;
 import lombok.With;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
@@ -1065,7 +1065,7 @@ public class Attack extends BaseModule {
                 }
                 // calculate max deltaY
                 if (Math.abs(maxY - minY) > player.getAttributeValue(EntityAttributes.SAFE_FALL_DISTANCE) - 1) {
-                    ClientPlayerAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
+                    PlayerNoFallStatusAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
                     // in case that resync packet cause OnGround falldamage
                     player.setOnGround(false);
                 }

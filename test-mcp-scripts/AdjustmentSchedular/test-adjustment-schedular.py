@@ -163,13 +163,15 @@ class World:
         self.client.cmd(f"tp @s {OX + x} {y} {OZ + z} 0 0")
 
 
-# Each case: name -> (builder(world), start (x, y, z), target (x, y, z), expected status, seconds, floor)
+# Each case: name -> (builder(world), start (x, y, z), target (x, y, z), expected status, seconds, floor, check)
+# check(state) -> bool replaces the default pass rule (expected status, ARRIVED within 0.1 xz) when given; state has
+# x, y, z relative to the test origin.
 CASES = {}
 
 
-def case(name, start, target, expect="ARRIVED", seconds=10, floor="stone"):
+def case(name, start, target, expect="ARRIVED", seconds=10, floor="stone", check=None):
     def decorator(builder):
-        CASES[name] = (builder, start, target, expect, seconds, floor)
+        CASES[name] = (builder, start, target, expect, seconds, floor, check)
         return builder
 
     return decorator
@@ -255,6 +257,40 @@ def _jump_with_ceiling_block(w):
     w.fill(0, 153, -8, 0, 153, 8, "stone")  # no headroom to jump from x=0: must step forward first
 
 
+STEP_BLOCK_FACE_X = 1.0  # side face of the 1-high block row (x = 0) the player starts on
+
+
+def _down_and_flush(state):
+    # Down on the lower floor (feet at y = 151) and flush against the block side: box minX = x - 0.3 at the face.
+    return abs(state["y"] - 151) < 0.05 and abs((state["x"] - 0.3) - STEP_BLOCK_FACE_X) < 0.02
+
+
+def _step_block(w):
+    w.fill(0, 151, -8, 0, 151, 8, "stone")  # 1-high block row the player stands on (top at y = 152)
+
+
+@case("step_down_side", (0.5, 152, 0.5), (1.2, 151, 0.5), seconds=8, check=_down_and_flush)
+def _step_down_side(w):
+    # Drop lying on the lower floor 0.2 from the block's side (< 0.3, the half box width): the player must step down
+    # from the block and end flush against its side; steering at the drop's x/z alone keeps the body on the block.
+    _step_block(w)
+
+
+@case("drop_behind_chest", (2.3, 152, 0.5), (0.6, 151, 0.02), seconds=10)
+def _drop_behind_chest(w):
+    # InfMiner food supply hang (2026-11-30): the player stands on a 1-high ledge (x >= 2), a placed ender chest
+    # (0.875 high) sits on the lower floor at x = 1 between the ledge and the shulker-box drop lying at x 0.6 on the
+    # lower floor. The player has to go over or around the chest and down to the drop.
+    w.fill(2, 151, -8, 8, 151, 8, "stone")
+    w.fill(1, 151, 0, 1, 151, 0, "ender_chest")
+
+
+@case("step_down_edge_start",(1.25, 152, 0.5), (1.2, 151, 0.5), seconds=8, check=_down_and_flush)
+def _step_down_edge_start(w):
+    # Same, but the player already stands on the edge with its centre over the drop's column (body still on the block).
+    _step_block(w)
+
+
 # ---------------------------------------------------------------- runner
 def prepare(client: Mcp, world_name: str):
     connection = client.call("connection", {})
@@ -270,7 +306,7 @@ def prepare(client: Mcp, world_name: str):
 
 
 def run_case(client: Mcp, world: World, name: str):
-    builder, start, target, expect, seconds, floor = CASES[name]
+    builder, start, target, expect, seconds, floor, check = CASES[name]
     client.js(STOP_JS)
     world.base(floor)
     builder(world)
@@ -285,12 +321,19 @@ def run_case(client: Mcp, world: World, name: str):
         time.sleep(0.25)
         state = client.js(STATE_JS)
         trace.append((round(state["x"] - OX, 2), round(state["y"], 2), round(state["z"] - OZ, 2), state["status"]))
-        settled = settled + 1 if state["status"] == expect else 0
+        if check is not None:
+            relative = {"x": state["x"] - OX, "y": state["y"], "z": state["z"] - OZ}
+            settled = settled + 1 if check(relative) else 0
+        else:
+            settled = settled + 1 if state["status"] == expect else 0
         if settled >= 4:
             break
     client.js(STOP_JS)
     error = max(abs(state["dx"]), abs(state["dz"])) if state and state.get("dx") is not None else None
-    ok = bool(state and state["status"] == expect and (expect != "ARRIVED" or (error is not None and error < 0.1)))
+    if check is not None:
+        ok = bool(state and check({"x": state["x"] - OX, "y": state["y"], "z": state["z"] - OZ}))
+    else:
+        ok = bool(state and state["status"] == expect and (expect != "ARRIVED" or (error is not None and error < 0.1)))
     return {"case": name, "ok": ok, "status": state and state["status"],
             "xzErr": None if error is None else round(error, 3), "dy": state and round(state["dy"], 3),
             "maxPlanMicros": state and round(state["maxNanos"] / 1000, 1),

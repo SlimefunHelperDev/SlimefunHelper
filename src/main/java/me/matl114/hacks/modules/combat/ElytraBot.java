@@ -13,8 +13,8 @@ import javax.annotation.Nullable;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import me.matl114.SlimefunHelper;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.hacks.EntityInternalAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -1006,7 +1006,7 @@ public class ElytraBot extends BaseModule {
         } else {
             PlayerStateManager.setPlayerRotationSafe(player, direction);
         }
-        ClientPlayerAccess.of(player).getLegalMovementManager().markForResetRot();
+        ClientPlayerEntityAccess.of(player).getLegalMovementManager().markForResetRot();
         velocity.velocity(direction.multiply(velocity.maxVelocity()));
     }
 

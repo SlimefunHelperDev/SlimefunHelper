@@ -14,7 +14,8 @@ import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.With;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -480,7 +481,7 @@ public class MovTasks {
                             // FORCE_RESET_DISTANCE;
                             // in case that resync packet cause OnGround falldamage
                             packets.get(i - 1 + emptyMoveCnt).addPost(() -> {
-                                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
                                 mc.player.setOnGround(false);
                             });
                             // }
@@ -543,7 +544,7 @@ public class MovTasks {
         if (considerNoFall) {
             // if (Math.abs(maxY - minY) > mc.player.getAttributeValue(EntityAttributes.SAFE_FALL_DISTANCE) - 1) {
             packets.get(packets.size() - 1).add(() -> {
-                ClientPlayerAccess.of(mc.player).setForceNoFall(true); // = MovTasks. FORCE_RESET_DISTANCE;
+                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true); // = MovTasks. FORCE_RESET_DISTANCE;
                 // in case that resync packet cause OnGround falldamage
                 mc.player.setOnGround(false);
             });
@@ -952,7 +953,7 @@ public class MovTasks {
             // direct tp should also consider about setBack falldistance, passing considerNoFall arguments to do that
             scheduleFarawayMoveInternal(movements, true, context, considerNoFall);
             if (considerNoFall) {
-                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
             }
         } else if (vc3d0.size() == 4) {
             if (command) {
@@ -1007,7 +1008,7 @@ public class MovTasks {
                                     false);
                             // reset fall distance after scheduleTpInternal
                             if (considerNoFall && downWard0 && mc.player != null) {
-                                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
                                 mc.player.setOnGround(false);
                             }
                             //                    farawayMoveFromTo(vec3d3, vec3d4,  downWard0? Boolean.FALSE: null,
@@ -1056,7 +1057,7 @@ public class MovTasks {
     private static void configureTpMaskPlayer(Event<ClientPlayerEntity> plaayer) {
         doingTp = false;
         // remove tick Movement packets when doing tp
-        ClientPlayerAccess.of(plaayer.context)
+        ClientPlayerEntityAccess.of(plaayer.context)
                 .getLegalMovementManager()
                 .addMovementModifier(new LegalMovementManager.MovementModifier() {
                     boolean resetThisTick;

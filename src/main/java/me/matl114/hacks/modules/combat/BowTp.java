@@ -6,7 +6,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
@@ -166,7 +166,7 @@ public class BowTp extends BaseModule {
         MovTasks.setupAutoResync();
 
         // check fall damage
-        ClientPlayerAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
+        PlayerNoFallStatusAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
         // in case that resync packet cause OnGround falldamage
         player.setOnGround(false);
         packetEvent.cancel();

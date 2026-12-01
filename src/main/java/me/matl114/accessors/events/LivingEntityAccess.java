@@ -1,7 +1,6 @@
-package me.matl114.accessors.access;
+package me.matl114.accessors.events;
 
 import java.util.Map;
-import me.matl114.accessors.events.EntityAccess;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;

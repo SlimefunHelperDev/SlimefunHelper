@@ -49,6 +49,12 @@ public class SurvivalTasks {
     private static AutoFarm autoFarm;
 
     @Getter
+    private static BatchMiner batchMiner;
+
+    @Getter
+    private static InfMiner infMiner;
+
+    @Getter
     private static AutoTrade autoTrade;
 
     @Getter
@@ -97,6 +103,8 @@ public class SurvivalTasks {
         enchantHelper = new EnchantHelper().register(m);
         autoBreed = new AutoBreed().register(m);
         autoFarm = new AutoFarm().register(m);
+        batchMiner = new BatchMiner().register(m);
+        infMiner = new InfMiner().register(m);
         autoTrade = new AutoTrade().register(m);
         pearlBot = new PearlBot().register(m);
         walkControl = new WalkControl().register(m);
