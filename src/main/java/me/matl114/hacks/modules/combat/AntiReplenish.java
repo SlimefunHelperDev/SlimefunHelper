@@ -158,18 +158,24 @@ public class AntiReplenish extends BaseModule {
                         if (zeroTick.get()) {
                             Interact.INSTANCE.interactBlock(testPos);
                             InvTasks.executePredictInventoryAction(be, runnable);
-                            ScreenUtils.getOpenScreenFuture().thenAccept((handled) -> {
-                                if (autoClose.get()) mc.player.closeHandledScreen();
-                            });
+                            ScreenUtils.getOpenScreenFuture()
+                                    .thenAcceptAsync(
+                                            (handled) -> {
+                                                if (autoClose.get()) mc.player.closeHandledScreen();
+                                            },
+                                            mc::send);
                         } else {
                             if (!SequencedActionManager.INSTANCE.isWaitingBlockResponse(testPos)) {
                                 Interact.INSTANCE.interactBlock(testPos);
                                 pendingWaitingScreen = true;
-                                ScreenUtils.getOpenScreenFuture().thenAccept((handled) -> {
-                                    pendingWaitingScreen = false;
-                                    runnable.accept(handled.getScreenHandler());
-                                    if (autoClose.get()) mc.player.closeScreen();
-                                });
+                                ScreenUtils.getOpenScreenFuture()
+                                        .thenAcceptAsync(
+                                                (handled) -> {
+                                                    pendingWaitingScreen = false;
+                                                    runnable.accept(handled.getScreenHandler());
+                                                    if (autoClose.get()) mc.player.closeScreen();
+                                                },
+                                                mc::send);
                             }
                         }
                     }
