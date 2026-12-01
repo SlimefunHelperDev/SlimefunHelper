@@ -255,10 +255,7 @@ public class RecipeDatabase extends BaseModule {
                             new TimedPacketCatcherImpl<>(InventoryS2CPacket.class, 20, (packetEvent) -> {
                                 var packet = packetEvent.context();
                                 if (packet.syncId() == container.getScreenHandler().syncId) {
-                                    // execute immediately after the update of menu
-                                    mc.executeSync(() -> {
-                                        onScreenContent(container);
-                                    });
+                                    mc.send(() -> onScreenContent(container));
                                     return true;
                                 }
                                 return false;

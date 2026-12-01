@@ -55,7 +55,7 @@ public class TextFont extends BaseModule {
             .build();
 
     public final DoubleRef fontSize = doubleBuilder(root.add("font-size"))
-            .defaultValue(7.0D)
+            .defaultValue(9.0D)
             .validator(Configs.doubleRange(1.0D, 96.0D))
             .show(() -> textStyle.get().isIn(TextStyle.SYSTEM))
             .updateListener(size -> updateTextFont())
