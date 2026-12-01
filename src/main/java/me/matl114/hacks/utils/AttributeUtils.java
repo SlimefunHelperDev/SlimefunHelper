@@ -3,7 +3,7 @@ package me.matl114.hacks.utils;
 import static net.minecraft.entity.attribute.EntityAttributes.*;
 
 import java.util.*;
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.RegistryUtils;

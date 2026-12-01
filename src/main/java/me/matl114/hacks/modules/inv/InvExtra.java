@@ -323,6 +323,28 @@ public class InvExtra extends BaseModule {
         return swapInventoryIndexToHand(hand);
     }
 
+    public Runnable swapInventoryToHand(int itemIndex, int hotbarIndex) {
+        if (mc.player == null
+                || hotbarIndex < 0
+                || hotbarIndex >= 9
+                || itemIndex < 0
+                || itemIndex >= InventoryUtils.getPlayerInvSize()) return null;
+        if (itemIndex == hotbarIndex) return Runnables.doNothing();
+        ScreenHandler handler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+        OptionalInt slotIndex = handler.getSlotIndex(mc.player.getInventory(), itemIndex);
+        if (slotIndex.isEmpty() || slotIndex.getAsInt() < 0) return null;
+        MovTasks.getMovExtra().sendPacketsForInventoryAction();
+        mc.interactionManager.clickSlot(
+                handler.syncId, slotIndex.getAsInt(), hotbarIndex, SlotActionType.SWAP, mc.player);
+        return wrapInvTask(() -> {
+            ScreenHandler currentHandler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+            currentHandler
+                    .getSlotIndex(mc.player.getInventory(), itemIndex)
+                    .ifPresent(index -> mc.interactionManager.clickSlot(
+                            currentHandler.syncId, index, hotbarIndex, SlotActionType.SWAP, mc.player));
+        });
+    }
+
     public Runnable swapItemToHand(int hand, boolean offhand, GhostHandMode mode) {
         if (offhand) {
             return swapInventoryIndexToOffhand(hand);

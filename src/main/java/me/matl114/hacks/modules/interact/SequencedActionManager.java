@@ -262,6 +262,11 @@ public class SequencedActionManager extends BaseModule {
         return blockBreakSequences.stream().anyMatch(s -> bp.test(s.index(), s.val()));
     }
 
+    public boolean isWaitingBlockBreakResponse(BlockPos pos) {
+        return blockBreakSequences.stream()
+                .anyMatch(s -> Objects.equals(pos, s.val().blockPos()));
+    }
+
     public Stream<UseItemOnBlock> getCurrentPendingBlockPlace() {
         return blockPlaceSequences.stream().map(IndexEntry::val);
     }

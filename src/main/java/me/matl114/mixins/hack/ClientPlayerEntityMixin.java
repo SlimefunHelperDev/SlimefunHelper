@@ -4,8 +4,9 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.authlib.GameProfile;
-import lombok.Getter;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import java.util.Objects;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.hacks.*;
 import me.matl114.hacks.modules.extra.BadPacketsFix;
@@ -50,7 +51,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Environment(EnvType.CLIENT)
 @Mixin(ClientPlayerEntity.class)
-public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity implements ClientPlayerAccess {
+public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
+        implements PlayerNoFallStatusAccess, ClientPlayerEntityAccess {
     @Shadow
     private double lastX;
 
@@ -139,34 +141,12 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
     @Shadow
     public abstract boolean shouldSlowDown();
 
-    @Getter
     @Unique
-    public HandledScreen keepedInv = null;
-
-    @Getter
-    @Unique
-    public ScreenHandler keepedInvHandler = null;
-
-    @Unique
-    boolean forceCloseInv = false;
-
-    @Unique
-    public void clearKeepedInventory(boolean closeInv) {
-        // todo closeInv log
-        keepedInv = null;
-        ScreenHandler handler = keepedInvHandler;
-        keepedInvHandler = null;
-        if (closeInv) {
-            forceCloseInv = true;
-            try {
-                ((ClientPlayerEntity) (Object) this).closeHandledScreen();
-            } catch (Throwable e) {
-                e.printStackTrace();
-            } finally {
-                forceCloseInv = false;
-            }
-        }
+    @Override
+    public ScreenHandler getCurrentServerHandler() {
+        return InvTasks.getCurrentServerScreenHandler((ClientPlayerEntity) (AbstractClientPlayerEntity) this);
     }
+
 
     @ModifyExpressionValue(
             method = "tickNausea(Z)V",

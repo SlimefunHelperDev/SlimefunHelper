@@ -2,8 +2,8 @@ package me.matl114.hacks.modules.extra;
 
 import java.awt.Color;
 import java.util.*;
-import me.matl114.accessors.access.ClientPlayerAccess;
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
@@ -359,7 +359,7 @@ public class Misc extends BaseModule {
             logI18N("message.module.misc.parkour-jump-failed");
             if (start != null) {
                 start.restore();
-                ClientPlayerAccess.of(mc.player).resyncInput();
+                ClientPlayerEntityAccess.of(mc.player).resyncInput();
             }
             FloatingUtils.INSTANCE.setGrimFloatingTick(true);
             PlayerInputManager.INSTANCE.addSneakModifier(Integer.MAX_VALUE, true, 1, 5);

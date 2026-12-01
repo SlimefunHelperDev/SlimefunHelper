@@ -5,8 +5,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Predicate;
 import lombok.Getter;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractItemC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.hacks.EntityInternalAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.Event;
@@ -1529,7 +1529,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                         PlayerInputUtils.of(mc.player)
                                 .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
                                 .sendPlayerSneakUpdatePacket();
-                        ClientPlayerAccess.of(mc.player).resyncSneak();
+                        ClientPlayerEntityAccess.of(mc.player).resyncSneak();
                     }
                     startOutboundQueue();
                     elytraGlideWaitUntilStateResync = false;
@@ -1597,7 +1597,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                                 PlayerInputUtils.of(mc.player)
                                         .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
                                         .sendPlayerSneakUpdatePacket();
-                                ClientPlayerAccess.of(mc.player).resyncSneak();
+                                ClientPlayerEntityAccess.of(mc.player).resyncSneak();
                             }
                             startOutboundQueue();
                             elytraGlideWaitUntilStateResync = false;
@@ -2482,11 +2482,11 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             if (isThisTickGlideMovementServerSideGlide() && antiKick.get()) {
                 // must send packet to reset flight, which is a common case when player is not freezing or player is
                 // freezing using FUtils
-                ClientPlayerAccess.of(player).setForceSendPacketUpdate(true);
+                ClientPlayerEntityAccess.of(player).setForceSendPacketUpdate(true);
                 FloatingUtils.INSTANCE.setSendPacketIgnoreRotation(true);
                 FloatingUtils.INSTANCE.setForceSilent(false);
             } else if (isCurrentArmorGliding()) {
-                ClientPlayerAccess.of(player).setResyncMovementPacketTicks(0);
+                ClientPlayerEntityAccess.of(player).setResyncMovementPacketTicks(0);
             }
         }
 

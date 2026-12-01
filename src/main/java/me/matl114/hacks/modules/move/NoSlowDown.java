@@ -1,8 +1,8 @@
 package me.matl114.hacks.modules.move;
 
 import java.util.*;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -253,7 +253,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         if (mc.player == null) return;
         if (sneakStatus) {
             sneakStatus = false;
-            ClientPlayerAccess.of(mc.player).resyncSneak();
+            ClientPlayerEntityAccess.of(mc.player).resyncSneak();
             var lastInput = PlayerInputUtils.of(mc.player);
             var clone = lastInput.clone();
             clone.sneak(true).sendPlayerSneakUpdatePacket();
@@ -428,7 +428,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
     Runnable postCallBack = null;
 
     public void preSwap(boolean v3) {
-        // ClientPlayerAccess.of(mc.player).resyncMovementPacket();
+        // ClientPlayerEntityAccess.of(mc.player).resyncMovementPacket();
         var re = InventoryUtils.findPlayerHotBarItem(ItemStack::isEmpty, true, true);
         int selectedIdx;
         // todo: optimize these shit
@@ -554,7 +554,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                         SlotActionType.SWAP,
                         mc.player);
                 // any flying packet
-                ClientPlayerAccess.of(mc.player).resyncPos();
+                ClientPlayerEntityAccess.of(mc.player).resyncPos();
                 postCallBack = () -> {
                     mc.interactionManager.clickSlot(
                             mc.player.currentScreenHandler.syncId,
@@ -577,7 +577,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         if (postCallBack != null) {
             if (v3) {
                 PlayerStateManager.INSTANCE.sendSprintStatus(true, false);
-                ClientPlayerAccess.of(mc.player).setLastSprintFlag(true);
+                ClientPlayerEntityAccess.of(mc.player).setLastSprintFlag(true);
             }
             postCallBack.run();
             postCallBack = null;
@@ -754,7 +754,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                     }
                 } else {
                     if (grimFlagNoSlowOnce) {
-                        ClientPlayerAccess.of(mc.player).resyncPos();
+                        ClientPlayerEntityAccess.of(mc.player).resyncPos();
                         grimFlagNoSlowOnce = false;
                     }
                 }
