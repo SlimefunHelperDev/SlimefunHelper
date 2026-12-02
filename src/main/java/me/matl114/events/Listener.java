@@ -622,10 +622,6 @@ public class Listener {
 
     @Getter
     @Cancelable
-    private static final EventChannel<Void> playerCloseHandledScreen = new EventChannel<>();
-
-    @Getter
-    @Cancelable
     @Modifiable
     private static final EventChannel<UseItem> prePlayerUseItem = new EventChannel<>();
 

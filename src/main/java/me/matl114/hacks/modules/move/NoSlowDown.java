@@ -448,7 +448,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
             }
         }
         ItemStack stackEmpty = mc.player.getInventory().getStack(selectedEmpty);
-        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var handler = InvTasks.getCurrentHandler();
         // may use MultiActionsC to resync inventory, wierd
         // MovTasks.getMovExtra().sendInputPacketsForInventoryAction();
         // save current server sprinting status
@@ -487,12 +487,12 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                             handler.syncId, postSlot2, postHotbar2, SlotActionType.SWAP, mc.player);
                 };
             } else {
-                if (mc.player.currentScreenHandler.getCursorStack().isEmpty()) {
+                if (handler.getCursorStack().isEmpty()) {
                     //                    var idx =
                     // mc.player.currentScreenHandler.getSlotIndex(mc.player.getInventory(), selectedIdx);
                     int hotbarShot = selectedIdx == 8 ? 7 : 8;
 
-                    var hbSlot2 = mc.player.currentScreenHandler.getSlotIndex(mc.player.getInventory(), hotbarShot);
+                    var hbSlot2 = handler.getSlotIndex(mc.player.getInventory(), hotbarShot);
                     // 何意味...
                     if (hbSlot2.isPresent()) {
                         // NO FUCKING USE
@@ -528,7 +528,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                                 } else return false;
                             },
                             true);
-                    var idx = mc.player.currentScreenHandler.getSlotIndex(mc.player.getInventory(), hotbarShot);
+                    var idx = handler.getSlotIndex(mc.player.getInventory(), hotbarShot);
                     if (slotEmpty != null && idx.isPresent()) {
                         mc.interactionManager.clickSlot(
                                 handler.syncId, slotEmpty.index(), hotbarShot, SlotActionType.SWAP, mc.player);
@@ -548,20 +548,12 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
             var result = handler.getSlotIndex(mc.player.getInventory(), selectedIdx);
             if (result.isPresent()) {
                 mc.interactionManager.clickSlot(
-                        mc.player.currentScreenHandler.syncId,
-                        result.getAsInt(),
-                        postHotbar2,
-                        SlotActionType.SWAP,
-                        mc.player);
+                        handler.syncId, result.getAsInt(), postHotbar2, SlotActionType.SWAP, mc.player);
                 // any flying packet
                 ClientPlayerEntityAccess.of(mc.player).resyncPos();
                 postCallBack = () -> {
                     mc.interactionManager.clickSlot(
-                            mc.player.currentScreenHandler.syncId,
-                            result.getAsInt(),
-                            postHotbar2,
-                            SlotActionType.SWAP,
-                            mc.player);
+                            handler.syncId, result.getAsInt(), postHotbar2, SlotActionType.SWAP, mc.player);
                 };
             }
         }

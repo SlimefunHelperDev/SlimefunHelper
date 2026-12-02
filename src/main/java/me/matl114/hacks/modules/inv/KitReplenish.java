@@ -323,7 +323,7 @@ public class KitReplenish extends BaseModule {
                                                         anyStack.val().getIndex(),
                                                         anyStack.val().getStack());
                                                 trans.stage = Transaction.STAGE_SWITCH_HOT_BAR;
-                                                mc.player.closeHandledScreen();
+                                                InvTasks.closeServerScreen();
                                             } else {
                                                 if (log.get()) {
                                                     logI18N(
@@ -420,7 +420,8 @@ public class KitReplenish extends BaseModule {
                     }
                 }
                 if (transaction.stage == Transaction.STAGE_APPLY_INV) {
-                    if (mc.player.currentScreenHandler instanceof ShulkerBoxScreenHandler screenHandler) {
+                    var currentHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+                    if (currentHandler instanceof ShulkerBoxScreenHandler screenHandler) {
                         if (transaction.rule.type() == Type.NONE) {
                             transaction.complete(true);
                             logI18N("message.kit-manager.kit-replenish.success.replenish-finish");
@@ -455,9 +456,9 @@ public class KitReplenish extends BaseModule {
                             dropUnmatched(
                                     transaction.inventory, transaction.rule.from(), transaction.rule.to(), transaction);
                         }
-                        if (transaction.rule.autoClose()
-                                && mc.player.currentScreenHandler instanceof ShulkerBoxScreenHandler) {
-                            mc.player.closeHandledScreen();
+                        var currentHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+                        if (transaction.rule.autoClose() && currentHandler instanceof ShulkerBoxScreenHandler) {
+                            InvTasks.closeServerScreen();
                         }
                         if (log.get()) {
                             logI18N("message.kit-manager.kit-replenish.success.replenish-finish");
@@ -887,7 +888,7 @@ public class KitReplenish extends BaseModule {
             return;
         }
         PlayerInventory playerInventory = mc.player.getInventory();
-        ScreenHandler handler = mc.player.currentScreenHandler;
+        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
         from = Math.clamp(from, 0, Math.min(inventory.size(), InventoryUtils.getPlayerBackpackSize()));
         to = Math.clamp(to, from, Math.min(inventory.size(), InventoryUtils.getPlayerBackpackSize()));
         boolean[] matches = new boolean[InventoryUtils.getPlayerBackpackSize()];
@@ -931,7 +932,7 @@ public class KitReplenish extends BaseModule {
             return;
         }
         PlayerInventory playerInventory = mc.player.getInventory();
-        ScreenHandler handler = mc.player.currentScreenHandler;
+        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
         from = Math.clamp(from, 0, Math.min(inventory.size(), InventoryUtils.getPlayerBackpackSize()));
         to = Math.clamp(to, from, Math.min(inventory.size(), InventoryUtils.getPlayerBackpackSize()));
         boolean[] matches = new boolean[InventoryUtils.getPlayerBackpackSize()];
@@ -1049,7 +1050,7 @@ public class KitReplenish extends BaseModule {
             return;
         }
         PlayerInventory playerInventory = mc.player.getInventory();
-        ScreenHandler handler = mc.player.currentScreenHandler;
+        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
         from = Math.clamp(from, 0, Math.min(inventory.size(), InventoryUtils.getPlayerBackpackSize()));
         to = Math.clamp(to, from, Math.min(inventory.size(), InventoryUtils.getPlayerBackpackSize()));
         Map<ReplenishTemplate, Integer> templates = new LinkedHashMap<>();
@@ -1472,7 +1473,8 @@ public class KitReplenish extends BaseModule {
         transaction = new Transaction();
         transaction.setKit(kit);
         transaction.setUseEnderChest(useEnderChest);
-        if (mc.player.currentScreenHandler instanceof ShulkerBoxScreenHandler) {
+        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        if (handler instanceof ShulkerBoxScreenHandler) {
             transaction.stage = Transaction.STAGE_APPLY_INV;
         }
         return transaction.future;
@@ -1503,7 +1505,8 @@ public class KitReplenish extends BaseModule {
             this.transaction = new Transaction();
             this.transaction.setKit(kit);
             this.transaction.setUseEnderChest(enableEnder.get());
-            if (mc.player.currentScreenHandler instanceof ShulkerBoxScreenHandler handler) {
+            var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+            if (handler instanceof ShulkerBoxScreenHandler) {
                 this.transaction.stage = Transaction.STAGE_APPLY_INV;
                 logI18N("message.kit-manager.kit-replenish.request.skip-stage");
             }

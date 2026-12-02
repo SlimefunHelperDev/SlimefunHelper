@@ -11,6 +11,7 @@ import lombok.experimental.Accessors;
 import me.matl114.events.Event;
 import me.matl114.events.impl.Render3D;
 import me.matl114.hacks.modules.move.PlayerInputManager;
+import me.matl114.hacks.modules.move.RotationManager;
 import me.matl114.hacks.modules.survival.SchedularSettings;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.RaycastUtils;
@@ -520,7 +521,7 @@ public class AdjustmentSchedular {
         modifier = modifier.jump(jumpNode || Boolean.TRUE.equals(vertical));
         // Sneaking stops at ledges, so keep it off while aligning to a target on lower ground.
         modifier = modifier.sneak(Boolean.FALSE.equals(vertical)
-                || (fine && target.y >= pos.y - 0.6 && Math.hypot(target.x - pos.x, target.z - pos.z) < 0.6));
+                || (fine && target.y > pos.y - 0.6 && Math.hypot(target.x - pos.x, target.z - pos.z) < 0.6));
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
         if (sector >= 0) {
             if (stuckTicks == 0) {
@@ -562,13 +563,13 @@ public class AdjustmentSchedular {
         if (collisions >= 2) modifier = null;
         else if (collisions == 1) {
             Vec2f pitchYaw = EntityUtils.rotationToPitchYaw(target.subtract(pos));
+            RotationManager.INSTANCE.push(
+                    RotationManager.ofDirection(pitchYaw.x, pitchYaw.y).priority(Integer.MIN_VALUE + 1));
             modifier = PlayerInputManager.Modifier.empty(0)
                     .forward(true)
                     .backward(false)
                     .left(false)
-                    .right(false)
-                    .pitch(pitchYaw.x)
-                    .yaw(pitchYaw.y);
+                    .right(false);
         } else modifier = buildWasdModifier(player, flat.normalize());
         if (modifier != null) {
             if (vertical != null) modifier = vertical ? modifier.jump(true) : modifier.sneak(true);

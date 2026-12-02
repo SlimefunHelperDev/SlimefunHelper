@@ -793,7 +793,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
 
     public static int findElytra() {
         // only backpack can operate
-        if (InvTasks.getCurrentServerScreenHandler(mc.player) == mc.player.playerScreenHandler) {
+        if (InvTasks.getCurrentHandler() == mc.player.playerScreenHandler) {
             // check hotbar first
             var re = InventoryUtils.findPlayerItem(ElytraExtra::isValidElytra, true, false, false);
             if (re != null) {
@@ -807,7 +807,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     }
 
     public static int findElytraWithDurability(int dur) {
-        if (InvTasks.getCurrentServerScreenHandler(mc.player) == mc.player.playerScreenHandler) {
+        if (InvTasks.getCurrentHandler() == mc.player.playerScreenHandler) {
             // check hotbar first
             var re = InventoryUtils.findBestPlayerItem(
                     (it) -> {
@@ -845,7 +845,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     }
 
     public int findEmptySlotForElytra() {
-        if (InvTasks.getCurrentServerScreenHandler(mc.player) == mc.player.playerScreenHandler) {
+        if (InvTasks.getCurrentHandler() == mc.player.playerScreenHandler) {
             // use cached autoSwitch slot
             var re = InventoryUtils.findBestPlayerInventory(
                     (entry) -> {
@@ -983,7 +983,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     public void switchSlotToArmor(int idx) {
         int armorSlot = 6;
         int targetSlot = idx;
-        if (mc.player.playerScreenHandler == InvTasks.getCurrentServerScreenHandler(mc.player)) {
+        if (mc.player.playerScreenHandler == InvTasks.getCurrentHandler()) {
             InvExtra.INSTANCE.swapScreenSlots(armorSlot, targetSlot);
         }
     }

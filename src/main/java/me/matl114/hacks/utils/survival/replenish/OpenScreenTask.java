@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.utils.interact.ContainerPlaceManager;
 import me.matl114.hacks.utils.survival.ReplenishManager;
 import net.minecraft.screen.ScreenHandler;
@@ -104,9 +105,7 @@ public class OpenScreenTask implements Task {
             Consumer<ScreenHandler> postOpen = h -> {
                 if (cancelled) {
                     // The run was cancelled while the open request was in flight: close the screen it opened.
-                    if (h != null && mc.player != null && mc.player.currentScreenHandler == h) {
-                        mc.player.closeHandledScreen();
-                    }
+                    InvTasks.closeServerScreen();
                     return;
                 }
                 handler = h;
