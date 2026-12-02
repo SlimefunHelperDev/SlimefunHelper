@@ -8,7 +8,6 @@ import me.matl114.gui.McWidgetHelpers;
 import me.matl114.gui.basic.ColorProvider;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.widget.ClickableWidget;
@@ -23,7 +22,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(TextFieldWidget.class)
 @Environment(EnvType.CLIENT)
@@ -92,15 +90,6 @@ public abstract class TextFieldWidgetMixin extends ClickableWidget implements Te
                     this, instance, x, y, width, height, this.isFocused(), this.boxColorProvider);
         } else {
             original.call(instance, renderLayers, sprite, x, y, width, height);
-        }
-    }
-
-    @Inject(method = "keyPressed", at = @At(value = "RETURN"), cancellable = true)
-    public void fixInventoryKeyPressedWhenFocused(
-            int keyCode, int scanCode, int modifiers, CallbackInfoReturnable<Boolean> cir) {
-        if (this.isFocused()
-                && MinecraftClient.getInstance().options.inventoryKey.matchesKey(keyCode, scanCode)) {
-            cir.setReturnValue(true);
         }
     }
 
