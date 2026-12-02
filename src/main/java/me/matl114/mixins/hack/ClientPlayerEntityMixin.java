@@ -117,7 +117,7 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
     @Unique
     @Override
     public ScreenHandler getCurrentServerHandler() {
-        return InvTasks.getCurrentServerScreenHandler((ClientPlayerEntity) (AbstractClientPlayerEntity) this);
+        return InvTasks.getCurrentHandler((ClientPlayerEntity) (AbstractClientPlayerEntity) this);
     }
 
     @Override

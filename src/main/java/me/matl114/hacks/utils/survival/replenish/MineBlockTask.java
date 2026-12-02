@@ -14,7 +14,6 @@ import java.util.function.Supplier;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.mine.QueueMine;
 import me.matl114.hacks.utils.survival.ReplenishManager;
-import me.matl114.utils.Debug;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.EntityType;
 import net.minecraft.util.math.BlockPos;
@@ -63,7 +62,6 @@ public class MineBlockTask implements Task {
                     positions.add(immutable);
                 }
             }
-            Debug.info("[RM] mine snapshot " + startStates); // DEBUG-RM
         }
         while (index < positions.size() && isMined(positions.get(index))) {
             BlockPos done = positions.get(index++);

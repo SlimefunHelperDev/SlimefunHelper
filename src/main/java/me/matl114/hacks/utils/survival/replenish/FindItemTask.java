@@ -12,7 +12,6 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import me.matl114.hacks.utils.survival.ReplenishManager;
-import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
@@ -85,8 +84,6 @@ public class FindItemTask extends ShulkerRoundTask {
             int[] lastEmptySlot = {-1};
             op.submit(() -> {
                 ItemStack stack = top.getStack(index);
-                Debug.info("[RM] find click idx=" + index + " stack=" + stack + " matches=" + matches(stack) // DEBUG-RM
-                        + " satisfied=" + satisfied() + " room=" + ReplenishManager.hasRoomFor(stack)); // DEBUG-RM
                 if (!matches(stack) || satisfied()) {
                     return false;
                 }

@@ -150,13 +150,7 @@ public class InvExtra extends BaseModule {
     }
 
     public void clearKeepedInventory() {
-        ClientPlayerEntity player = mc.player;
-        if (player == null) {
-            return;
-        }
-        int syncId = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player).syncId;
-        mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(syncId));
-        player.closeScreen();
+        InventoryManager.INSTANCE.closeServerScreen();
     }
 
     List<Runnable> inventoryCallbacks = new ArrayList<>();
@@ -375,16 +369,7 @@ public class InvExtra extends BaseModule {
         if (hotbarSlot < 0 || hotbarSlot >= 9) {
             return swapInventoryIndexToHand(inventoryIndex);
         }
-        int current = InventoryUtils.getSelectedSlot();
-        try {
-            InventoryUtils.setSelectedSlot(hotbarSlot);
-            if (swapItemToHand(inventoryIndex, false) == null) {
-                return null;
-            }
-        } finally {
-            InventoryUtils.setSelectedSlot(current);
-        }
-
+        if (swapInventoryToHand(inventoryIndex, hotbarSlot) == null) return null;
         return swapInventoryHotBar(hotbarSlot);
     }
 
@@ -624,7 +609,7 @@ public class InvExtra extends BaseModule {
 
     public void mergeScreenSlotTo(int from, int to) {
         if (from == to) return;
-        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var handler = InvTasks.getCurrentHandler();
         var slots = handler.slots;
         if (slots.size() <= from || slots.size() <= to) {
             return;

@@ -2,6 +2,7 @@ package me.matl114.hacks.utils.interact;
 
 import javax.annotation.Nullable;
 import me.matl114.hacks.InteractionTasks;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.utils.InteractUtils;
@@ -47,7 +48,8 @@ public final class ShulkerBoxContainerPlaceManager extends ContainerPlaceManager
     protected InteractResult interactPlace(BlockHitResult hit, BlockState targetState, @Nullable Slot itemSlot) {
         Runnable restore;
         if (itemSlot != null) {
-            var screenSlotIndex = mc.player.currentScreenHandler.getSlotIndex(itemSlot.inventory, itemSlot.getIndex());
+            var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+            var screenSlotIndex = handler.getSlotIndex(itemSlot.inventory, itemSlot.getIndex());
             if (screenSlotIndex.isEmpty() || !isShulkerBoxItem(itemSlot.getStack())) {
                 return InteractResult.UNREACHABLE_STATE;
             }

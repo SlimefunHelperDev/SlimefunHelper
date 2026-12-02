@@ -8,7 +8,6 @@ import java.util.Deque;
 import java.util.UUID;
 import me.matl114.hacks.utils.move.goal.GoalNear;
 import me.matl114.hacks.utils.survival.ReplenishManager;
-import me.matl114.utils.Debug;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.Vec3d;
 
@@ -60,7 +59,6 @@ public class PickEntityTask implements Task {
     public boolean onTick(ReplenishManager manager) {
         Entity entity = current == null ? null : mc.world.getEntity(current);
         while (current == null || entity == null || entity.isRemoved()) {
-            if (current != null) Debug.info("[RM] pick done " + current); // DEBUG-RM
             current = queue.poll();
             entity = current == null ? null : mc.world.getEntity(current);
             reached = false;
@@ -79,7 +77,6 @@ public class PickEntityTask implements Task {
             reached = true;
         }
         if (!reached && ++ticks > GIVE_UP_TICKS) {
-            Debug.info("[RM] pick unreachable, given up " + current); // DEBUG-RM
             manager.markFailed();
             current = null;
             return queue.isEmpty();
@@ -92,7 +89,6 @@ public class PickEntityTask implements Task {
         }
         if (reached) {
             if (++waitTicks > WAIT_TICKS) {
-                Debug.info("[RM] pick gave up " + current + " removed=" + entity.isRemoved()); // DEBUG-RM
                 current = null;
                 return queue.isEmpty();
             }
@@ -107,7 +103,6 @@ public class PickEntityTask implements Task {
         if (near
                 && !useBaritone
                 && ((ticks > ADJUST_SETTLE_TICKS && manager.isAdjustUnreachable()) || stallTicks >= STALL_TICKS)) {
-            Debug.info("[RM] pick via baritone " + current); // DEBUG-RM
             useBaritone = true;
             stallTicks = 0;
         }

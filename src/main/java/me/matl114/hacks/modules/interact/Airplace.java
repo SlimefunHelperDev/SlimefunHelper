@@ -9,6 +9,7 @@ import me.matl114.events.RenderListener;
 import me.matl114.events.catchers.PacketCatcherImpl;
 import me.matl114.events.impl.Render3D;
 import me.matl114.hacks.InteractionTasks;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.RenderTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
@@ -29,6 +30,7 @@ import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
 import net.minecraft.network.packet.s2c.play.ScreenHandlerSlotUpdateS2CPacket;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
@@ -326,6 +328,7 @@ public class Airplace extends BaseModule {
 
     public int onWaitSlotUpdate(StateMachine machine) {
         // magic sleep
+        ScreenHandler handler = InvTasks.getCurrentHandler();
         int sleepLimit = invSleepTick.get();
         if (startWaitTick == sleepLimit) {
             //
@@ -333,14 +336,10 @@ public class Airplace extends BaseModule {
             // make desync inventory packets
             mc.player.setStackInHand(currentTask.hand, ItemStack.EMPTY);
             try {
-                int hotbarIndex = mc.player
-                        .currentScreenHandler
-                        .getSlotIndex(mc.player.getInventory(), currentTask.selectedSlot)
+                int hotbarIndex = handler.getSlotIndex(mc.player.getInventory(), currentTask.selectedSlot)
                         .orElse(-1);
-                mc.interactionManager.clickSlot(
-                        mc.player.currentScreenHandler.syncId, hotbarIndex, 40, SlotActionType.SWAP, mc.player);
-                mc.interactionManager.clickSlot(
-                        mc.player.currentScreenHandler.syncId, hotbarIndex, 40, SlotActionType.SWAP, mc.player);
+                mc.interactionManager.clickSlot(handler.syncId, hotbarIndex, 40, SlotActionType.SWAP, mc.player);
+                mc.interactionManager.clickSlot(handler.syncId, hotbarIndex, 40, SlotActionType.SWAP, mc.player);
 
             } finally {
                 mc.player.setStackInHand(currentTask.hand, stackCopy);

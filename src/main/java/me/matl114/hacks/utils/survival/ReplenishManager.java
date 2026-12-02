@@ -37,7 +37,6 @@ import me.matl114.hacks.utils.survival.replenish.StoreItemTask;
 import me.matl114.hacks.utils.survival.replenish.Task;
 import me.matl114.hacks.utils.survival.replenish.XpMendingTask;
 import me.matl114.hooks.BaritoneHooks;
-import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.config.ValueAccessor;
 import net.minecraft.block.Block;
@@ -195,12 +194,9 @@ public class ReplenishManager {
         adjustGoal = null;
         if (currentTask == null) {
             currentTask = taskQueue.pollFirst();
-            if (currentTask != null)
-                Debug.info("[RM] start " + currentTask.getClass().getName()); // DEBUG-RM
         }
         if (currentTask != null) {
             if (currentTask.onTick(this)) {
-                Debug.info("[RM] done " + currentTask.getClass().getName() + " failed=" + failed); // DEBUG-RM
                 currentTask = null;
             }
         } else if (clearAllPlacedBlock()) {
@@ -424,7 +420,6 @@ public class ReplenishManager {
             for (BlockPos pos : placedBlocks.keySet()) {
                 if (isPlaced(pos)) remaining.add(pos);
             }
-            Debug.info("[RM] cleanup placed=" + placedBlocks + " remaining=" + remaining); // DEBUG-RM
             remaining.sort(
                     Comparator.comparingDouble(pos -> mc.player.getEyePos().squaredDistanceTo(pos.toCenterPos())));
             cleanupTask = new MineBlockTask(() -> remaining, true);
@@ -527,11 +522,6 @@ public class ReplenishManager {
             int index = i;
             op.submit(() -> {
                 ItemStack stack = inventory.getStack(index);
-                if (isShulkerBox(stack)) { // DEBUG-RM
-                    Debug.info(
-                            "[RM] store box idx=" + index + " pred=" + predicate.test(stack) + " canStore=" // DEBUG-RM
-                                    + canStore(InventoryUtils.getTopInventory(handler), stack)); // DEBUG-RM
-                } // DEBUG-RM
                 if (stack.isEmpty() || !predicate.test(stack)) {
                     return false;
                 }
@@ -539,9 +529,6 @@ public class ReplenishManager {
                 boolean stored = screenSlot >= 0
                         && canStore(InventoryUtils.getTopInventory(handler), stack)
                         && quickMove(handler, screenSlot);
-                if (stored)
-                    Debug.info("[RM] stored " + stack + " into "
-                            + handler.getClass().getSimpleName()); // DEBUG-RM
                 return stored;
             });
         }
@@ -573,14 +560,12 @@ public class ReplenishManager {
     }
 
     public static boolean isServerHandler(ScreenHandler handler) {
-        return mc.player != null
-                && mc.interactionManager != null
-                && InvTasks.getCurrentServerScreenHandler(mc.player) == handler;
+        return mc.player != null && mc.interactionManager != null && InvTasks.getCurrentHandler() == handler;
     }
 
     /** The player screen is open on both sides; otherwise closes the open screen and returns false. */
     public static boolean readyScreen() {
-        if (InvTasks.getCurrentServerScreenHandler(mc.player) == mc.player.playerScreenHandler) {
+        if (InvTasks.getCurrentHandler() == mc.player.playerScreenHandler) {
             return true;
         }
         closeScreen();
@@ -588,9 +573,7 @@ public class ReplenishManager {
     }
 
     public static void closeScreen() {
-        if (mc.player != null && mc.player.currentScreenHandler != mc.player.playerScreenHandler) {
-            mc.player.closeHandledScreen();
-        }
+        InvTasks.closeServerScreen();
     }
 
     @Nullable

@@ -1,4 +1,4 @@
-package me.matl114.utils.tasks;
+package me.matl114.utils.algorithms;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

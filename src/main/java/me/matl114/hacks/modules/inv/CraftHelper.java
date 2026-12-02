@@ -29,8 +29,8 @@ import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.RegistryUtils;
+import me.matl114.utils.algorithms.LimitedSpeedExecutor;
 import me.matl114.utils.config.ValueAccessor;
-import me.matl114.utils.tasks.LimitedSpeedExecutor;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.CraftingScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
@@ -375,7 +375,7 @@ public class CraftHelper extends BaseModule {
     }
 
     private boolean runAutoTask(ClientPlayerEntity player) {
-        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(player);
+        ScreenHandler handler = InvTasks.getCurrentHandler(player);
         resetBatchSession(handler);
         if (handler == null || !handler.getCursorStack().isEmpty() || mc.interactionManager == null) {
             return false;
@@ -458,7 +458,7 @@ public class CraftHelper extends BaseModule {
         if (checkNull() || !supportsAutoMaterialHandling(craftType.get())) {
             return;
         }
-        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler handler = InvTasks.getCurrentHandler();
         if (handler != null && InventoryUtils.isContainer(handler)) {
             queueAutoSave(handler, craftType.get());
         }
@@ -468,7 +468,7 @@ public class CraftHelper extends BaseModule {
         if (checkNull() || !supportsAutoMaterialHandling(craftType.get())) {
             return;
         }
-        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler handler = InvTasks.getCurrentHandler();
         if (handler != null && InventoryUtils.isContainer(handler)) {
             queueAutoTake(handler, craftType.get(), maxGroups.get());
         }
@@ -479,7 +479,7 @@ public class CraftHelper extends BaseModule {
             return 0;
         }
 
-        ScreenHandler screenHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler screenHandler = InvTasks.getCurrentHandler();
         if ((screenHandler instanceof PlayerScreenHandler && !allowInventoryGrid.get())
                 || !(screenHandler instanceof AbstractCraftingScreenHandler craftingHandler)
                 || !screenHandler.getCursorStack().isEmpty()) {
@@ -952,7 +952,7 @@ public class CraftHelper extends BaseModule {
     }
 
     private int handlerSlotIndex(Slot slot) {
-        ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler handler = InvTasks.getCurrentHandler();
         return handler == null ? -1 : handler.slots.indexOf(slot);
     }
 
@@ -1102,9 +1102,7 @@ public class CraftHelper extends BaseModule {
     }
 
     private boolean isSameHandler(ScreenHandler handler) {
-        return mc.player != null
-                && mc.interactionManager != null
-                && InvTasks.getCurrentServerScreenHandler(mc.player) == handler;
+        return mc.player != null && mc.interactionManager != null && InvTasks.getCurrentHandler() == handler;
     }
 
     private BatchPlan planBatch(

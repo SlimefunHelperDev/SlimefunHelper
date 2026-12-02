@@ -9,8 +9,6 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import lombok.Getter;
 import me.matl114.accessors.interfaces.TileInventory;
-import me.matl114.events.Event;
-import me.matl114.events.Listener;
 import me.matl114.gui.elements.SlotElement;
 import me.matl114.hacks.api.ModuleGroup;
 import me.matl114.hacks.api.ModuleManager;
@@ -21,10 +19,10 @@ import me.matl114.hacks.utils.ItemCache;
 import me.matl114.managers.*;
 import me.matl114.managers.config.DoubleRef;
 import me.matl114.utils.*;
+import me.matl114.utils.algorithms.LimitedSpeedExecutor;
 import me.matl114.utils.inventory.ItemStackSample;
 import me.matl114.utils.itemdb.ItemStackData;
 import me.matl114.utils.itemdb.ItemStackDataWithAmount;
-import me.matl114.utils.tasks.LimitedSpeedExecutor;
 import net.minecraft.block.*;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.ShulkerBoxBlockEntity;
@@ -39,8 +37,6 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
-import net.minecraft.network.packet.s2c.play.ScreenHandlerSlotUpdateS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.screen.ScreenHandler;
@@ -60,20 +56,29 @@ public class InvTasks {
     }
 
     public static ScreenHandler getCurrentServerScreenHandler(ClientPlayerEntity player) {
+        return getCurrentHandler(player);
+    }
+
+    @ApiMethod
+    public static ScreenHandler getCurrentHandler() {
+        return getCurrentHandler(mc.player);
+    }
+
+    @Deprecated
+    public static ScreenHandler getCurrentHandler(ClientPlayerEntity player) {
         return inventoryManager.getCurrentServerScreenHandler(player);
     }
 
-    public static HandledScreen<?> getCurrentServerOpeningScreen(ClientPlayerEntity player) {
-        return inventoryManager.getCurrentServerOpeningScreen(player);
+    public static void closeServerScreen() {
+        inventoryManager.closeServerScreen();
+    }
+
+    public static void closeServerScreen(int syncId) {
+        inventoryManager.closeServerScreen(syncId);
     }
 
     public static void executePredictInventoryAction(Inventory topInventory, Consumer<ScreenHandler> callback) {
         inventoryManager.executePredictInventoryAction(topInventory, callback);
-    }
-
-    @ApiMethod
-    public static boolean isHandledScreen(Screen screen) {
-        return screen instanceof HandledScreen;
     }
 
     @ApiMethod
@@ -128,11 +133,11 @@ public class InvTasks {
                 return;
             }
             (speedLimit ? clickExecutor : unlimitedClickExecutor).execute(() -> {
-                if (mc.interactionManager == null || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                     return false;
                 }
-                clickSlotAsync(index, 0, SlotActionType.PICKUP);
-                clickSlotAsync(index, 1, SlotActionType.PICKUP);
+                mc.interactionManager.clickSlot(handler.syncId, index, 0, SlotActionType.PICKUP, mc.player);
+                mc.interactionManager.clickSlot(handler.syncId, index, 1, SlotActionType.PICKUP, mc.player);
                 return true;
             });
             ItemStack sample = handler.getCursorStack();
@@ -151,11 +156,10 @@ public class InvTasks {
                                 && ItemStack.areItemsAndComponentsEqual(slot.getStack(), s.getStack()))) {
                     final int fi = i;
                     (speedLimit ? clickExecutor : unlimitedClickExecutor).execute(() -> {
-                        if (mc.interactionManager == null
-                                || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                        if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                             return false;
                         }
-                        clickSlotAsync(fi, 0, SlotActionType.PICKUP);
+                        mc.interactionManager.clickSlot(handler.syncId, fi, 0, SlotActionType.PICKUP, mc.player);
                         return true;
                     });
                     if (handler.getCursorStack().isEmpty()) {
@@ -164,11 +168,11 @@ public class InvTasks {
                 }
             }
             (speedLimit ? clickExecutor : unlimitedClickExecutor).execute(() -> {
-                if (mc.interactionManager == null || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                     return false;
                 }
                 if (!handler.getCursorStack().isEmpty()) {
-                    clickSlotAsync(index, 0, SlotActionType.PICKUP);
+                    mc.interactionManager.clickSlot(handler.syncId, index, 0, SlotActionType.PICKUP, mc.player);
                 }
                 return true;
             });
@@ -191,14 +195,14 @@ public class InvTasks {
 
         } else {
             (speedLimit ? clickExecutor : unlimitedClickExecutor).execute(() -> {
-                if (mc.interactionManager == null || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                     return false;
                 }
                 if (!handler.getCursorStack().isEmpty()) {
 
-                    clickSlotAsync(-999, 0, SlotActionType.PICKUP);
+                    mc.interactionManager.clickSlot(handler.syncId, -999, 0, SlotActionType.PICKUP, mc.player);
                 }
-                clickSlotAsync(index, 0, SlotActionType.QUICK_MOVE);
+                mc.interactionManager.clickSlot(handler.syncId, index, 0, SlotActionType.QUICK_MOVE, mc.player);
                 return true;
             });
         }
@@ -359,7 +363,7 @@ public class InvTasks {
 
     @ApiMethod
     public static boolean isScreenHandlerValid(ScreenHandler handler) {
-        return mc.player != null && mc.player.currentScreenHandler == handler;
+        return mc.player != null && InvTasks.getCurrentHandler() == handler;
     }
 
     @ApiMethod
@@ -637,10 +641,10 @@ public class InvTasks {
 
     @ApiMethod
     public static void moveStackFromTo(ScreenHandler handler, int fromIndex, int toSlot) {
-        clickSlotAsync(fromIndex, 0, SlotActionType.PICKUP);
-        clickSlotAsync(toSlot, 0, SlotActionType.PICKUP);
+        mc.interactionManager.clickSlot(handler.syncId, fromIndex, 0, SlotActionType.PICKUP, mc.player);
+        mc.interactionManager.clickSlot(handler.syncId, toSlot, 0, SlotActionType.PICKUP, mc.player);
         if (!handler.getCursorStack().isEmpty()) {
-            clickSlotAsync(fromIndex, 0, SlotActionType.PICKUP);
+            mc.interactionManager.clickSlot(handler.syncId, fromIndex, 0, SlotActionType.PICKUP, mc.player);
         }
     }
 
@@ -673,38 +677,46 @@ public class InvTasks {
                     int distanceToHalf = Math.abs(halfTrans - amount);
                     int minDelta = Math.min(Math.min(amount, currentFromAmount - amount), distanceToHalf);
                     if (minDelta == amount) {
-                        clickSlotAsync(fromIndex, 0, SlotActionType.PICKUP);
+                        mc.interactionManager.clickSlot(handler.syncId, fromIndex, 0, SlotActionType.PICKUP, mc.player);
                         for (var i = 0; i < amount; ++i) {
-                            clickSlotAsync(toSlot, 1, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, toSlot, 1, SlotActionType.PICKUP, mc.player);
                         }
                         if (!handler.getCursorStack().isEmpty()) {
-                            clickSlotAsync(fromIndex, 0, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, fromIndex, 0, SlotActionType.PICKUP, mc.player);
                         }
                         return;
                     } else if (minDelta == currentFromAmount - amount) {
-                        clickSlotAsync(fromIndex, 0, SlotActionType.PICKUP);
+                        mc.interactionManager.clickSlot(handler.syncId, fromIndex, 0, SlotActionType.PICKUP, mc.player);
                         for (int i = 0; i < minDelta; ++i) {
-                            clickSlotAsync(fromIndex, 1, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, fromIndex, 1, SlotActionType.PICKUP, mc.player);
                         }
-                        clickSlotAsync(toSlot, 0, SlotActionType.PICKUP);
+                        mc.interactionManager.clickSlot(handler.syncId, toSlot, 0, SlotActionType.PICKUP, mc.player);
                         return;
                     } else {
                         //
                         if (halfTrans <= amount) {
-                            clickSlotAsync(fromIndex, 1, SlotActionType.PICKUP);
-                            clickSlotAsync(toSlot, 0, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, fromIndex, 1, SlotActionType.PICKUP, mc.player);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, toSlot, 0, SlotActionType.PICKUP, mc.player);
                             // 通过计算currentTo增长了多少来更新amount
                             amount = amount - currentTo.getStack().getCount() + currentToAmount;
                             currentToAmount = currentTo.getStack().getCount();
                             currentFromAmount = currentFrom.getStack().getCount();
                             continue;
                         } else {
-                            clickSlotAsync(fromIndex, 1, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, fromIndex, 1, SlotActionType.PICKUP, mc.player);
                             int trans = (currentFromAmount + 1) / 2 - amount;
                             for (int i = 0; i < trans; ++i) {
-                                clickSlotAsync(fromIndex, 1, SlotActionType.PICKUP);
+                                mc.interactionManager.clickSlot(
+                                        handler.syncId, fromIndex, 1, SlotActionType.PICKUP, mc.player);
                             }
-                            clickSlotAsync(toSlot, 0, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, toSlot, 0, SlotActionType.PICKUP, mc.player);
                             return;
                         }
                     }
@@ -741,77 +753,10 @@ public class InvTasks {
         if (mc.player == null) return;
         // handler or player inv
 
-        ScreenHandler screenHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
-        ScreenHandler currentHandler = mc.player.currentScreenHandler;
-
+        ScreenHandler screenHandler = InvTasks.getCurrentHandler();
         int syncId = screenHandler.syncId;
         // won't miss any inject
-        boolean shouldReplace = syncId != currentHandler.syncId;
-        try {
-            if (shouldReplace) {
-                // use fake screen handler
-                mc.player.currentScreenHandler = screenHandler;
-            }
-            mc.interactionManager.clickSlot(syncId, slotId, button, actionType, mc.player);
-        } finally {
-            if (shouldReplace) {
-                mc.player.currentScreenHandler = currentHandler;
-            }
-        }
-        return;
-    }
-
-    // for screen desync fix
-    public static final int MAX_DEQUE_SIZE = 8;
-    public static Deque<ScreenHandler> historyScreens = new ArrayDeque<>();
-
-    public static void onOpenScreenCreate(Event<HandledScreen<?>> eventScreen) {
-        if (eventScreen.context != null && eventScreen.context.getScreenHandler() != null) {
-            historyScreens.addLast(eventScreen.context.getScreenHandler());
-        }
-        while (historyScreens.size() > MAX_DEQUE_SIZE) {
-            historyScreens.removeFirst();
-        }
-    }
-
-    public static void onInventoryOld(Event<ScreenHandlerSlotUpdateS2CPacket> invS2CPacket) {
-        if (mc.player == null || mc.world == null) return;
-        int syncId = invS2CPacket.context.getSyncId();
-        if (mc.interactionManager.getCurrentGameMode().isSurvivalLike()
-                && InvTasks.getCurrentServerScreenHandler(mc.player).syncId != syncId
-                && mc.player.currentScreenHandler.syncId != syncId
-                && syncId != 0) {
-            // maybe we click too fast that we miss something
-            var pkt = invS2CPacket.context;
-            for (var handler : historyScreens) {
-                if (handler.syncId == syncId) {
-                    handler.setStackInSlot(pkt.getSlot(), pkt.getRevision(), pkt.getStack());
-                    return;
-                }
-            }
-        }
-    }
-
-    public static void onInventoryOld2(Event<InventoryS2CPacket> eventInv) {
-        if (mc.player == null || mc.world == null) return;
-        int syncId = eventInv.context.syncId();
-        if (mc.interactionManager.getCurrentGameMode().isSurvivalLike()
-                && InvTasks.getCurrentServerScreenHandler(mc.player).syncId != syncId
-                && mc.player.currentScreenHandler.syncId != syncId
-                && syncId != 0) {
-            // maybe we click too fast that we miss something
-            var pkt = eventInv.context;
-            for (var handler : historyScreens) {
-                if (handler.syncId == syncId) {
-                    handler.updateSlotStacks(pkt.revision(), pkt.contents(), pkt.cursorStack());
-                    return;
-                }
-            }
-        }
-    }
-
-    public static void onGameJoin(Event<ClientPlayerEntity> gameJoin) {
-        historyScreens.clear();
+        mc.interactionManager.clickSlot(syncId, slotId, button, actionType, mc.player);
     }
 
     public static void openEditorForPlayer() {
@@ -959,14 +904,6 @@ public class InvTasks {
             InvTasks.unlimitedClickExecutor.reset();
         });
 
-        Listener.getGameJoinPoint().registerHandler(InvTasks::onGameJoin, Integer.MIN_VALUE);
-        Listener.getPostOpenHandledScreen().registerHandler(InvTasks::onOpenScreenCreate, Integer.MIN_VALUE);
-        Listener.getPacketPostHandlePoint()
-                .getChannel(ScreenHandlerSlotUpdateS2CPacket.class)
-                .registerHandler(InvTasks::onInventoryOld, Integer.MIN_VALUE);
-        Listener.getPacketPostHandlePoint()
-                .getChannel(InventoryS2CPacket.class)
-                .registerHandler(InvTasks::onInventoryOld2, Integer.MIN_VALUE);
         moduleManager.registerFactories(InvTasks::initModules);
         HackModules.registerModuleGroup(moduleManager);
         clickExecutor = new LimitedSpeedExecutor(invExtra.inventoryClickLimit);

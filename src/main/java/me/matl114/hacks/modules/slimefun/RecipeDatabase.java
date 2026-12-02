@@ -37,8 +37,7 @@ import me.matl114.utils.itemdb.ItemStackData;
 import me.matl114.utils.itemdb.ItemStackDataWithAmount;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -47,6 +46,8 @@ import net.minecraft.network.packet.s2c.play.OpenScreenS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.util.collection.DefaultedList;
@@ -238,14 +239,19 @@ public class RecipeDatabase extends BaseModule {
 
     public void onScreenOpen(Event<OpenScreenS2CPacket> event) {
         if (mc.player == null) return;
-        HandledScreen screen = InvTasks.getCurrentServerOpeningScreen(mc.player);
-        if (screen == null || screen.getScreenHandler().syncId != event.context.getSyncId()) {
+        ScreenHandler handler = InvTasks.getCurrentHandler();
+
+        if (handler == mc.player.playerScreenHandler || handler.syncId != event.context.getSyncId()) {
+            return;
+        }
+        Screen screen = mc.currentScreen;
+        if (screen == null) {
             return;
         }
         if (this.enable.get()
                 && !lockCurrentData.get()
-                && SCREEN_TYPES.contains(screen.getScreenHandler().getType())
-                && screen instanceof GenericContainerScreen container
+                && SCREEN_TYPES.contains(handler.getType())
+                && handler instanceof GenericContainerScreenHandler generic
                 && screen.getTitle() != null) {
             String title = screen.getTitle().getString();
             if (title != null) {
@@ -254,8 +260,8 @@ public class RecipeDatabase extends BaseModule {
                     Listener.addPostPacketCatcher(
                             new TimedPacketCatcherImpl<>(InventoryS2CPacket.class, 20, (packetEvent) -> {
                                 var packet = packetEvent.context();
-                                if (packet.syncId() == container.getScreenHandler().syncId) {
-                                    mc.send(() -> onScreenContent(container));
+                                if (packet.syncId() == generic.syncId) {
+                                    mc.send(() -> onScreenContent(generic));
                                     return true;
                                 }
                                 return false;
@@ -267,9 +273,9 @@ public class RecipeDatabase extends BaseModule {
 
     private static final int[] recipeSlots = {3, 4, 5, 12, 13, 14, 21, 22, 23};
 
-    public void onScreenContent(GenericContainerScreen screen) {
+    public void onScreenContent(GenericContainerScreenHandler handler) {
         if (mc.player == null) return;
-        DefaultedList<Slot> slots = screen.getScreenHandler().slots;
+        DefaultedList<Slot> slots = handler.slots;
         // brief judgement of recipe
         if (slots.size() >= 27
                 && slots.get(2).getStack().isEmpty()
