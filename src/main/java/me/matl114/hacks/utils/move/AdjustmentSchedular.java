@@ -3,6 +3,7 @@ package me.matl114.hacks.utils.move;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.Getter;
@@ -36,6 +37,7 @@ public class AdjustmentSchedular {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
     private static final double EDGE_STEP = 1E-2;
     private static final double LINE_LENGTH = 0.8;
+    private static final double FINE_TURN_THRESHOLD = 0.11;
     private static final double VERTICAL_TOLERANCE = 0.3D;
     private static final int UNREACHABLE_RETRY_TICKS = 20;
 
@@ -65,6 +67,10 @@ public class AdjustmentSchedular {
     private int planTicks;
     private int stuckTicks;
     private double stuckX, stuckZ;
+    private boolean fineTurnActive;
+    private boolean fineTurnPending;
+    private double fineTurnX, fineTurnZ;
+    private Vec3d fineTurnTarget;
     private boolean hasPath;
     private int goalX;
     private int goalY;
@@ -124,6 +130,9 @@ public class AdjustmentSchedular {
         climb = null;
         unavailableTicks = 0;
         stuckTicks = 0;
+        fineTurnActive = false;
+        fineTurnPending = false;
+        fineTurnTarget = null;
     }
 
     public boolean isUnreachable() {
@@ -162,9 +171,11 @@ public class AdjustmentSchedular {
         int gy = goalExists ? planner.goalY() : (int) Math.floor(target.y);
         int gz = goalExists ? planner.goalZ() : (int) Math.floor(target.z);
         double glide = glideFactor(player);
+        if (availableRange < FINE_TURN_THRESHOLD) glide += 1;
         double restX = pos.x + player.getVelocity().x * glide;
         double restZ = pos.z + player.getVelocity().z * glide;
-        if (Math.abs(pos.x - target.x) < availableRange
+        if (!fineTurnPending
+                && Math.abs(pos.x - target.x) < availableRange
                 && Math.abs(pos.z - target.z) < availableRange
                 && Math.abs(restX - target.x) < availableRange
                 && Math.abs(restZ - target.z) < availableRange
@@ -173,6 +184,8 @@ public class AdjustmentSchedular {
             status = Status.ARRIVED;
             hasPath = false;
             unreachableTarget = null;
+            fineTurnActive = false;
+            fineTurnPending = false;
             submitVerticalModifier(verticalInput(player, target));
             return;
         }
@@ -483,11 +496,58 @@ public class AdjustmentSchedular {
         Vec3d pos = player.getPos();
         double dx = wx - pos.x;
         double dz = wz - pos.z;
-        if (fine) {
+        boolean precision = fine && availableRange < FINE_TURN_THRESHOLD;
+        if (!precision || !player.isOnGround() || !target.equals(fineTurnTarget)) {
+            fineTurnActive = false;
+            fineTurnPending = false;
+        }
+        if (precision
+                && Math.abs(dx) < availableRange
+                && Math.abs(dz) < availableRange
+                && Math.hypot(player.getVelocity().x, player.getVelocity().z) < 0.002) {
+            fineTurnActive = false;
+            fineTurnPending = false;
+            submitTurnInput(player, 0, 0, target);
+            return;
+        }
+        if (precision
+                && player.isOnGround()
+                && (fineTurnActive || (Math.abs(dx) < FINE_TURN_THRESHOLD && Math.abs(dz) < FINE_TURN_THRESHOLD))) {
+            fineTurnActive = true;
+            fineTurnTarget = target;
+            steerByTurning(player, dx, dz, target);
+            return;
+        }
+        boolean braking = false;
+        if (precision && player.isOnGround()) {
+            Vec3d velocity = player.getVelocity();
+            double speed = Math.hypot(velocity.x, velocity.z);
+            double toward = speed > 1.0E-4 ? (dx * velocity.x + dz * velocity.z) / speed : 0;
+            if (toward > 0 && player.getMovementSpeed() > 0) {
+                double friction = glideFactor(player);
+                friction /= 1 + friction;
+                double slipperiness = friction / 0.91;
+                double acceleration =
+                        player.getMovementSpeed() * 0.21600002 / (slipperiness * slipperiness * slipperiness) * 0.98;
+                double brakingDistance = 0;
+                double remainingSpeed = speed;
+                while (remainingSpeed > acceleration) {
+                    remainingSpeed -= acceleration;
+                    brakingDistance += remainingSpeed;
+                    remainingSpeed *= friction;
+                }
+                if (toward <= brakingDistance + availableRange * 0.5) {
+                    dx = -velocity.x;
+                    dz = -velocity.z;
+                    braking = true;
+                }
+            }
+        }
+        if (fine && !braking) {
             double glide = glideFactor(player);
             dx -= player.getVelocity().x * glide;
             dz -= player.getVelocity().z * glide;
-            if (Math.hypot(dx, dz) < availableRange * 0.5) {
+            if (Math.hypot(dx, dz) < Math.max(FINE_TURN_THRESHOLD, availableRange) * 0.5) {
                 dx = 0;
                 dz = 0;
             }
@@ -511,17 +571,15 @@ public class AdjustmentSchedular {
         double left = dx * Math.cos(yaw) + dz * Math.sin(yaw);
         int sector =
                 dx == 0 && dz == 0 ? -1 : Math.floorMod((int) Math.round(Math.atan2(left, forward) * 4 / Math.PI), 8);
+        boolean forwardKey = sector == 0 || sector == 1 || sector == 7;
         PlayerInputManager.Modifier modifier = PlayerInputManager.Modifier.empty(0)
-                .forward(sector == 0 || sector == 1 || sector == 7)
+                .forward(forwardKey)
                 .backward(sector == 3 || sector == 4 || sector == 5)
                 .left(sector == 1 || sector == 2 || sector == 3)
-                .right(sector == 5 || sector == 6 || sector == 7)
-                .sprint(false);
+                .right(sector == 5 || sector == 6 || sector == 7);
         Boolean vertical = verticalInput(player, new Vec3d(wx, target.y, wz));
-        modifier = modifier.jump(jumpNode || Boolean.TRUE.equals(vertical));
-        // Sneaking stops at ledges, so keep it off while aligning to a target on lower ground.
-        modifier = modifier.sneak(Boolean.FALSE.equals(vertical)
-                || (fine && target.y > pos.y - 0.6 && Math.hypot(target.x - pos.x, target.z - pos.z) < 0.6));
+        modifier = modifier.jump(jumpNode || Boolean.TRUE.equals(vertical))
+                .sprint(!fine && forwardKey && !Boolean.FALSE.equals(vertical));
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
         if (sector >= 0) {
             if (stuckTicks == 0) {
@@ -538,6 +596,76 @@ public class AdjustmentSchedular {
         } else {
             stuckTicks = 0;
         }
+    }
+
+    private void steerByTurning(ClientPlayerEntity player, double dx, double dz, Vec3d target) {
+        double glide = glideFactor(player);
+        double friction = glide / (1 + glide);
+        double slipperiness = friction / 0.91;
+        double acceleration =
+                player.getMovementSpeed() * 0.21600002 / (slipperiness * slipperiness * slipperiness) * 0.98;
+        if (fineTurnPending && target.equals(fineTurnTarget)) {
+            fineTurnPending = false;
+            submitTurnInput(player, fineTurnX, fineTurnZ, target);
+            return;
+        }
+        fineTurnPending = false;
+        Vec3d velocity = player.getVelocity();
+        double restX = dx - velocity.x / (1 - friction);
+        double restZ = dz - velocity.z / (1 - friction);
+        if (acceleration <= 0 || (Math.abs(restX) < availableRange && Math.abs(restZ) < availableRange)) {
+            submitTurnInput(player, 0, 0, target);
+            return;
+        }
+        double distance = Math.hypot(restX, restZ);
+        double step = acceleration / (1 - friction);
+        double unitX = restX / distance;
+        double unitZ = restZ / distance;
+        if (distance > 2 * step) {
+            submitTurnInput(player, unitX, unitZ, target);
+            return;
+        }
+        // Two full-strength inputs can place the eventual no-input resting point at the target.
+        double along = distance / (2 * step);
+        double across = Math.sqrt(1 - along * along);
+        double firstX = unitX * along - unitZ * across;
+        double firstZ = unitZ * along + unitX * across;
+        double secondX = unitX * along + unitZ * across;
+        double secondZ = unitZ * along - unitX * across;
+        if (firstX * velocity.x + firstZ * velocity.z > secondX * velocity.x + secondZ * velocity.z) {
+            double swapX = firstX;
+            double swapZ = firstZ;
+            firstX = secondX;
+            firstZ = secondZ;
+            secondX = swapX;
+            secondZ = swapZ;
+        }
+        if (submitTurnInput(player, firstX, firstZ, target)) {
+            fineTurnPending = true;
+            fineTurnX = secondX;
+            fineTurnZ = secondZ;
+            fineTurnTarget = target;
+        }
+    }
+
+    private boolean submitTurnInput(ClientPlayerEntity player, double x, double z, Vec3d target) {
+        boolean move = x != 0 || z != 0;
+        if (move) {
+            float yaw = (float) Math.toDegrees(Math.atan2(-x, z));
+            move = RotationManager.INSTANCE.request(RotationManager.ofDirection(Optional.empty(), Optional.of(yaw))
+                    .priority(Integer.MIN_VALUE + 1));
+        }
+        Boolean vertical = verticalInput(player, target);
+        PlayerInputManager.INSTANCE.addInputModifier(
+                PlayerInputManager.Modifier.empty(0)
+                        .forward(move)
+                        .backward(false)
+                        .left(false)
+                        .right(false)
+                        .jump(Boolean.TRUE.equals(vertical))
+                        .sprint(false),
+                0);
+        return move;
     }
 
     /** Preserve flat-ground escape steering for opposite mode. */
@@ -572,12 +700,12 @@ public class AdjustmentSchedular {
                     .right(false);
         } else modifier = buildWasdModifier(player, flat.normalize());
         if (modifier != null) {
-            if (vertical != null) modifier = vertical ? modifier.jump(true) : modifier.sneak(true);
+            if (vertical != null) modifier = vertical ? modifier.jump(true) : modifier.sprint(false);
             PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
             status = Status.MOVING;
         } else submitVerticalModifier(vertical);
     }
-    /** In water or lava, hold jump to rise and sneak to sink so the player meets the target Y. */
+    /** In water or lava, hold jump to rise and disable sprint to sink so the player meets the target Y. */
     @Nullable
     private Boolean verticalInput(ClientPlayerEntity player, Vec3d target) {
         if (opposite || (!player.isTouchingWater() && !player.isInLava())) {
@@ -598,7 +726,7 @@ public class AdjustmentSchedular {
             return;
         }
         PlayerInputManager.Modifier modifier = PlayerInputManager.Modifier.empty(0);
-        modifier = verticalInput ? modifier.jump(true) : modifier.sneak(true);
+        modifier = verticalInput ? modifier.jump(true) : modifier.sprint(false);
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 0);
     }
 
