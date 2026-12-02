@@ -27,7 +27,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.recipe.NetworkRecipeId;
+import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.stat.StatHandler;
@@ -56,7 +56,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
 
     @Inject(method = "clickRecipe", at = @At("HEAD"))
     public void onClickRecipe(int syncId, RecipeEntry<?> recipe, boolean craftAll, CallbackInfo ci) {
-        Listener.getClickCraftingRecipe().broadcast(new RecipeClickableImpl(recipeId));
+        Listener.getClickCraftingRecipe().broadcast(new RecipeClickableImpl(recipe));
     }
 
     @Inject(

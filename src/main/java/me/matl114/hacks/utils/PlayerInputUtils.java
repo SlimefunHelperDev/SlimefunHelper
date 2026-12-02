@@ -106,6 +106,7 @@ public class PlayerInputUtils {
 
     /** Input with all seven buttons released. */
     public static final Input EMPTY = new Input(false, false, false, false, false, false, false);
+
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
     /**

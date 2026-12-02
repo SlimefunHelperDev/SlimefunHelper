@@ -839,7 +839,7 @@ public class InteractionTasks {
     private static boolean predictHangingSignAttached(BlockPos pos, float yaw, boolean sneaking) {
         BlockPos abovePos = pos.up();
         BlockState aboveState = mc.world.getBlockState(abovePos);
-        Direction direction = Direction.fromHorizontalDegrees(yaw);
+        Direction direction = Direction.fromRotation(yaw);
         boolean attached =
                 !Block.isFaceFullSquare(aboveState.getCollisionShape(mc.world, abovePos), Direction.DOWN) || sneaking;
         if (aboveState.isIn(BlockTags.ALL_HANGING_SIGNS) && !sneaking) {

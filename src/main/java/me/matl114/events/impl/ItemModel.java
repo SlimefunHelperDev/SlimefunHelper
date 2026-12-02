@@ -1,3 +1,5 @@
 package me.matl114.events.impl;
 
-public record ItemModel(net.minecraft.client.render.item.model.ItemModel itemModel) {}
+import net.minecraft.client.render.model.BakedModel;
+
+public record ItemModel(BakedModel itemModel) {}

@@ -164,7 +164,7 @@ public class CustomResources extends BaseModule {
         if (sound == null) return;
         var soundManager = MinecraftClient.getInstance().getSoundManager();
         var soundSystem = soundManager.soundSystem;
-        soundSystem.soundStartTicks.remove(sound);
+        soundSystem.startTicks.remove(sound);
         soundManager.stop(sound);
     }
 
@@ -172,7 +172,7 @@ public class CustomResources extends BaseModule {
         if (sound == null) return false;
         var soundManager = MinecraftClient.getInstance().getSoundManager();
         var soundSystem = soundManager.soundSystem;
-        return soundManager.isPlaying(sound) || soundSystem.soundStartTicks.containsKey(sound);
+        return soundManager.isPlaying(sound) || soundSystem.startTicks.containsKey(sound);
     }
 
     public static void pauseSound(SoundInstance sound) {

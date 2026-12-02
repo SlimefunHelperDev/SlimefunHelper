@@ -16,6 +16,7 @@ import me.matl114.bukkit.BukkitItemStackUtils;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
+import me.matl114.events.impl.ItemModel;
 import me.matl114.events.model.GuiModel;
 import me.matl114.gui.presets.single.RegistryDisplays;
 import me.matl114.hacks.api.BaseModule;
@@ -33,7 +34,6 @@ import me.matl114.utils.ResourceUtils;
 import me.matl114.utils.inventory.ItemStackSample;
 import me.matl114.versioned.api.VItem;
 import net.minecraft.block.SpawnerBlock;
-import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ChargedProjectilesComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
@@ -536,7 +536,7 @@ public class ItemDisplay extends BaseModule {
         }
     }
 
-    public void onGceChickenModel(Event<BakedModel> bakedModelEvent) {
+    public void onGceChickenModel(Event<ItemModel> bakedModelEvent) {
         if (bakedModelEvent.context() != null) return;
         if (infoDisplay.get()) {
             ItemStack stack = bakedModelEvent.getArgs(0);

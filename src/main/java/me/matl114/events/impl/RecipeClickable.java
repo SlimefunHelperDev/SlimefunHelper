@@ -4,11 +4,11 @@ import java.util.List;
 import java.util.Optional;
 import net.minecraft.item.ItemStack;
 import net.minecraft.recipe.Ingredient;
-import net.minecraft.recipe.NetworkRecipeId;
 import net.minecraft.screen.ScreenHandler;
+import net.minecraft.util.Identifier;
 
 public interface RecipeClickable {
-    default Optional<NetworkRecipeId> getInternalId() {
+    default Optional<Identifier> getInternalId() {
         return Optional.empty();
     }
 

@@ -2,6 +2,7 @@ package me.matl114.mixins.events;
 
 import me.matl114.events.Event;
 import me.matl114.events.RenderListener;
+import me.matl114.events.impl.ItemModel;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.render.item.ItemModels;
@@ -20,12 +21,12 @@ public abstract class ItemModelsEvents {
             at = @At("HEAD"),
             cancellable = true)
     public void getCustomItemModel(ItemStack stack, CallbackInfoReturnable<BakedModel> cir) {
-        Event<BakedModel> bakedModelEvent = new Event<>(null, true, true, stack);
-        RenderListener.getCustomModelOverride().handleValue(bakedModelEvent);
-        if (!bakedModelEvent.isCancelled()) {
-            BakedModel model = bakedModelEvent.context();
+        Event<ItemModel> modelEvent = new Event<>(null, true, true, stack);
+        RenderListener.getCustomModelOverride().handleValue(modelEvent);
+        if (!modelEvent.isCancelled()) {
+            ItemModel model = modelEvent.context();
             if (model != null) {
-                cir.setReturnValue(model);
+                cir.setReturnValue(model.itemModel());
                 cir.cancel();
             }
         }

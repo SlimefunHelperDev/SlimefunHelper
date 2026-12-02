@@ -62,7 +62,6 @@
 		"events.SoundSystemEvents",
 		"events.SoundManagerEvents",
 		"events.TagPacketSerializerEvents",
-		"events.SoundSystemEvents",
 		"events.TrackedPositionEvents",
 		"events.WorldChunkEvents",
 		"events.WorldEvents",

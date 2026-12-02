@@ -425,7 +425,7 @@ public class BlockRotate extends BaseModule {
             int currentRotation = (block instanceof SignBlock || attached)
                     ? RotationPropertyHelper.fromYaw(currentServerYaw + 180.0F)
                     : RotationPropertyHelper.fromDirection(
-                            Direction.fromHorizontalDegrees(currentServerYaw).getOpposite());
+                            Direction.fromRotation(currentServerYaw).getOpposite());
             deceive.rotation = deceive.rotation.withYaw(yaw);
             deceive.yawForce = currentRotation != rotation;
             if (replacing) {

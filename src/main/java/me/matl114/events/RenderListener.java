@@ -20,7 +20,9 @@ import me.matl114.utils.Debug;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.Particle;
+import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.sound.SoundManager;
+import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
@@ -47,34 +49,31 @@ public class RenderListener {
     @ExtraArgs(
             value = {ItemStack.class},
             names = {"originalItemStack"})
-    private static final EventChannel<BakedModel> customModelOverride = new EventChannel<>();
+    private static final EventChannel<ItemModel> customModelOverride = new EventChannel<>();
 
-    public static ModelIdentifier wrapAsModModel(Identifier id) {
+    private static ModelIdentifier wrapAsModModel(Identifier id) {
         return new ModelIdentifier(id, RESOURCE_SPECIAL_VARIANT);
     }
 
-    public static Optional<BakedModel> getModModel(Identifier id) {
-        return Optional.ofNullable(getModelOf(wrapAsModModel(id)));
-    }
-
-    public static Optional<BakedModel> getOptionalModelOf(ModelIdentifier id) {
+    public static Optional<ItemModel> getModModel(Identifier id) {
         return Optional.ofNullable(getModelOf(id));
     }
 
-    public static BakedModel getModelOf(ModelIdentifier modeled) {
-        BakedModel model;
-        model = mc.getBakedModelManager().getModel(modeled);
+    public static Optional<ItemModel> getOptionalModelOf(Identifier id) {
+        return Optional.ofNullable(getModelOf(id));
+    }
+
+    public static ItemModel getModelOf(Identifier id) {
+        BakedModel model = mc.getBakedModelManager().getModel(wrapAsModModel(id));
         if (model == null || model == mc.getBakedModelManager().getMissingModel()) {
-            return getCustomModelOf(modeled.id());
+            return null;
         } else {
-            return model;
+            return new ItemModel(model);
         }
     }
 
     public static ItemModel getCustomModelOf(Identifier identifier) {
-        net.minecraft.client.render.item.model.ItemModel model =
-                mc.getBakedModelManager().getItemModel(identifier);
-        return model == mc.getBakedModelManager().missingItemModel ? null : new ItemModel(model);
+        return getModelOf(identifier);
     }
 
     public static final String RESOURCE_SPECIAL_VARIANT = "fabric_resource";

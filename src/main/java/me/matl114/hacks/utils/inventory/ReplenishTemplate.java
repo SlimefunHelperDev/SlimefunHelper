@@ -35,8 +35,6 @@ public record ReplenishTemplate(ItemStack stackTemplate, int hash) {
 
     private static final List<ComponentType<?>> MUST_MATCH = List.of(
             DataComponentTypes.FIREWORKS,
-            DataComponentTypes.CONSUMABLE,
-            DataComponentTypes.DEATH_PROTECTION,
             DataComponentTypes.POTION_CONTENTS,
             DataComponentTypes.OMINOUS_BOTTLE_AMPLIFIER);
 

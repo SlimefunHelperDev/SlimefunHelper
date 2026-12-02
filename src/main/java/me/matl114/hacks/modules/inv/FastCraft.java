@@ -35,7 +35,7 @@ import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.SetTradeOffersS2CPacket;
 import net.minecraft.recipe.Ingredient;
 import net.minecraft.registry.Registries;
-import net.minecraft.screen.AbstractCraftingScreenHandler;
+import net.minecraft.screen.AbstractRecipeScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.village.TradeOffer;
@@ -184,7 +184,7 @@ public class FastCraft extends BaseModule {
     }
 
     public void placeLastCraftingRecipe(
-            HandledScreen<? extends AbstractRecipeScreenHandler> craftingScreen, boolean doCraft) {
+            HandledScreen<? extends AbstractRecipeScreenHandler<?, ?>> craftingScreen, boolean doCraft) {
         // var recipeBook = craftingScreen.getRecipeBookWidget();
         RecipeClickable last = lastCrafted;
         if (last != null) {

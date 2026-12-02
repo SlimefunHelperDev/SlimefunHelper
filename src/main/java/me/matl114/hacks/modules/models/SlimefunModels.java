@@ -69,7 +69,7 @@ public class SlimefunModels extends BaseModule {
         }
     }
 
-    public void onModelOverride(Event<Identifier> event) {
+    public void onModelOverride(Event<ItemModel> event) {
         if (event.context != null) return;
 
         if (enableModel.get()) {
@@ -80,10 +80,10 @@ public class SlimefunModels extends BaseModule {
                 if (id != null) {
                     Identifier identifier = customItemModels.get(id);
                     if (identifier != null) {
-                        Optional<ItemModel> modelOptional =
-                                modelCache.computeIfAbsent(identifier, RenderListener::getOptionalModelOf);
+                        Optional<ItemModel> modelOptional = modelCache.computeIfAbsent(
+                                identifier, key -> Optional.ofNullable(RenderListener.getCustomModelOf(key)));
                         if (modelOptional.isPresent()) {
-                            event.context(identifier);
+                            event.context(modelOptional.get());
                             return;
                         }
                     }
@@ -170,9 +170,7 @@ public class SlimefunModels extends BaseModule {
                     Identifier fullPathId = new Identifier(realNamespace, realPath);
                     // Debug.info("load custom slimefun item model:", fullPathId);
                     String[] splits = realPath.split("/");
-                    customItemModels.put(
-                            splits[splits.length - 1].toUpperCase(Locale.ROOT),
-                            RenderListener.wrapAsModModel(fullPathId));
+                    customItemModels.put(splits[splits.length - 1].toUpperCase(Locale.ROOT), fullPathId);
                     id.add(fullPathId);
                 });
             } else {

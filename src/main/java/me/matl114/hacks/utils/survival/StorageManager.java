@@ -112,11 +112,8 @@ public final class StorageManager {
                 return true;
             }
             Box box = ShulkerEntity.calculateBoundingBox(
-                            1.0F,
-                            world.getBlockState(firstPos).get(ShulkerBoxBlock.FACING),
-                            0.0F,
-                            0.5F,
-                            firstPos.toBottomCenterPos())
+                            1.0F, world.getBlockState(firstPos).get(ShulkerBoxBlock.FACING), 0.0F, 0.5F)
+                    .offset(firstPos.toBottomCenterPos())
                     .contract(1.0E-6);
             return world.isSpaceEmpty(box);
         }

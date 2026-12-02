@@ -515,7 +515,7 @@ public class InfMiner extends BaseModule {
             return true;
         }
         int bottomY = mc.world.getBottomY();
-        int topY = mc.world.getTopYInclusive();
+        int topY = mc.world.getTopY() - 1;
         for (int x = sectionX - horizontalRadius; x <= sectionX + horizontalRadius; x++) {
             for (int y = sectionY - DANGER_CHECK_RADIUS; y <= sectionY + DANGER_CHECK_RADIUS; y++) {
                 int sectionMinY = y << 4;

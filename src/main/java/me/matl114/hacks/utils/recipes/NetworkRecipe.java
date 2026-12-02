@@ -5,19 +5,21 @@ import java.util.Optional;
 import me.matl114.hacks.RecipeTasks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
+import net.minecraft.recipe.Ingredient;
 import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.recipe.RecipeType;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.screen.ScreenHandler;
+import net.minecraft.util.Identifier;
 
-public record NetworkRecipeWrap(
+public record NetworkRecipe(
         RecipeEntry<?> entry, RecipeType<?> type, ItemStack workType, ItemStack output, RecipeIngredient[] ingredient)
         implements WrapRecipe {
-    public static NetworkRecipeWrap of(
+    public static NetworkRecipe of(
             RecipeEntry<?> entry, RecipeType<?> type, RegistryWrapper.WrapperLookup registryLookup) {
         var recipe = entry.value();
-        return new NetworkRecipeWrap(
+        return new NetworkRecipe(
                 entry,
                 type,
                 RecipeTasks.getVanillaRecipeTypeIcon(
@@ -31,12 +33,12 @@ public record NetworkRecipeWrap(
     }
 
     @Override
-    public String rid() {
+    public String recipeType() {
         return Registries.RECIPE_TYPE.getId(type).toString();
     }
 
     @Override
-    public String id() {
+    public String recipeId() {
         return entry.id().toString();
     }
 
@@ -44,22 +46,17 @@ public record NetworkRecipeWrap(
     public void place(ScreenHandler screenHandler, boolean craftAll) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.interactionManager != null) {
-            client.interactionManager.clickRecipe(screenHandler.syncId, entry, true);
+            client.interactionManager.clickRecipe(screenHandler.syncId, entry, craftAll);
         }
     }
 
     @Override
     public List<Ingredient> getIngredients() {
-        RecipeDisplayEntry entry =
-                MinecraftClient.getInstance().player.getRecipeBook().recipes.get(entry().id());
-        if (entry == null) {
-            return List.of();
-        }
-        return entry.craftingRequirements().orElse(List.of());
+        return entry.value().getIngredients();
     }
 
     @Override
-    public Optional<NetworkRecipeId> getInternalId() {
+    public Optional<Identifier> getInternalId() {
         return Optional.ofNullable(entry.id());
     }
 }

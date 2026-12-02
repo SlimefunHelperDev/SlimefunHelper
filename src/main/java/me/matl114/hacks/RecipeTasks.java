@@ -3,6 +3,7 @@ package me.matl114.hacks;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.RecipeClickable;
 import me.matl114.hacks.utils.recipes.NetworkRecipe;
@@ -11,6 +12,7 @@ import me.matl114.hacks.utils.recipes.WrapRecipe;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.s2c.play.ChangeUnlockedRecipesS2CPacket;
 import net.minecraft.network.packet.s2c.play.SynchronizeRecipesS2CPacket;
 import net.minecraft.recipe.*;
 import net.minecraft.registry.Registries;
@@ -51,7 +53,7 @@ public class RecipeTasks {
             for (RecipeType<?> type : Registries.RECIPE_TYPE) {
                 var recipes = (List<RecipeEntry>) (Object) manager.listAllOfType((RecipeType) type);
                 for (RecipeEntry<?> recipe : recipes) {
-                    CACHE.put(recipe.id(), NetworkRecipeWrap.of(recipe, type, mc.world.getRegistryManager()));
+                    CACHE.put(recipe.id(), NetworkRecipe.of(recipe, type, mc.world.getRegistryManager()));
                 }
             }
         }
@@ -112,7 +114,7 @@ public class RecipeTasks {
         if (clickable instanceof WrapRecipe entry) {
             return Optional.of(entry);
         } else {
-            NetworkRecipeId recipeId = clickable.getInternalId().orElse(null);
+            Identifier recipeId = clickable.getInternalId().orElse(null);
             if (recipeId != null) {
                 return CACHE.values().stream()
                         .filter(s -> Objects.equals(recipeId, s.getInternalId().orElse(null)))
@@ -131,11 +133,8 @@ public class RecipeTasks {
             resetCache();
         });
         Listener.getPacketPostHandlePoint()
-                .getChannel(RecipeBookAddS2CPacket.class)
-                .registerHandler(RecipeTasks::addRecipe);
-        Listener.getPacketPostHandlePoint()
-                .getChannel(RecipeBookRemoveS2CPacket.class)
-                .registerHandler(RecipeTasks::removeRecipe);
+                .getChannel(ChangeUnlockedRecipesS2CPacket.class)
+                .registerHandler((Consumer<Event<ChangeUnlockedRecipesS2CPacket>>) (p) -> resetCache());
         Listener.getPacketPostHandlePoint()
                 .getChannel(SynchronizeRecipesS2CPacket.class)
                 .registerHandler((Consumer<Event<SynchronizeRecipesS2CPacket>>) (p) -> resetCache());

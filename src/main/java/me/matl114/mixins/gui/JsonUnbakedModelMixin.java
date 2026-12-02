@@ -3,7 +3,7 @@ package me.matl114.mixins.gui;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
-import me.matl114.hacks.ModelTasks;
+import me.matl114.hacks.ResourceTasks;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.render.model.*;
@@ -34,7 +34,7 @@ public abstract class JsonUnbakedModelMixin implements UnbakedModel {
             ModelBakeSettings settings,
             boolean bl,
             CallbackInfoReturnable<BakedModel> cir) {
-        if (ModelTasks.getModelExtra().enableProtect.get()) {
+        if (ResourceTasks.getModelExtra().enableProtect.get()) {
             // Debug.info("Fixing OMMC Model Errors");
             cir.setReturnValue(rewriteSafeBkae(baker, parent, textureGetter, settings, bl));
             cir.cancel();

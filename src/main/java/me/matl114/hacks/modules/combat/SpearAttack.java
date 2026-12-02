@@ -34,8 +34,6 @@ import me.matl114.managers.input.*;
 import me.matl114.utils.*;
 import me.matl114.utils.render.RenderCollector;
 import net.minecraft.entity.Entity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.*;

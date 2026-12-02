@@ -43,10 +43,11 @@ import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.recipe.CraftingRecipe;
+import net.minecraft.recipe.RecipeType;
 import net.minecraft.recipe.input.CraftingRecipeInput;
-import net.minecraft.screen.AbstractCraftingScreenHandler;
+import net.minecraft.screen.AbstractRecipeScreenHandler;
 import net.minecraft.screen.CartographyTableScreenHandler;
+import net.minecraft.screen.CraftingScreenHandler;
 import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.SmithingScreenHandler;
@@ -54,6 +55,15 @@ import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
 
 public class CraftHelper extends BaseModule {
+    private static List<Slot> getInputSlots(AbstractRecipeScreenHandler<?, ?> handler) {
+        int start = handler.getCraftingResultSlotIndex() + 1;
+        return handler.slots.subList(start, start + handler.getCraftingWidth() * handler.getCraftingHeight());
+    }
+
+    private static Slot getOutputSlot(AbstractRecipeScreenHandler<?, ?> handler) {
+        return handler.getSlot(handler.getCraftingResultSlotIndex());
+    }
+
     public static final String QUICK_CRAFT = "quick-craft";
     private static final Set<Item> NETHERITE_UPGRADE_BASES = Set.of(
             Items.DIAMOND_SWORD,
@@ -399,7 +409,8 @@ public class CraftHelper extends BaseModule {
             return false;
         }
 
-        if (handler instanceof AbstractCraftingScreenHandler craftingHandler) {
+        if ((handler instanceof PlayerScreenHandler || handler instanceof CraftingScreenHandler)
+                && handler instanceof AbstractRecipeScreenHandler<?, ?> craftingHandler) {
             if (isCraftingGridEmpty(craftingHandler)) {
                 gridDirty = false;
             }
@@ -479,7 +490,8 @@ public class CraftHelper extends BaseModule {
 
         ScreenHandler screenHandler = InvTasks.getCurrentHandler();
         if ((screenHandler instanceof PlayerScreenHandler && !allowInventoryGrid.get())
-                || !(screenHandler instanceof AbstractCraftingScreenHandler craftingHandler)
+                || !(screenHandler instanceof PlayerScreenHandler || screenHandler instanceof CraftingScreenHandler)
+                || !(screenHandler instanceof AbstractRecipeScreenHandler<?, ?> craftingHandler)
                 || !screenHandler.getCursorStack().isEmpty()) {
             return 0;
         }
@@ -493,7 +505,7 @@ public class CraftHelper extends BaseModule {
     }
 
     private int queuePrepareRecipe(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, SpecialCraftingType type) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, SpecialCraftingType type) {
         if (!type.requiresManualPlacement()) {
             return 0;
         }
@@ -507,7 +519,7 @@ public class CraftHelper extends BaseModule {
 
     private int queueBatch(
             ScreenHandler handler,
-            AbstractCraftingScreenHandler craftingHandler,
+            AbstractRecipeScreenHandler<?, ?> craftingHandler,
             BatchPlan plan,
             boolean releaseAfter) {
         if (plan == null) {
@@ -517,7 +529,7 @@ public class CraftHelper extends BaseModule {
         LimitedSpeedExecutor executor = InvTasks.getClickExecutor();
         BatchRun run = new BatchRun();
         int queued = 0;
-        List<Slot> inputSlots = craftingHandler.getInputSlots();
+        List<Slot> inputSlots = getInputSlots(craftingHandler);
         Map<Integer, RecipeSlotPlan> rolePlans = new LinkedHashMap<>();
         for (RecipeSlotPlan slotPlan : plan.slotPlans()) {
             rolePlans.put(slotPlan.slotIndex(), slotPlan);
@@ -560,12 +572,12 @@ public class CraftHelper extends BaseModule {
             if (!isBatchTaskReady(handler, craftingHandler, run, roleSlotIndices)) {
                 return false;
             }
-            int outputIndex = handler.slots.indexOf(craftingHandler.getOutputSlot());
+            int outputIndex = handler.slots.indexOf(getOutputSlot(craftingHandler));
             if (outputIndex < 0 || outputIndex >= handler.slots.size()) {
                 run.active = false;
                 return false;
             }
-            for (Slot inputSlot : craftingHandler.getInputSlots()) {
+            for (Slot inputSlot : getInputSlots(craftingHandler)) {
                 int slotIndex = handler.slots.indexOf(inputSlot);
                 RecipeSlotPlan rolePlan = rolePlans.get(slotIndex);
                 ItemStack stack = inputSlot.getStack();
@@ -584,7 +596,7 @@ public class CraftHelper extends BaseModule {
 
             if (!simulateServerCraft(handler, craftingHandler, plan, dropCraft.get())) {
                 // Could not predict the whole batch: fall back to predicting a single craft locally.
-                craftingHandler.getOutputSlot().setStack(plan.expectedOutput().copy());
+                getOutputSlot(craftingHandler).setStack(plan.expectedOutput().copy());
             }
             FastCraft fastCraft = InvTasks.getFastCraft();
             if (fastCraft == null || !fastCraft.craftAtSlotIndex(handler, outputIndex, dropCraft.get())) {
@@ -604,7 +616,7 @@ public class CraftHelper extends BaseModule {
 
     private int queueBatchClearSlot(
             ScreenHandler handler,
-            AbstractCraftingScreenHandler craftingHandler,
+            AbstractRecipeScreenHandler<?, ?> craftingHandler,
             BatchRun run,
             LimitedSpeedExecutor executor,
             int slotIndex,
@@ -624,12 +636,15 @@ public class CraftHelper extends BaseModule {
     }
 
     private boolean isBatchTaskReady(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, BatchRun run, int... slotIndices) {
+            ScreenHandler handler,
+            AbstractRecipeScreenHandler<?, ?> craftingHandler,
+            BatchRun run,
+            int... slotIndices) {
         if (!run.active || !isSameHandler(handler) || !handler.getCursorStack().isEmpty()) {
             run.active = false;
             return false;
         }
-        for (Slot inputSlot : craftingHandler.getInputSlots()) {
+        for (Slot inputSlot : getInputSlots(craftingHandler)) {
             if (!handler.slots.contains(inputSlot)) {
                 run.active = false;
                 return false;
@@ -638,7 +653,7 @@ public class CraftHelper extends BaseModule {
         for (int slotIndex : slotIndices) {
             if (slotIndex < 0
                     || slotIndex >= handler.slots.size()
-                    || !craftingHandler.getInputSlots().contains(handler.getSlot(slotIndex))) {
+                    || !getInputSlots(craftingHandler).contains(handler.getSlot(slotIndex))) {
                 run.active = false;
                 return false;
             }
@@ -648,7 +663,7 @@ public class CraftHelper extends BaseModule {
 
     private boolean fillRecipeSlot(
             ScreenHandler handler,
-            AbstractCraftingScreenHandler craftingHandler,
+            AbstractRecipeScreenHandler<?, ?> craftingHandler,
             BatchRun run,
             RecipeSlotPlan slotPlan,
             int targetCount,
@@ -665,7 +680,7 @@ public class CraftHelper extends BaseModule {
         }
 
         boolean clicked = false;
-        List<Slot> inputSlots = craftingHandler.getInputSlots();
+        List<Slot> inputSlots = getInputSlots(craftingHandler);
         if (targetStack.isEmpty() && canShiftClickIntoInput(handler, inputSlots, target, slotPlan.predicate())) {
             Slot source = findExactMainInventorySource(handler, slotPlan.predicate(), targetCount);
             if (source != null) {
@@ -798,10 +813,10 @@ public class CraftHelper extends BaseModule {
     }
 
     private int queueClearCraftingInputs(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, LimitedSpeedExecutor executor) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, LimitedSpeedExecutor executor) {
         int queued = 0;
         BatchRun run = new BatchRun();
-        for (Slot inputSlot : craftingHandler.getInputSlots()) {
+        for (Slot inputSlot : getInputSlots(craftingHandler)) {
             if (inputSlot.getStack().isEmpty()) {
                 continue;
             }
@@ -825,10 +840,10 @@ public class CraftHelper extends BaseModule {
     }
 
     private List<RecipeSlotPlan> createRecipePlans(
-            AbstractCraftingScreenHandler craftingHandler, SpecialCraftingType type) {
-        List<Slot> slots = craftingHandler.getInputSlots();
-        int width = craftingHandler.getWidth();
-        int height = craftingHandler.getHeight();
+            AbstractRecipeScreenHandler<?, ?> craftingHandler, SpecialCraftingType type) {
+        List<Slot> slots = getInputSlots(craftingHandler);
+        int width = craftingHandler.getCraftingWidth();
+        int height = craftingHandler.getCraftingHeight();
         List<RecipeSlotPlan> plans = new ArrayList<>();
         switch (type) {
             case FIREWORK_ROCKET -> {
@@ -1104,8 +1119,9 @@ public class CraftHelper extends BaseModule {
     }
 
     private BatchPlan planBatch(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, SpecialCraftingType type) {
-        if (mc.world == null || craftingHandler.getWidth() * craftingHandler.getHeight() < minimumGridSlots(type)) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, SpecialCraftingType type) {
+        if (mc.world == null
+                || craftingHandler.getCraftingWidth() * craftingHandler.getCraftingHeight() < minimumGridSlots(type)) {
             return null;
         }
 
@@ -1150,18 +1166,18 @@ public class CraftHelper extends BaseModule {
         }
 
         List<ItemStack> inputStacks = new ArrayList<>();
-        for (int i = 0; i < craftingHandler.getInputSlots().size(); i++) {
+        for (int i = 0; i < getInputSlots(craftingHandler).size(); i++) {
             inputStacks.add(ItemStack.EMPTY);
         }
         for (RecipeSlotPlan plan : plans) {
-            int inputIndex = craftingHandler.getInputSlots().indexOf(handler.getSlot(plan.slotIndex()));
+            int inputIndex = getInputSlots(craftingHandler).indexOf(handler.getSlot(plan.slotIndex()));
             if (inputIndex < 0) {
                 return null;
             }
             inputStacks.set(inputIndex, sources.get(plan.group()).getStack().copyWithCount(1));
         }
-        CraftingRecipeInput input =
-                CraftingRecipeInput.create(craftingHandler.getWidth(), craftingHandler.getHeight(), inputStacks);
+        CraftingRecipeInput input = CraftingRecipeInput.create(
+                craftingHandler.getCraftingWidth(), craftingHandler.getCraftingHeight(), inputStacks);
         ItemStack expectedOutput = type.craft(input, mc.world.getRegistryManager());
         if (expectedOutput.isEmpty()) {
             return null;
@@ -1174,10 +1190,10 @@ public class CraftHelper extends BaseModule {
     }
 
     private int findSmallestStackLimit(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, Predicate<ItemStack> predicate) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, Predicate<ItemStack> predicate) {
         int limit = Integer.MAX_VALUE;
         for (Slot slot : handler.slots) {
-            if ((isMainInventorySlot(slot) || craftingHandler.getInputSlots().contains(slot))
+            if ((isMainInventorySlot(slot) || getInputSlots(craftingHandler).contains(slot))
                     && !slot.getStack().isEmpty()
                     && predicate.test(slot.getStack())) {
                 limit = Math.min(limit, slot.getStack().getMaxCount());
@@ -1187,14 +1203,14 @@ public class CraftHelper extends BaseModule {
     }
 
     private int countAvailable(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, Predicate<ItemStack> predicate) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, Predicate<ItemStack> predicate) {
         int count = 0;
         for (Slot slot : handler.slots) {
             if (isMainInventorySlot(slot) && predicate.test(slot.getStack())) {
                 count += slot.getStack().getCount();
             }
         }
-        for (Slot slot : craftingHandler.getInputSlots()) {
+        for (Slot slot : getInputSlots(craftingHandler)) {
             if (predicate.test(slot.getStack())) {
                 count += slot.getStack().getCount();
             }
@@ -1203,10 +1219,10 @@ public class CraftHelper extends BaseModule {
     }
 
     private Slot findLargestMatchingSource(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, Predicate<ItemStack> predicate) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, Predicate<ItemStack> predicate) {
         Slot best = null;
         for (Slot slot : handler.slots) {
-            if (!(isMainInventorySlot(slot) || craftingHandler.getInputSlots().contains(slot))
+            if (!(isMainInventorySlot(slot) || getInputSlots(craftingHandler).contains(slot))
                     || slot.getStack().isEmpty()
                     || !predicate.test(slot.getStack())) {
                 continue;
@@ -1220,7 +1236,7 @@ public class CraftHelper extends BaseModule {
 
     private boolean hasOutputCapacity(
             ScreenHandler handler,
-            AbstractCraftingScreenHandler craftingHandler,
+            AbstractRecipeScreenHandler<?, ?> craftingHandler,
             BatchPlan plan,
             Map<String, List<RecipeSlotPlan>> groupedPlans) {
         int start = Integer.MAX_VALUE;
@@ -1243,7 +1259,7 @@ public class CraftHelper extends BaseModule {
         for (RecipeSlotPlan slotPlan : plan.slotPlans()) {
             rolePlans.put(slotPlan.slotIndex(), slotPlan);
         }
-        for (Slot inputSlot : craftingHandler.getInputSlots()) {
+        for (Slot inputSlot : getInputSlots(craftingHandler)) {
             int slotIndex = handler.slots.indexOf(inputSlot);
             ItemStack stack = inputSlot.getStack();
             RecipeSlotPlan rolePlan = rolePlans.get(slotIndex);
@@ -1306,12 +1322,12 @@ public class CraftHelper extends BaseModule {
     }
 
     private Slot findPlayerSource(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, Predicate<ItemStack> predicate) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, Predicate<ItemStack> predicate) {
         Slot best = null;
         for (int i = 0; i < handler.slots.size(); i++) {
             Slot slot = handler.getSlot(i);
             if (!isMainInventorySlot(slot)
-                    || craftingHandler.getInputSlots().contains(slot)
+                    || getInputSlots(craftingHandler).contains(slot)
                     || slot.getStack().isEmpty()
                     || !predicate.test(slot.getStack())) {
                 continue;
@@ -1324,7 +1340,7 @@ public class CraftHelper extends BaseModule {
     }
 
     private boolean returnCursorToInventory(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, int sourceIndex) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, int sourceIndex) {
         if (handler.getCursorStack().isEmpty()) {
             return true;
         }
@@ -1340,7 +1356,7 @@ public class CraftHelper extends BaseModule {
         for (int i = 0; i < handler.slots.size(); i++) {
             Slot slot = handler.getSlot(i);
             if (isMainInventorySlot(slot)
-                    && !craftingHandler.getInputSlots().contains(slot)
+                    && !getInputSlots(craftingHandler).contains(slot)
                     && slot.getStack().isEmpty()
                     && slot.canInsert(handler.getCursorStack())) {
                 mc.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.PICKUP, mc.player);
@@ -1363,8 +1379,8 @@ public class CraftHelper extends BaseModule {
         return slot.inventory instanceof PlayerInventory && slot.getIndex() < PlayerInventory.MAIN_SIZE;
     }
 
-    private boolean isCraftingGridEmpty(AbstractCraftingScreenHandler craftingHandler) {
-        return craftingHandler.getInputSlots().stream()
+    private boolean isCraftingGridEmpty(AbstractRecipeScreenHandler<?, ?> craftingHandler) {
+        return getInputSlots(craftingHandler).stream()
                 .allMatch(slot -> slot.getStack().isEmpty());
     }
 
@@ -1395,15 +1411,21 @@ public class CraftHelper extends BaseModule {
      * changes nothing when the result cannot be predicted (recipe remainders, or the outputs do not fit).
      */
     private boolean simulateServerCraft(
-            ScreenHandler handler, AbstractCraftingScreenHandler craftingHandler, BatchPlan plan, boolean drop) {
+            ScreenHandler handler, AbstractRecipeScreenHandler<?, ?> craftingHandler, BatchPlan plan, boolean drop) {
         CraftingRecipeInput input = CraftingRecipeInput.create(
-                craftingHandler.getWidth(),
-                craftingHandler.getHeight(),
-                craftingHandler.getInputSlots().stream()
+                craftingHandler.getCraftingWidth(),
+                craftingHandler.getCraftingHeight(),
+                getInputSlots(craftingHandler).stream()
                         .map(slot -> slot.getStack()
                                 .copyWithCount(Math.min(1, slot.getStack().getCount())))
                         .toList());
-        if (CraftingRecipe.collectRecipeRemainders(input).stream().anyMatch(stack -> !stack.isEmpty())) {
+        if (mc.world == null
+                || mc.world
+                        .getRecipeManager()
+                        .getFirstMatch(RecipeType.CRAFTING, input, mc.world)
+                        .map(recipe ->
+                                recipe.value().getRemainder(input).stream().anyMatch(stack -> !stack.isEmpty()))
+                        .orElse(true)) {
             return false;
         }
         int start = Integer.MAX_VALUE;
@@ -1443,7 +1465,7 @@ public class CraftHelper extends BaseModule {
         for (RecipeSlotPlan slotPlan : plan.slotPlans()) {
             handler.getSlot(slotPlan.slotIndex()).setStack(ItemStack.EMPTY);
         }
-        craftingHandler.getOutputSlot().setStack(ItemStack.EMPTY);
+        getOutputSlot(craftingHandler).setStack(ItemStack.EMPTY);
         return true;
     }
 

@@ -188,7 +188,7 @@ public class NoInteract extends BaseModule {
 
                     event.cancel();
                     event.context.actionResult(ActionResult.PASS);
-                    if (InteractManager.INSTANCE.duringVanillaInput && hand == Hand.MAIN_HAND) {
+                    if (InteractTweaks.INSTANCE.duringVanillaInput && hand == Hand.MAIN_HAND) {
                         lastCancelMainHandVanillaInputTick = Tasks.getTick();
                     }
                 }
