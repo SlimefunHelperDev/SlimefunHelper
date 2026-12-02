@@ -8,7 +8,6 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.utils.survival.ReplenishManager;
-import me.matl114.utils.Debug;
 import net.minecraft.screen.ScreenHandler;
 
 /**
@@ -56,7 +55,6 @@ public class InventoryOperationTask implements Task {
             throw new IllegalStateException("submit outside start() .. finish()");
         }
         ScreenHandler current = handler;
-        debugSubmits++; // DEBUG-RM
         InvTasks.getClickExecutor().execute(() -> !cancelled && isServerHandler(current) && click.getAsBoolean());
     }
 
@@ -80,8 +78,6 @@ public class InventoryOperationTask implements Task {
         });
     }
 
-    private int debugSubmits; // DEBUG-RM
-
     public boolean isWorking() {
         return working;
     }
@@ -99,14 +95,11 @@ public class InventoryOperationTask implements Task {
                 return false;
             }
             ScreenHandler opened = handlerSupplier.get();
-            Debug.info("[RM] invop handler=" + opened + " server=" // DEBUG-RM
-                    + me.matl114.hacks.InvTasks.getCurrentServerScreenHandler(ReplenishManager.mc.player)); // DEBUG-RM
             if (opened == null || !isServerHandler(opened)) {
                 return true;
             }
             start(opened);
             operation.queue(opened, this);
-            Debug.info("[RM] invop submitted=" + debugSubmits); // DEBUG-RM
             finish();
         }
         return finishSubmitted && !working;

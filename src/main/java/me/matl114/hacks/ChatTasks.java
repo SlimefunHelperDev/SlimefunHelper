@@ -1,18 +1,15 @@
 package me.matl114.hacks;
 
-import java.util.*;
 import lombok.Getter;
 import me.matl114.hacks.api.*;
 import me.matl114.hacks.modules.HackModules;
 import me.matl114.hacks.modules.chat.*;
 import me.matl114.hacks.modules.task.BuiltInCommand;
-import me.matl114.hacks.utils.*;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.command.MainCommand;
 import me.matl114.managers.config.*;
 import me.matl114.utils.*;
-import me.matl114.utils.commands.commandGroup.*;
-import me.matl114.utils.tasks.LimitedSpeedExecutor;
+import me.matl114.utils.algorithms.LimitedSpeedExecutor;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.MutableText;

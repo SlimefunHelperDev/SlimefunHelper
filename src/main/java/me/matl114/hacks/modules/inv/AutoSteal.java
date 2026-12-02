@@ -157,7 +157,7 @@ public class AutoSteal extends BaseModule {
                     || activeHandler != handler
                     || mc.player == null
                     || mc.interactionManager == null
-                    || InvTasks.getCurrentServerScreenHandler(mc.player) != handler
+                    || InvTasks.getCurrentHandler() != handler
                     || slotIndex < 0
                     || slotIndex >= handler.slots.size()) {
                 return 0;
@@ -169,7 +169,7 @@ public class AutoSteal extends BaseModule {
                 return 0;
             }
             if (!supply) {
-                InvTasks.clickSlotAsync(slotIndex, 0, SlotActionType.QUICK_MOVE);
+                mc.interactionManager.clickSlot(handler.syncId, slotIndex, 0, SlotActionType.QUICK_MOVE, mc.player);
                 return current.getCount();
             }
 
@@ -181,7 +181,7 @@ public class AutoSteal extends BaseModule {
                 return 0;
             }
             if (amount >= current.getCount()) {
-                InvTasks.clickSlotAsync(slotIndex, 0, SlotActionType.QUICK_MOVE);
+                mc.interactionManager.clickSlot(handler.syncId, slotIndex, 0, SlotActionType.QUICK_MOVE, mc.player);
                 return current.getCount();
             }
 

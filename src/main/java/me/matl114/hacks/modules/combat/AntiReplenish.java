@@ -152,7 +152,7 @@ public class AntiReplenish extends BaseModule {
                             timerExecutor.mark();
                             execute(ch);
                             cachedStolenPoses.add(testPos);
-                            if (autoClose.get())
+                            if (autoClose.get() && zeroTick.get())
                                 mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(ch.syncId));
                         };
                         if (zeroTick.get()) {
@@ -161,7 +161,8 @@ public class AntiReplenish extends BaseModule {
                             ScreenUtils.getOpenScreenFuture()
                                     .thenAcceptAsync(
                                             (handled) -> {
-                                                if (autoClose.get()) mc.player.closeHandledScreen();
+                                                // send duplicate CloseScreen to bypass GrimAC inv check
+                                                if (autoClose.get()) InvTasks.closeServerScreen();
                                             },
                                             mc::send);
                         } else {
@@ -173,7 +174,7 @@ public class AntiReplenish extends BaseModule {
                                                 (handled) -> {
                                                     pendingWaitingScreen = false;
                                                     runnable.accept(handled.getScreenHandler());
-                                                    if (autoClose.get()) mc.player.closeScreen();
+                                                    if (autoClose.get()) InvTasks.closeServerScreen();
                                                 },
                                                 mc::send);
                             }

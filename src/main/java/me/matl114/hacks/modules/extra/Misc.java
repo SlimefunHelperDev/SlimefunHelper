@@ -228,7 +228,9 @@ public class Misc extends BaseModule {
                 PlayerInputManager.INSTANCE.addSprintModifier(Integer.MAX_VALUE, true, 1);
                 PlayerInputManager.INSTANCE.addForwardModifier(Integer.MAX_VALUE, true, 1);
                 if (parkourYawControl.get() && !parkourJumpTargetLadder) {
-                    PlayerInputManager.INSTANCE.addYawModifier(Integer.MAX_VALUE, parkourJumpYaw, 1);
+                    RotationManager.INSTANCE.push(
+                            RotationManager.ofDirection(Optional.empty(), Optional.of(parkourJumpYaw))
+                                    .priority(Integer.MIN_VALUE + 1));
                 }
                 if (parkourAutoStartJump) {
                     applyParkourAutoStartInput(parkourJumpYaw, parkourYawControl.get() && !parkourJumpTargetLadder);
@@ -276,7 +278,8 @@ public class Misc extends BaseModule {
         boolean controlTargetYaw = parkourYawControl.get() && !ladderTarget;
         parkourJumpYaw = controlTargetYaw ? getParkourTargetYaw(targetBox) : mc.player.getYaw();
         if (controlTargetYaw) {
-            PlayerInputManager.INSTANCE.addYawModifier(Integer.MAX_VALUE, parkourJumpYaw, 1);
+            RotationManager.INSTANCE.push(RotationManager.ofDirection(Optional.empty(), Optional.of(parkourJumpYaw))
+                    .priority(Integer.MIN_VALUE + 1));
         }
         double targetYaw = Math.toRadians(parkourJumpYaw);
         directionX = -Math.sin(targetYaw);
@@ -328,7 +331,10 @@ public class Misc extends BaseModule {
                 .right(false)
                 .sneak(false)
                 .sprint(true);
-        if (controlYaw) modifier = modifier.yaw(yaw);
+        if (controlYaw) {
+            RotationManager.INSTANCE.push(RotationManager.ofDirection(Optional.empty(), Optional.of(yaw))
+                    .priority(Integer.MIN_VALUE + 1));
+        }
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 1);
     }
 

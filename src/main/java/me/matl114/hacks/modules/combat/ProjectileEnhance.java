@@ -7,6 +7,7 @@ import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
 import me.matl114.hacks.CombatTasks;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
@@ -101,19 +102,19 @@ public class ProjectileEnhance extends BaseModule {
                 && tridentDupe.get()
                 && mc.player.getMainHandStack().getItem() instanceof TridentItem trident) {
             // dupe trident
+            var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
             mc.interactionManager.clickSlot(
-                    mc.player.currentScreenHandler.syncId,
-                    3,
-                    InventoryUtils.getSelectedSlot(),
-                    SlotActionType.SWAP,
-                    mc.player);
+                    handler.syncId, 3, InventoryUtils.getSelectedSlot(), SlotActionType.SWAP, mc.player);
             Tasks.scheduleDelayed(
-                    () -> mc.interactionManager.clickSlot(
-                            mc.player.currentScreenHandler.syncId,
-                            3,
-                            InventoryUtils.getSelectedSlot(),
-                            SlotActionType.SWAP,
-                            mc.player),
+                    () -> {
+                        var currentHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+                        mc.interactionManager.clickSlot(
+                                currentHandler.syncId,
+                                3,
+                                InventoryUtils.getSelectedSlot(),
+                                SlotActionType.SWAP,
+                                mc.player);
+                    },
                     1);
         }
     }

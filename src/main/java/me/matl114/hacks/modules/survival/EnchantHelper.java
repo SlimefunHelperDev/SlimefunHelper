@@ -385,12 +385,11 @@ public class EnchantHelper extends BaseModule {
             resetPending();
             return;
         }
-        ScreenHandler serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler serverHandler = InvTasks.getCurrentHandler();
         if (!(serverHandler instanceof AnvilScreenHandler)) {
             clearPlanCache();
         }
-        if (serverHandler instanceof AnvilScreenHandler
-                && InvTasks.getCurrentServerOpeningScreen(mc.player) instanceof AnvilScreen anvil) {
+        if (mc.currentScreen instanceof AnvilScreen anvil) {
             var metadata = ScreenAccess.of(anvil).getMetadata();
             VisualizationPanels panels = metadata.get(this, VISUALIZATION_PANELS_KEY);
             if (panels != null) {
@@ -422,8 +421,7 @@ public class EnchantHelper extends BaseModule {
         }
         if (!(serverHandler instanceof AnvilScreenHandler)) {
             resetPending();
-            boolean autoOpenReady = autoOpen.get()
-                    && InvTasks.getCurrentServerScreenHandler(mc.player) == mc.player.playerScreenHandler;
+            boolean autoOpenReady = autoOpen.get() && InvTasks.getCurrentHandler() == mc.player.playerScreenHandler;
             if ((anvilSession && !inSupply) || autoOpenReady) {
                 if (!tickOpenAnvil()) {
                     anvilSession = false;
@@ -772,7 +770,7 @@ public class EnchantHelper extends BaseModule {
         for (int input = 0; input < 2; input++) {
             int slot = input;
             InvTasks.getClickExecutor().execute(() -> {
-                if (InvTasks.getCurrentServerScreenHandler(mc.player) != handler) return false;
+                if (InvTasks.getCurrentHandler() != handler) return false;
                 ItemStack expected = slot == 0 ? pendingFirst : pendingSecond;
                 ItemStack current = handler.getSlot(slot).getStack();
                 boolean clicked = false;
@@ -788,7 +786,7 @@ public class EnchantHelper extends BaseModule {
             });
         }
         InvTasks.getClickExecutor().execute(() -> {
-            if (InvTasks.getCurrentServerScreenHandler(mc.player) != handler) return false;
+            if (InvTasks.getCurrentHandler() != handler) return false;
             ItemStack first = handler.getSlot(0).getStack();
             ItemStack second = handler.getSlot(1).getStack();
             if (!areEnchantmentEquals(first, pendingFirst) || !areEnchantmentEquals(second, pendingSecond)) {
@@ -1089,7 +1087,7 @@ public class EnchantHelper extends BaseModule {
             finishBookSupply();
             return;
         }
-        ScreenHandler serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler serverHandler = InvTasks.getCurrentHandler();
         if (serverHandler != mc.player.playerScreenHandler) {
             Inventory inventory = InventoryUtils.getTopInventory(serverHandler);
             // at most one click per tick
@@ -1104,7 +1102,7 @@ public class EnchantHelper extends BaseModule {
                     supplyClickQueued = false;
                     if (mc.player == null
                             || mc.interactionManager == null
-                            || InvTasks.getCurrentServerScreenHandler(mc.player) != serverHandler
+                            || InvTasks.getCurrentHandler() != serverHandler
                             || !areEnchantmentEquals(
                                     serverHandler.getSlot(sourceSlot).getStack(), taken)) {
                         return false;
@@ -1141,9 +1139,7 @@ public class EnchantHelper extends BaseModule {
         neededBooks.clear();
         supplyAvailable.clear();
         supplyRoot = null;
-        if (InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler) {
-            mc.player.closeHandledScreen();
-        }
+        InvTasks.closeServerScreen();
     }
 
     private int freeInventorySlots() {
@@ -1156,8 +1152,7 @@ public class EnchantHelper extends BaseModule {
 
     private boolean tickOpenAnvil() {
         var manager = AutoOpenScreen.INSTANCE.getAnvilManager();
-        if (InvTasks.getCurrentServerScreenHandler(mc.player) instanceof AnvilScreenHandler || manager.isWaitingOpen())
-            return true;
+        if (InvTasks.getCurrentHandler() instanceof AnvilScreenHandler || manager.isWaitingOpen()) return true;
         // only dedupe this module's own request; other modules' requests simply queue ahead in the manager
         if (anvilRequested) return true;
         boolean existing = manager.searchBlocks().findAny().isPresent();

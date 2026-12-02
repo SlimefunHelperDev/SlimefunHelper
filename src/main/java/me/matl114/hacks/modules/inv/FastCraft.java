@@ -212,9 +212,7 @@ public class FastCraft extends BaseModule {
     }
 
     public boolean craftAtSlotIndex(ScreenHandler handler, int slot, boolean dropCraft) {
-        if (mc.interactionManager == null
-                || mc.player == null
-                || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+        if (mc.interactionManager == null || mc.player == null || InvTasks.getCurrentHandler() != handler) {
             return false;
         }
         mc.interactionManager.clickSlot(

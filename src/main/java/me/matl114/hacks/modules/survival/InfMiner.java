@@ -1002,7 +1002,7 @@ public class InfMiner extends BaseModule {
     }
 
     private void handleJunk(List<Block> base, List<Block> active) {
-        if (mc.player == null || InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler) {
+        if (mc.player == null || InvTasks.getCurrentHandler() != mc.player.playerScreenHandler) {
             return;
         }
         ScreenHandler handler = mc.player.playerScreenHandler;
@@ -1015,7 +1015,7 @@ public class InfMiner extends BaseModule {
                 if (!enable.get()
                         || !started
                         || mc.player == null
-                        || InvTasks.getCurrentServerScreenHandler(mc.player) != handler
+                        || InvTasks.getCurrentHandler() != handler
                         || mc.player.getInventory().getStack(throwIndex) != expectedStack
                         || expectedStack.isEmpty()
                         || !MinerItems.isDiscardableJunk(this, expectedStack, base, capturedActive)) {
@@ -1024,7 +1024,12 @@ public class InfMiner extends BaseModule {
                 if (!lastInvOperationWhileMining.canRun(5)) return false;
                 MovTasks.getMovExtra().sendPacketsForInventoryAction();
                 lastInvOperationWhileMining.mark();
-                InvTasks.clickSlotAsync(InvTasks.getScreenSlotByInventoryIndex(throwIndex), 1, SlotActionType.THROW);
+                mc.interactionManager.clickSlot(
+                        handler.syncId,
+                        InvTasks.getScreenSlotByInventoryIndex(throwIndex),
+                        1,
+                        SlotActionType.THROW,
+                        mc.player);
                 return true;
             });
         }
@@ -1073,14 +1078,14 @@ public class InfMiner extends BaseModule {
                         < 2
                 || MinerItems.countInBackpack(Items.QUARTZ) < 4
                 || mc.player == null
-                || InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler) {
+                || InvTasks.getCurrentHandler() != mc.player.playerScreenHandler) {
             return;
         }
         ScreenHandler handler = mc.player.playerScreenHandler;
         InvTasks.getClickExecutor().execute(() -> {
             if (!enable.get()
                     || !started
-                    || InvTasks.getCurrentServerScreenHandler(mc.player) != handler
+                    || InvTasks.getCurrentHandler() != handler
                     || InventoryUtils.computePlayerInventory(
                                     stack -> stack.isOf(Items.QUARTZ) ? 1.0 : null,
                                     InventoryUtils.getPlayerBackpackSize(),
@@ -1096,7 +1101,7 @@ public class InfMiner extends BaseModule {
             lastInvOperationWhileMining.mark();
             recipe.place(mc.player.playerScreenHandler, true);
             MovTasks.getMovExtra().sendPacketsForInventoryAction();
-            InvTasks.clickSlotAsync(0, 0, SlotActionType.QUICK_MOVE);
+            mc.interactionManager.clickSlot(handler.syncId, 0, 0, SlotActionType.QUICK_MOVE, mc.player);
             return true;
         });
     }
@@ -1278,13 +1283,18 @@ public class InfMiner extends BaseModule {
                     InvTasks.getClickExecutor().execute(() -> {
                         if (mc.player == null
                                 || mc.interactionManager == null
-                                || InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler
+                                || InvTasks.getCurrentHandler() != mc.player.playerScreenHandler
                                 || mc.player.getInventory().getStack(index) != expected
                                 || expected.isEmpty()
                                 || !junk.test(expected)) {
                             return false;
                         }
-                        InvTasks.clickSlotAsync(InvTasks.getScreenSlotByInventoryIndex(index), 1, SlotActionType.THROW);
+                        mc.interactionManager.clickSlot(
+                                mc.player.playerScreenHandler.syncId,
+                                InvTasks.getScreenSlotByInventoryIndex(index),
+                                1,
+                                SlotActionType.THROW,
+                                mc.player);
                         return true;
                     });
                     return false;

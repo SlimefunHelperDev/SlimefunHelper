@@ -340,8 +340,7 @@ public class ChestHistory extends BaseModule {
             return;
         }
         if (currentEntry != null && currentEntry.optionalScreen != null) {
-            if (InvTasks.getCurrentServerScreenHandler(mc.player).syncId
-                    == currentEntry.optionalScreen.getScreenHandler().syncId) {
+            if (InvTasks.getCurrentHandler().syncId == currentEntry.optionalScreen.getScreenHandler().syncId) {
                 currentEntry.dirty = true;
             } else {
                 currentEntry.update(currentEntry.optionalScreen);

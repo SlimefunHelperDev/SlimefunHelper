@@ -114,8 +114,7 @@ public class GuiInteract extends BaseModule {
 
     public boolean shouldRun() {
         if (enable.get()) {
-            if (onlyWhenNoServerScreen.get()
-                    && InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler) {
+            if (onlyWhenNoServerScreen.get() && InvTasks.getCurrentHandler() != mc.player.playerScreenHandler) {
                 return false;
             }
             if (stopWhenOpenPlayerInv.get()
