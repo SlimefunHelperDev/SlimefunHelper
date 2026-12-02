@@ -100,7 +100,7 @@ SETUP_JS = r"""
 if (typeof sfhAdj === 'undefined') {
   var AS = Java.type('me.matl114.hacks.utils.move.AdjustmentSchedular');
   sfhAdj = { sched: new AS(), target: null, active: false, maxNanos: 0, lastNanos: -1 };
-  sfhAdj.sched.adjustRange(6).center(function () { return sfhAdj.target; });
+  sfhAdj.sched.adjustRange(6).availableRange(0.05).center(function () { return sfhAdj.target; });
   var field = sfhAdj.sched.getClass().getDeclaredField('planner');
   field.setAccessible(true);
   sfhAdj.planner = field.get(sfhAdj.sched);
@@ -343,6 +343,8 @@ def run_case(client: Mcp, world: World, name: str):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", default="adjust-test", help="local save to join when not in a world")
+    parser.add_argument("--available-range", type=float, default=0.05,
+                        help="AdjustmentSchedular availableRange setter value (default: 0.05)")
     parser.add_argument("cases", nargs="*", help=f"cases to run (default all): {', '.join(CASES)}")
     args = parser.parse_args()
     unknown = [n for n in args.cases if n not in CASES]
@@ -352,6 +354,7 @@ def main():
     client = Mcp(URL)
     client.init()
     prepare(client, args.world)
+    client.js(f"sfhAdj.sched.availableRange({args.available_range}); true;")
     world = World(client)
     results = [run_case(client, world, name) for name in (args.cases or list(CASES))]
     for result in results:
