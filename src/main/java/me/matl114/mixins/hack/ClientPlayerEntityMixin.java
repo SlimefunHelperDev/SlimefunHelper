@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.authlib.GameProfile;
-import java.util.Objects;
 import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
@@ -147,7 +146,6 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
     public ScreenHandler getCurrentServerHandler() {
         return InvTasks.getCurrentHandler((ClientPlayerEntity) (AbstractClientPlayerEntity) this);
     }
-
 
     @ModifyExpressionValue(
             method = "tickNausea(Z)V",

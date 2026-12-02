@@ -52,7 +52,7 @@ public final class DirectSoundInstance extends PositionedSoundInstance {
         Identifier id = Sound.FINDER.toResourceId(fileId);
         return new DirectSoundInstance(
                 id,
-                SoundCategory.UI,
+                SoundCategory.MASTER,
                 1.0F,
                 1.0F,
                 SoundInstance.createRandom(),

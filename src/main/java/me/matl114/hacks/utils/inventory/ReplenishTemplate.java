@@ -38,7 +38,6 @@ public record ReplenishTemplate(ItemStack stackTemplate, int hash) {
             DataComponentTypes.CONSUMABLE,
             DataComponentTypes.DEATH_PROTECTION,
             DataComponentTypes.POTION_CONTENTS,
-            DataComponentTypes.POTION_DURATION_SCALE,
             DataComponentTypes.OMINOUS_BOTTLE_AMPLIFIER);
 
     @Override

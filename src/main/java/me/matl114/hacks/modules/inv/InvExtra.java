@@ -103,7 +103,7 @@ public class InvExtra extends BaseModule {
         registerListener(Listener.getPreClickSlot(), this::onClickSlot);
         registerListener(Listener.getPacketPoint().getChannel(CloseHandledScreenC2SPacket.class), this::onCloseScreen);
         registerListener(Listener.getPacketPoint().getChannel(InventoryS2CPacket.class), event -> {
-            if (event.context.syncId() != 0) {
+            if (event.context.getSyncId() != 0) {
                 markInventory();
             }
         });
