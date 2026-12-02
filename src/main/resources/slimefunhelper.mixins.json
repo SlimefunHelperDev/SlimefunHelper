@@ -59,6 +59,8 @@
 		"events.ParticleManagerEvents",
 		"events.PlayerEntityEvents",
 		"events.ScreenEvents",
+		"events.SoundSystemEvents",
+		"events.SoundManagerEvents",
 		"events.TagPacketSerializerEvents",
 		"events.SoundSystemEvents",
 		"events.TrackedPositionEvents",
