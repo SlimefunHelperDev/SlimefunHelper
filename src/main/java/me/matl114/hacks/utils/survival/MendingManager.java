@@ -172,7 +172,7 @@ public class MendingManager {
         mainHandTarget = null;
         if (!targets.isEmpty()) {
             Target target = targets.get(0);
-            if (target.index() < PlayerInventory.HOTBAR_SIZE) {
+            if (target.index() < 9) {
                 InventoryUtils.setSelectedSlot(target.index());
             } else if (InvExtra.INSTANCE.swapInventoryIndexes(target.index(), InventoryUtils.getSelectedSlot())
                     == null) {
