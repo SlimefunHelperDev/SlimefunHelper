@@ -205,7 +205,7 @@ public final class ElytraLandingController {
             World world, ClientPlayerEntity player, BlockPos origin, int radius, int maxDrop) {
         BlockPos best = null;
         double bestCost = Double.POSITIVE_INFINITY;
-        int startY = Math.min(origin.getY(), world.getTopYInclusive() - 2);
+        int startY = Math.min(origin.getY(), world.getBottomY() + world.getHeight() - 3);
         int minY = Math.max(world.getBottomY(), startY - maxDrop);
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -238,7 +238,9 @@ public final class ElytraLandingController {
         int x = position.getX();
         int z = position.getZ();
         if (!world.getChunkManager().isChunkLoaded(x >> 4, z >> 4)) return null;
-        for (int y = Math.min(position.getY(), world.getTopYInclusive()); y >= world.getBottomY(); y--) {
+        for (int y = Math.min(position.getY(), world.getBottomY() + world.getHeight() - 1);
+                y >= world.getBottomY();
+                y--) {
             BlockPos floor = new BlockPos(x, y, z);
             BlockState state = world.getBlockState(floor);
             if (!state.isAir() && !state.isLiquid()) return floor;
