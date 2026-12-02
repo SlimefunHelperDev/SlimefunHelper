@@ -144,7 +144,7 @@ public class AutoWeb extends BaseModule {
 
     private IndexEntry<ItemStack> supplyWeb() {
         return InventoryUtils.findPlayerItem(
-                stack -> stack.isOf(Items.COBWEB), ghostHand.get().getSearchSize(offhand.get()), true, false);
+                stack -> stack.isOf(Items.COBWEB), ghostHand.get().getSearchSize(offhand.get()), false, false);
     }
 
     private boolean placeWeb(IndexEntry<ItemStack> web, BlockHitResult hitResult) {
@@ -156,7 +156,8 @@ public class AutoWeb extends BaseModule {
             return false;
         }
         boolean completed = InteractionTasks.handlePlaceMode(
-                mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get());
+                        mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), callback);
         return completed;
     }

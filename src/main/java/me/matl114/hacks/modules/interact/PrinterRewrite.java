@@ -24,9 +24,14 @@ import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
+import me.matl114.hacks.utils.SimilarBlockUtils;
+import me.matl114.hacks.utils.config.Holder;
+import me.matl114.hacks.utils.config.NBTTypes;
+import me.matl114.hacks.utils.config.PrimitiveList;
+import me.matl114.hacks.utils.config.PrimitiveMap;
 import me.matl114.hacks.utils.config.WrapColor;
-import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hooks.LitematicaHooks;
 import me.matl114.managers.Configs;
@@ -45,6 +50,7 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.*;
@@ -87,11 +93,6 @@ public class PrinterRewrite extends BaseModule {
     public final FlagRef returnBlock =
             flagBuilder(litematicaPrinterRewrite.add("ghost-hand-swap-back")).build();
 
-    public final EnumRef<GhostHandMode> preferredGhostHand = builder(
-                    litematicaPrinterRewrite.add("preferred-ghost-hand-mode"), GhostHandMode.class)
-            .defaultValue(GhostHandMode.INV_SWAP)
-            .build();
-
     public final FlagRef autoSneak = builder(litematicaPrinterRewrite.add("auto-sneak"), Boolean.class)
             .defaultValue(true)
             .build();
@@ -110,6 +111,24 @@ public class PrinterRewrite extends BaseModule {
 
     public final FlagRef swingHand = builder(litematicaPrinterRewrite.add("swing-hand"), Boolean.class)
             .defaultValue(true)
+            .build();
+
+    public final FlagRef similarPrint =
+            flagBuilder(litematicaPrinterRewrite.add("similar-print")).build();
+
+    public final FlagRef canReplaceBlock =
+            flagBuilder(litematicaPrinterRewrite.add("can-replace-block")).build();
+
+    public final NBTRef<PrimitiveMap<Holder<Block>, PrimitiveList<Holder<Block>>>> replacingBlock = builder(
+                    litematicaPrinterRewrite.add("replacing-block"),
+                    PrimitiveMap.<Holder<Block>, PrimitiveList<Holder<Block>>>classType())
+            .defaultValue(new PrimitiveMap<>(
+                    NBTTypes.HOLDER_TYPE.cast(),
+                    NBTTypes.PRIMITIVE_LIST_TYPE.cast(),
+                    Map.of(),
+                    Holder.of(Registries.BLOCK, null),
+                    new PrimitiveList<>(NBTTypes.HOLDER_TYPE.cast(), List.of(), Holder.of(Registries.BLOCK, null))))
+            .show(canReplaceBlock::get)
             .build();
 
     public List<Vec3i> blocksSeq = new ArrayList<>();
@@ -203,6 +222,7 @@ public class PrinterRewrite extends BaseModule {
         } else {
             return;
         }
+        int initialHotbarSlot = InventoryUtils.getSelectedSlot();
         tickDesyncWaitBlocks();
         drawOutlines.clear();
         if (enable.get() && LitematicaHooks.getInstance().isEnabled()) {
@@ -220,6 +240,12 @@ public class PrinterRewrite extends BaseModule {
                     BlockState state = litematicaWorld.getBlockState(checkPos);
                     if (!state.isAir()) {
                         BlockState clientState = mc.world.getBlockState(checkPos);
+                        if (isManualReplacement(state.getBlock(), clientState.getBlock())
+                                || (similarPrint.get()
+                                        && SimilarBlockUtils.isSimilarBlock(
+                                                clientState.getBlock(), state.getBlock()))) {
+                            state = SimilarBlockUtils.copyProperties(state, clientState.getBlock());
+                        }
                         if (supportReplace.get()
                                 && clientState != state
                                 && !clientState.isAir()
@@ -286,20 +312,44 @@ public class PrinterRewrite extends BaseModule {
         if (drainWater) {
             tickTryDrainWater();
         }
+        if (returnBlock.get() && InventoryUtils.getSelectedSlot() != initialHotbarSlot) {
+            InvExtra.INSTANCE.pushHotbarRestoreAfterTick(initialHotbarSlot);
+        }
     }
 
     public int supplyBlocks(Block needBlock) {
         Item needItem = needBlock.asItem();
         if (needItem == Items.AIR) return -1;
-        var entry = InventoryUtils.findPlayerItem((item) -> item.getItem() == needItem, true, false);
+        var entry = InventoryUtils.findPlayerItem((item) -> item.getItem() == needItem, false, false);
         return entry == null ? -1 : entry.index();
     }
 
     public int supplyLiquid(Fluid fluid) {
         Item item = fluid == Fluids.WATER ? Items.WATER_BUCKET : (fluid == Fluids.LAVA ? Items.LAVA_BUCKET : null);
         if (item == null) return -1;
-        var entry = InventoryUtils.findPlayerItem((itemStack) -> itemStack.getItem() == item, true, false);
+        var entry = InventoryUtils.findPlayerItem((itemStack) -> itemStack.getItem() == item, false, false);
         return entry == null ? -1 : entry.index();
+    }
+
+    private List<Block> getManualReplacements(Block target) {
+        if (!canReplaceBlock.get()) {
+            return List.of();
+        }
+        for (var entry : replacingBlock.get().map().entrySet()) {
+            if (entry.getKey().entry() == target) {
+                return entry.getValue().list().stream()
+                        .map(Holder::entry)
+                        .filter(block -> block != null && block != target && block != Blocks.AIR)
+                        .toList();
+            }
+        }
+        return List.of();
+    }
+
+    private boolean isManualReplacement(Block target, Block placed) {
+        return canReplaceBlock.get()
+                && target != placed
+                && getManualReplacements(target).contains(placed);
     }
 
     public void putCanNotPlace(BlockPos pos) {
@@ -321,8 +371,31 @@ public class PrinterRewrite extends BaseModule {
         }
         int idx = supplyBlocks(needBlock);
         if (idx == -1) {
-            putCanNotPlace(pos);
-            return false;
+            Block originalBlock = needBlock;
+            for (Block variant : getManualReplacements(originalBlock)) {
+                int variantIdx = supplyBlocks(variant);
+                if (variantIdx != -1) {
+                    needBlock = variant;
+                    targetState = SimilarBlockUtils.copyProperties(targetState, variant);
+                    idx = variantIdx;
+                    break;
+                }
+            }
+            if (idx == -1 && similarPrint.get()) {
+                for (Block variant : SimilarBlockUtils.getSimilarBlocks(originalBlock)) {
+                    int variantIdx = supplyBlocks(variant);
+                    if (variantIdx != -1) {
+                        needBlock = variant;
+                        targetState = SimilarBlockUtils.copyProperties(targetState, variant);
+                        idx = variantIdx;
+                        break;
+                    }
+                }
+            }
+            if (idx == -1) {
+                putCanNotPlace(pos);
+                return false;
+            }
         }
         var result = InteractionTasks.createSpecificStateHitResult(
                 mc.player.getFacing(), pos, targetState, useAirPlace, usePositionPlace);
@@ -351,21 +424,15 @@ public class PrinterRewrite extends BaseModule {
                 putCanNotPlace(pos);
                 return false;
             }
-            Runnable callback = InvExtra.INSTANCE.swapItemToHand(
-                    idx, false, preferredGhostHand.get().getPreferredMode(idx));
-            if (callback == null) {
+            if (InvExtra.INSTANCE.swapItemToHotbarCache(idx) == null) {
                 putCanNotPlace(pos);
                 return false;
             }
-            if (!BlockRotate.INSTANCE.handleYawDeceivePlace(
-                    mode.get(), result.val(), Hand.MAIN_HAND, targetState, swingHand.get())) {
-                InteractionTasks.finishInteractGhostHand(mode.get(), callback);
+            if (!BlockRotate.INSTANCE
+                    .handleYawDeceivePlace(mode.get(), result.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                    .isSuccess()) {
                 putCanNotPlace(pos);
                 return false;
-            }
-            // sb grimac
-            if (returnBlock.get()) {
-                InteractionTasks.finishInteractGhostHand(mode.get(), callback);
             }
             putSuccessPlace(pos);
             return true;
@@ -422,15 +489,10 @@ public class PrinterRewrite extends BaseModule {
             if (rotation.flag() == mc.player.isSneaking()) {
                 var rot = rotation.val();
 
-                Runnable callback = InvExtra.INSTANCE.swapItemToHand(
-                        item, false, preferredGhostHand.get().getPreferredMode(item));
-                if (callback != null) {
+                if (InvExtra.INSTANCE.swapItemToHotbarCache(item) != null) {
                     InteractionTasks.interactItem(Hand.MAIN_HAND, rot.x, rot.y, true, swingHand.get());
                     suc = true;
                     waterBlocks.put(mc.world.getPendingUpdateManager().getSequence(), pos);
-                    if (returnBlock.get()) {
-                        callback.run();
-                    }
                 }
             }
             if (suc) {
@@ -536,7 +598,7 @@ public class PrinterRewrite extends BaseModule {
         if (currentBlock instanceof RespawnAnchorBlock
                 && targetBlock instanceof RespawnAnchorBlock
                 && currentState.get(RespawnAnchorBlock.CHARGES) < targetState.get(RespawnAnchorBlock.CHARGES)) {
-            var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.GLOWSTONE), true, false);
+            var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.GLOWSTONE), false, false);
             return entry == null ? -1 : entry.index();
         }
         if (currentBlock instanceof CandleBlock
@@ -544,18 +606,18 @@ public class PrinterRewrite extends BaseModule {
                 && !currentState.get(CandleBlock.LIT)
                 && targetState.get(CandleBlock.LIT)) {
             var entry = InventoryUtils.findPlayerItem(
-                    stack -> stack.isOf(Items.FLINT_AND_STEEL) || stack.isOf(Items.FIRE_CHARGE), true, false);
+                    stack -> stack.isOf(Items.FLINT_AND_STEEL) || stack.isOf(Items.FIRE_CHARGE), false, false);
             return entry == null ? -1 : entry.index();
         }
         if (currentBlock instanceof PumpkinBlock && targetBlock == Blocks.CARVED_PUMPKIN) {
-            var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.SHEARS), true, false);
+            var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.SHEARS), false, false);
             return entry == null ? -1 : entry.index();
         }
         if (currentBlock instanceof FlowerPotBlock fromPot && targetBlock instanceof FlowerPotBlock targetPot) {
             if (fromPot.getContent() == Blocks.AIR && targetPot.getContent() != Blocks.AIR) {
                 Item item = targetPot.getContent().asItem();
                 if (item == Items.AIR) return -1;
-                var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(item), true, false);
+                var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(item), false, false);
                 return entry == null ? -1 : entry.index();
             }
             return -2;
@@ -563,7 +625,7 @@ public class PrinterRewrite extends BaseModule {
         if (currentBlock instanceof CakeBlock && targetBlock instanceof CandleCakeBlock) {
             Item item = targetBlock.asItem();
             if (item == Items.AIR) return -1;
-            var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(item), true, false);
+            var entry = InventoryUtils.findPlayerItem(stack -> stack.isOf(item), false, false);
             return entry == null ? -1 : entry.index();
         }
         return -2;
@@ -578,7 +640,7 @@ public class PrinterRewrite extends BaseModule {
             BlockState nextBlockState = nextStepState.getFirst();
             Predicate<ItemStack> needStack = nextStepState.getSecond();
             // self replacement
-            var re = InventoryUtils.findPlayerItem(needStack, true, true);
+            var re = InventoryUtils.findPlayerItem(needStack, false, true);
             if (re != null) {
                 FlagEntry<BlockHitResult> hitResult;
                 if (nextBlockState.getBlock() == currentState.getBlock() && !needStack.test(ItemStack.EMPTY)) {
@@ -592,21 +654,16 @@ public class PrinterRewrite extends BaseModule {
                         putCanNotPlace(pos);
                         return false;
                     }
-                    Runnable runnable = InvExtra.INSTANCE.swapItemToHand(
-                            re.index(), false, preferredGhostHand.get().getPreferredMode(re.index()));
-                    if (runnable != null) {
-                        if (!BlockRotate.INSTANCE.handleYawDeceivePlace(
-                                mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())) {
-                            InteractionTasks.finishInteractGhostHand(mode.get(), runnable);
+                    if (InvExtra.INSTANCE.swapItemToHotbarCache(re.index()) != null) {
+                        InteractResult result = BlockRotate.INSTANCE.handleYawDeceivePlace(
+                                mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get());
+                        if (!result.isSuccess()) {
                             putCanNotPlace(pos);
                             return false;
                         }
                         putSuccessPlace(pos);
                         if (isDesyncStateInteractTransition(currentState, targetState)) {
                             desyncWaitBlocks.add(pos);
-                        }
-                        if (returnBlock.get()) {
-                            InteractionTasks.finishInteractGhostHand(mode.get(), runnable);
                         }
                         return true;
                     }
@@ -637,7 +694,6 @@ public class PrinterRewrite extends BaseModule {
 
     public void onPresetReload(Event<EventContainer<ModulePreset>> event) {
         ModulePreset preset = event.context.getValue();
-        preferredGhostHand.set(preset.getGhostHandMode(preferredGhostHand.get()));
         if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
         if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
         if (!preset.isOptionPreset()) {

@@ -21,6 +21,7 @@ import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.mine.PacketMine;
+import me.matl114.hacks.modules.mine.QueueMine;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.config.EntrySet;
@@ -85,12 +86,6 @@ public class CrystalAura extends BaseModule {
     public final IntRef range = intBuilder(root.add("range"))
             .defaultValue(10)
             .validator(Configs.INT_NONNEGATIVE)
-            .build();
-    private List<Vec3i> interactRangeBlocks = new ArrayList<>();
-    public final DoubleRef interactRange = doubleBuilder(root.add("interact-range"))
-            .defaultValue(4.5)
-            .validator(Configs.doubleRange(0.0D, 100.0D))
-            .updateListener(s -> interactRangeBlocks = MathUtils.create3DPointListAroundPlayer(s))
             .build();
 
     public final IntRef delay = intBuilder(root.add("delay"))
@@ -201,6 +196,28 @@ public class CrystalAura extends BaseModule {
             .validator(Configs.INT_NONNEGATIVE)
             .build();
 
+    public final ModulePath liquidFill = root.add("liquid-fill");
+
+    public final FlagRef enableLiquidFill =
+            builder(liquidFill.addEnable(), Boolean.class).defaultValue(false).build();
+
+    public final KeyBindRef hotkeyLiquidFill = toggleHotkey(
+                    liquidFill.addHotkey(), new MultiKeyBind(), liquidFill.addEnable())
+            .build();
+
+    public final DoubleRef fillLiquidPunishment = builder(liquidFill.add("fill-liquid-punishment"), DoubleRef.TYPE)
+            .defaultValue(0.9D)
+            .build();
+
+    public final FlagRef autoFillZeroTick = builder(liquidFill.add("auto-fill-zero-tick"), Boolean.class)
+            .defaultValue(false)
+            .build();
+
+    public final NBTRef<EntrySet<Item>> liquidFillWhiteList = builder(
+                    liquidFill.add("fill-white-list"), EntrySet.<Item>parameter())
+            .defaultValue(new EntrySet<>(Registries.ITEM, List.of(Items.GLASS, Items.OAK_LEAVES)))
+            .build();
+
     public final ModulePath damageBlock = root.add("auto-block");
 
     public final FlagRef autoBlock =
@@ -242,6 +259,7 @@ public class CrystalAura extends BaseModule {
     List<PlayerEntity> currentTarget = List.of();
     List<CrystalPlan> pendingBases = new ArrayList<>();
     private InteractionQueue blockingQueue;
+    private InteractionQueue fillLiquidQueue;
     private CrystalPlan blockingPlan;
     private boolean placeCrystalAfterBlocking;
     Map<BlockPos, Integer> trackedGlasses = new ConcurrentHashMap<>();
@@ -256,6 +274,7 @@ public class CrystalAura extends BaseModule {
         timer = 0;
         pendingBases.clear();
         clearBlockingQueue();
+        clearFillLiquidQueue();
     }
 
     boolean fillWorkingTick = false;
@@ -286,6 +305,7 @@ public class CrystalAura extends BaseModule {
             if (eatingAbort.get() && mc.player.isUsingItem()) {
                 return;
             }
+            boolean fillLiquidWasPending = fillLiquidQueue != null;
             boolean blockingWasPending = blockingQueue != null;
             boolean alreadyHasPlace = tickTrackedGlasses();
             if (alreadyHasPlace) {
@@ -293,13 +313,16 @@ public class CrystalAura extends BaseModule {
             }
             // constantly attack, only delay when place
             boolean attack = tickAttack();
-            boolean queuedPlaces =
-                    blockingWasPending ? tickBlockingQueue() : blockingQueue == null && tickPendingBase();
+            boolean queuedPlaces = fillLiquidWasPending
+                    ? tickFillLiquidQueue()
+                    : blockingWasPending ? tickBlockingQueue() : blockingQueue == null && tickPendingBase();
             if (queuedPlaces) {
                 timer = 0;
             }
             ++timer;
-            if (!blockingWasPending
+            if (!fillLiquidWasPending
+                    && fillLiquidQueue == null
+                    && !blockingWasPending
                     && blockingQueue == null
                     && (timer >= delay.get() || (placeAfterAttack.get() && attack) || fillWorkingTick)
                     && !currentTarget.isEmpty()) {
@@ -318,6 +341,7 @@ public class CrystalAura extends BaseModule {
             timer = 0;
             pendingBases.clear();
             clearBlockingQueue();
+            clearFillLiquidQueue();
         }
     }
 
@@ -398,7 +422,8 @@ public class CrystalAura extends BaseModule {
         return CombatManager.INSTANCE.trackedEndCrystals.stream()
                 .filter(EntityUtils::isEntityValid)
                 .filter(crystal -> !CombatManager.INSTANCE.isPendingCrystalRemoval(crystal))
-                .filter(crystal -> TargetSelector.INSTANCE.isTargetInRange(crystal, attackRange, 0))
+                .filter(crystal ->
+                        TargetSelector.INSTANCE.isWithinAttackRange(mc.player.getPos(), crystal, attackRange))
                 .toList();
     }
 
@@ -488,6 +513,8 @@ public class CrystalAura extends BaseModule {
         double bestSelfDamage = Double.POSITIVE_INFINITY;
         Map<PlayerEntity, Double> bestDamageMap = Map.of();
         Set<EndCrystalEntity> currentPreRemovals = Set.of();
+        BlockPos bestLiquidPos = null;
+        double bestLiquidScore = Double.NEGATIVE_INFINITY;
         boolean canAutoBase = autoBase.get();
         if (canAutoBase) {
             if (supplyItem(Items.OBSIDIAN) == null) {
@@ -502,11 +529,12 @@ public class CrystalAura extends BaseModule {
         List<EndCrystalEntity> currentInAttackRange = findAttackableCrystals();
         BlockPos currentPlayerPos = mc.player.getBlockPos();
         double collisionDamage = -1.0D;
-        List<BlockPos> searchBlockPos = interactRangeBlocks.stream()
+        List<BlockPos> searchBlockPos = InteractExtra.INSTANCE.getBlocksAround().stream()
                 .map(currentPlayerPos::add)
                 .filter(s -> InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), s))
                 .filter(this::isBasePlacedCrystalInAttackRange)
-                .filter(s -> canPlaceCrystal(s.up()))
+                .filter(s -> canPlaceCrystal(s.up())
+                        || (enableLiquidFill.get() && trackedGlasses.isEmpty() && isLiquidFillTarget(s.up())))
                 .sorted(Comparator.comparingDouble(s -> currentTarget.stream()
                         .map(v -> new Box(s).squaredMagnitude(v.getPos()))
                         .min(Double::compare)
@@ -516,6 +544,21 @@ public class CrystalAura extends BaseModule {
         boolean shouldConsiderExisting = bestEnemyDamage >= targetDamageThreshold.get();
         for (BlockPos pos : searchBlockPos) {
             BlockPos crystalPos = pos.up();
+            if (!canPlaceCrystal(crystalPos)) {
+                IndexEntry<ItemStack> fillItem = supplyLiquidFillBlock();
+                if (fillItem != null && canPlaceLiquidFill(crystalPos, fillItem.val(), getLiquidFillHit(crystalPos))) {
+                    Map<PlayerEntity, Double> liquidDamage = calculateCrystalDamage(
+                            getCrystalExplosionPos(pos), Map.of(crystalPos, Blocks.AIR.getDefaultState()));
+                    if (isSuitableExplodePos(liquidDamage) && isSuitableAttackExplodePos(liquidDamage)) {
+                        double score = getBestEnemyDamage(liquidDamage) * fillLiquidPunishment.get();
+                        if (score >= targetDamageThreshold.get() && score > bestLiquidScore) {
+                            bestLiquidScore = score;
+                            bestLiquidPos = crystalPos;
+                        }
+                    }
+                }
+                continue;
+            }
             boolean canPlaceCrystal = isCrystalHasBase(crystalPos);
             EndCrystalOption option;
             // filter the can-not-base positions first
@@ -612,36 +655,43 @@ public class CrystalAura extends BaseModule {
             }
         }
 
+        boolean liquidPlaced = bestLiquidPos != null
+                && bestLiquidScore > bestEnemyDamage
+                && (!shouldConsiderExisting
+                        || isSuitableAttackExplodePos(calculateInvulnerabilityDamageMap(calculateCrystalDamage(
+                                getCrystalExplosionPos(bestLiquidPos.down()),
+                                Map.of(bestLiquidPos, Blocks.AIR.getDefaultState())))))
+                && placeLiquidFill(bestLiquidPos);
         if (bestPlan == null) {
-            return false;
+            return liquidPlaced;
         }
         if (!isSuitableAttackExplodePos(bestDamageMap)) {
             if (collisionDamage > bestEnemyDamage) {
                 if (!currentPreRemovals.isEmpty()) {
                     for (var re : currentPreRemovals) {
                         if (!CombatManager.INSTANCE.attackCrystal(re)) {
-                            return false;
+                            return liquidPlaced;
                         }
                     }
-                    return false;
+                    return liquidPlaced;
                 }
                 if (!currentInAttackRange.isEmpty()) {
                     for (var re : currentInAttackRange) {
                         if (!CombatManager.INSTANCE.attackCrystal(re)) {
-                            return false;
+                            return liquidPlaced;
                         }
                     }
-                    return false;
+                    return liquidPlaced;
                 }
                 nextHitSkipDamageTest = true;
             } else {
-                return false;
+                return liquidPlaced;
             }
         } else if (shouldConsiderExisting) {
             // do not attack if player are during,
             var invulnerable = calculateInvulnerabilityDamageMap(bestDamageMap);
             if (!isSuitableAttackExplodePos(invulnerable)) {
-                return false;
+                return liquidPlaced;
             }
         }
 
@@ -649,7 +699,7 @@ public class CrystalAura extends BaseModule {
         if (!currentPreRemovals.isEmpty()) {
             for (var re : currentPreRemovals) {
                 if (!CombatManager.INSTANCE.attackCrystal(re)) {
-                    return false;
+                    return liquidPlaced;
                 }
             }
         }
@@ -1004,7 +1054,7 @@ public class CrystalAura extends BaseModule {
 
     private IndexEntry<ItemStack> supplyItem(Item item) {
         return InventoryUtils.findPlayerItem(
-                stack -> stack.isOf(item), ghostHand.get().getSearchSize(offhand.get()), true, false);
+                stack -> stack.isOf(item), ghostHand.get().getSearchSize(offhand.get()), false, false);
     }
 
     private boolean isFillBlock(ItemStack stack) {
@@ -1017,17 +1067,110 @@ public class CrystalAura extends BaseModule {
 
     private IndexEntry<ItemStack> supplyFillBlock() {
         return InventoryUtils.findPlayerItem(
-                this::isFillBlock, ghostHand.get().getSearchSize(offhand.get()), true, false);
+                this::isFillBlock, ghostHand.get().getSearchSize(offhand.get()), false, false);
+    }
+
+    private boolean isLiquidFillBlock(ItemStack stack) {
+        return stack.getItem() instanceof BlockItem && liquidFillWhiteList.get().test(stack.getItem());
+    }
+
+    private IndexEntry<ItemStack> supplyLiquidFillBlock() {
+        return InventoryUtils.findPlayerItem(
+                this::isLiquidFillBlock, ghostHand.get().getSearchSize(offhand.get()), false, false);
+    }
+
+    private boolean isLiquidFillTarget(BlockPos pos) {
+        BlockState state = mc.world.getBlockState(pos);
+        return !state.isAir() && (state.isLiquid() || state.isReplaceable());
+    }
+
+    private BlockHitResult getLiquidFillHit(BlockPos pos) {
+        FlagEntry<BlockHitResult> result = InteractionTasks.getPlaceSupportingResult(
+                pos, airplaceBase.get(), !mode.get().isLegal());
+        return InteractUtils.canInteractAndPlace(mc.player, result)
+                        && InteractExtra.INSTANCE.isWithinInteractRange(
+                                mc.player.getPos(), result.val().getBlockPos())
+                ? result.val()
+                : null;
+    }
+
+    private boolean canPlaceLiquidFill(BlockPos pos, ItemStack stack, BlockHitResult hit) {
+        if (!enableLiquidFill.get()
+                || !trackedGlasses.isEmpty()
+                || !isLiquidFillTarget(pos)
+                || !isLiquidFillBlock(stack)
+                || !isCrystalHasBase(pos)
+                || !canPlaceCrystalAtPos(pos, Map.of(pos, Blocks.AIR.getDefaultState()))
+                || hit == null) {
+            return false;
+        }
+        BlockState placement =
+                InteractUtils.getBlockPlacement(mc.player, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, stack, hit);
+        return placement != null && CombatManager.INSTANCE.canBlockPlace(mc.player, pos, placement);
+    }
+
+    private boolean placeLiquidFill(BlockPos pos) {
+        IndexEntry<ItemStack> entry = supplyLiquidFillBlock();
+        BlockHitResult hit = getLiquidFillHit(pos);
+        if (entry == null || !canPlaceLiquidFill(pos, entry.val(), hit)) return false;
+        var placeMode = mode.get();
+        boolean zeroTick = autoFillZeroTick.get()
+                && DisablerManager.INSTANCE.isMultiRotPlaceCheckDisabled(placeMode.canMultiRotPlace());
+        if (zeroTick) {
+            Runnable restore = InvExtra.INSTANCE.swapItemToHand(entry.index(), offhand.get(), ghostHand.get());
+            if (restore == null) return false;
+            boolean placed = InteractionTasks.handlePlaceMode(
+                            placeMode, hit, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                    .isFinished();
+            InteractionTasks.finishInteractGhostHand(placeMode, restore);
+            if (placed && QueueMine.INSTANCE != null) QueueMine.INSTANCE.sumitMine(pos);
+            return placed;
+        }
+        InteractionQueue queue = new InteractionQueue(
+                1,
+                offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                ghostHand.get(),
+                airplaceBase.get(),
+                placeMode,
+                swingHand.get());
+        queue.enqueueAll(List.of(new InteractRequestImpl(
+                this::isLiquidFillBlock,
+                (interactionQueue, itemMatched) -> {
+                    BlockHitResult nextHit = getLiquidFillHit(pos);
+                    IndexEntry<ItemStack> nextItem = supplyLiquidFillBlock();
+                    return itemMatched && nextItem != null && canPlaceLiquidFill(pos, nextItem.val(), nextHit)
+                            ? interactionQueue.success(nextHit)
+                            : interactionQueue.abort();
+                },
+                interactionQueue -> {
+                    if (QueueMine.INSTANCE != null) QueueMine.INSTANCE.sumitMine(pos);
+                })));
+        fillLiquidQueue = queue;
+        return true;
+    }
+
+    private boolean tickFillLiquidQueue() {
+        fillLiquidQueue.tick();
+        if (!fillLiquidQueue.isEmpty()) return false;
+        boolean success = fillLiquidQueue.isSuccess();
+        fillLiquidQueue = null;
+        return success;
+    }
+
+    private void clearFillLiquidQueue() {
+        if (fillLiquidQueue == null) return;
+        fillLiquidQueue.clear();
+        fillLiquidQueue = null;
     }
 
     private IndexEntry<ItemStack> supplyCrystalItem() {
         return InventoryUtils.findPlayerItem(
-                stack -> stack.isOf(Items.END_CRYSTAL), ghostHand.get().getSearchSize(offhand.get()), true, false);
+                stack -> stack.isOf(Items.END_CRYSTAL), ghostHand.get().getSearchSize(offhand.get()), false, false);
     }
 
     private IndexEntry<ItemStack> supplyBlockingBlock() {
         return InventoryUtils.findPlayerItem(
-                this::isBlockingBlock, ghostHand.get().getSearchSize(false), true, false);
+                this::isBlockingBlock, ghostHand.get().getSearchSize(false), false, false);
     }
 
     private boolean isBlockingBlock(ItemStack stack) {
@@ -1108,7 +1251,8 @@ public class CrystalAura extends BaseModule {
             return false;
         }
         boolean completed = InteractionTasks.handlePlaceMode(
-                mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get());
+                        mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                .isFinished();
         if (!completed) {
             InteractionTasks.finishInteractGhostHand(mode.get(), callback);
             return false;
@@ -1134,10 +1278,11 @@ public class CrystalAura extends BaseModule {
             return false;
         }
         boolean completed = InteractionTasks.handlePlaceMode(
-                mode.get(),
-                autoBase.basePlaceResult(),
-                offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND,
-                swingHand.get());
+                        mode.get(),
+                        autoBase.basePlaceResult(),
+                        offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                        swingHand.get())
+                .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), callback);
         if (completed
                 && zeroTickBase.get()
@@ -1347,7 +1492,8 @@ public class CrystalAura extends BaseModule {
         }
         mc.world.setBlockState(pos, Blocks.AIR.getDefaultState());
         boolean completed = InteractionTasks.handlePlaceMode(
-                mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get());
+                        mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), callback);
         if (completed) {
             trackedGlasses.put(pos, Tasks.getTick());

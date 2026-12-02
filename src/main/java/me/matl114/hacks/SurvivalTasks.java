@@ -40,7 +40,7 @@ public class SurvivalTasks {
     private static AutoLibrarian autoLibrarian;
 
     @Getter
-    private static AutoEnchant autoEnchant;
+    private static EnchantHelper enchantHelper;
 
     @Getter
     private static AutoBreed autoBreed;
@@ -49,7 +49,16 @@ public class SurvivalTasks {
     private static AutoFarm autoFarm;
 
     @Getter
+    private static BatchMiner batchMiner;
+
+    @Getter
+    private static InfMiner infMiner;
+
+    @Getter
     private static AutoTrade autoTrade;
+
+    @Getter
+    private static PearlBot pearlBot;
 
     @Getter
     private static WalkControl walkControl;
@@ -64,10 +73,16 @@ public class SurvivalTasks {
     private static StructureLabel structureLabel;
 
     @Getter
+    private static FeatureLabel featureLabel;
+
+    @Getter
     private static PathManager pathManager;
 
     @Getter
     private static BaritoneFix baritoneFix;
+
+    @Getter
+    private static ElytraReplenish elytraReplenish;
 
     @Getter
     public static XaeroHelper xaeroHelper;
@@ -85,16 +100,21 @@ public class SurvivalTasks {
         antiAXray = new AntiAXray().register(m);
         seedOre = new SeedOre().register(m);
         autoLibrarian = new AutoLibrarian().register(m);
-        autoEnchant = new AutoEnchant().register(m);
+        enchantHelper = new EnchantHelper().register(m);
         autoBreed = new AutoBreed().register(m);
         autoFarm = new AutoFarm().register(m);
+        batchMiner = new BatchMiner().register(m);
+        infMiner = new InfMiner().register(m);
         autoTrade = new AutoTrade().register(m);
+        pearlBot = new PearlBot().register(m);
         walkControl = new WalkControl().register(m);
         searchControl = new SearchControl().register(m);
         searchLabel = new SearchLabel().register(m);
         structureLabel = new StructureLabel().register(m);
+        featureLabel = new FeatureLabel().register(m);
         pathManager = new PathManager().register(m);
         baritoneFix = new BaritoneFix().register(m);
+        elytraReplenish = new ElytraReplenish().register(m);
         xaeroHelper = new XaeroHelper().register(m);
         xaeroMapScanner = new XaeroMapScanner().register(m);
     }

@@ -21,11 +21,8 @@ import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
 import me.matl114.hacks.utils.tasks.PressExecutor;
 import me.matl114.managers.Configs;
-import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.ChatUtils;
-import me.matl114.utils.Debug;
 import me.matl114.utils.MathUtils;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -190,9 +187,7 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
 
     public boolean toggleMode() {
         controlMode.next();
-        Debug.chat(
-                ChatUtils.stringToText("&c[ElytraFlight] &fMode switch to"),
-                controlMode.get().getDisplay());
+        logI18N("message.module.elytra-flight.mode-switch", controlMode.get().getDisplay());
         return false;
     }
 
@@ -374,11 +369,15 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                 Vec3d realVector0 = wayVector.multiply(motionAmount);
                 // add custom elytra event for bot to control elytra
                 ElytraMotion motion = new ElytraMotion(
-                        ElytraExtra.INSTANCE.autoRescale.get() ? algorithm : null,
+                        ElytraExtra.INSTANCE.autoRescale.get() && useAutoRescale.get() ? algorithm : null,
                         motionRotation,
                         realVector0.length(),
                         motionAmount);
+                float pitchBeforeFlightMotion = motion.pitch();
+                float yawBeforeFlightMotion = motion.yaw();
                 flightMotion.broadcast(motion);
+                boolean flightMotionChangedRotation =
+                        motion.pitch() != pitchBeforeFlightMotion || motion.yaw() != yawBeforeFlightMotion;
 
                 // add FloatingUtils
                 if (FloatingUtils.INSTANCE.workGrimFloatingThisTick()) {
@@ -411,35 +410,29 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                         && motion.pitch() > 0) {
                     motion.pitch(0);
                 }
-                if (useAutoRescale.get()) {
-                    float yaw = motion.yaw();
-                    yaw = (Tasks.getTick() % 2 == 0) ? yaw + 0.01F : yaw - 0.01F;
-                    motion.yaw(yaw);
-                }
-                if (shouldControlRotation && motion.speed() > 1e-3) {
-                    // fliter zero control
-                    boolean hasYaw = useAutoRescale.get()
-                            || Math.abs(EntityUtils.getSafeYawDiff(motion.yaw(), mc.player.getYaw())) > 1E-4;
-                    movementManagerEvent.context.pushImportantRotation(true, hasYaw);
-                    movementManagerEvent.context.markForResetRot();
-                    EntityUtils.setEntityPitchSafe(mc.player, motion.pitch());
-                    PlayerStateManager.setPlayerYawSafe(mc.player, motion.yaw());
-                    // pitch reset to trigger grim lastPitch lastYaw update
-                }
+                boolean shouldRotate = shouldControlRotation
+                        && motion.speed() > 1e-3
+                        && (motionMode.get() != ElytraExtra.MotionMode.VOID || flightMotionChangedRotation);
+                var requestedRotation = shouldRotate
+                        ? new me.matl114.hacks.utils.move.Rotation(
+                                motion.pitch(), Math.abs(motion.pitch()) == 90.0F ? null : motion.yaw())
+                        : me.matl114.hacks.utils.move.Rotation.EMPTY;
                 if (shouldControl) {
-                    if (Math.abs(motion.pitch()) <= 1e-1 && horizontalFlyNoGravity.get() && !mc.player.isOnGround()) {
-                        modifyNoGravity = player.hasNoGravity();
+                    boolean noGravity = (Math.abs(motion.pitch()) <= 1e-1
+                                    && horizontalFlyNoGravity.get()
+                                    && !mc.player.isOnGround())
+                            || motion.speed() <= 1e-3;
+                    if (motionMode.get() == ElytraExtra.MotionMode.VOID) {
+                        var requestedMotion = motion.movement();
+                        RotationManager.INSTANCE.push(RotationManager.ofDirection(
+                                        me.matl114.hacks.utils.move.Rotation.EMPTY)
+                                .priority(Integer.MAX_VALUE)
+                                .preTick((rotation, player2, matchRaycast) -> player2.setVelocity(requestedMotion)));
+                    } else {
+                        ElytraExtra.INSTANCE.pushAxisLimitTask(motion.algorithm(), motion.movement(), !noGravity);
                     }
-                    mc.player.setVelocity(
-                            (motionMode.get() == ElytraExtra.MotionMode.FIRE_WORKS && useAutoRescale.get())
-                                    ? ElytraExtra.INSTANCE.applyAxisLimit(
-                                            motion.algorithm(),
-                                            motion.movement(),
-                                            motion.pitch(),
-                                            motion.yaw(),
-                                            !mc.player.hasNoGravity())
-                                    : motion.movement());
-                } else if (freezeWhenSetup.get()
+                } else if (!shouldRotate
+                        && freezeWhenSetup.get()
                         && PlayerStateManager.INSTANCE.lastKnownMovementSpeed.length() < 1E-8
                         && shouldCheckRocket
                         && MathUtils.getOccupiedBlockPositions(
@@ -451,11 +444,23 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                                 })) {
                     FloatingUtils.INSTANCE.setGrimFloatingTick(true);
                 }
+                if (shouldRotate) {
+                    // VOID rotation is optional: only use priority -1 when flightMotion changes its angles.
+                    RotationManager.INSTANCE.push(RotationManager.ofDirection(requestedRotation)
+                            .priority(motionMode.get() == ElytraExtra.MotionMode.VOID ? -1 : Integer.MIN_VALUE + 1));
+                    if (motionMode.get() == ElytraExtra.MotionMode.VOID || !shouldControl) {
+                        ElytraExtra.INSTANCE.pushAxisLimitTask(null, null, false);
+                    }
+                }
                 if (shouldControl || shouldControlRotation) {
                     PlayerInputManager.INSTANCE.addSneakModifier(0, false, 0);
                 }
                 if (shouldCheckRocket) {
-                    MovTasks.getElytraExtra().launchFirework(mc.player.getPitch(), mc.player.getYaw());
+                    RotationManager.INSTANCE.push(
+                            RotationManager.ofDirection(me.matl114.hacks.utils.move.Rotation.EMPTY)
+                                    .priority(Integer.MAX_VALUE)
+                                    .preTick((rotation, player2, matchRaycast) -> MovTasks.getElytraExtra()
+                                            .launchFirework(player2.getPitch(), player2.getYaw())));
                 }
             } else {
                 if (autoFly.get() && autoFlyAutoJumpOff.get()) {
@@ -474,23 +479,6 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                         .run();
             }
             currentTakeOff = false;
-        }
-    }
-
-    Boolean modifyNoGravity = null;
-
-    @Override
-    public void applyBeforeTravelTick(Event<LegalMovementManager> movementManagerEvent, Event<Vec3d> moveEvent) {
-        if (modifyNoGravity != null && mc.player.isFallFlying() && ElytraExtra.INSTANCE.canFireworkControlMotion()) {
-            mc.player.setNoGravity(true);
-        }
-    }
-
-    @Override
-    public void applyAfterTravelTick(Event<LegalMovementManager> movementManagerEvent, Event<Vec3d> moveEvent) {
-        if (modifyNoGravity != null) {
-            mc.player.setNoGravity(modifyNoGravity);
-            modifyNoGravity = null;
         }
     }
 

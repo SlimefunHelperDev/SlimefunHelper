@@ -109,7 +109,7 @@ public class FloatingUtils extends BaseModule implements LegalMovementManager.Mo
         if (!workGrimFloatingThisTick() && enableElytraSlowFall.get()) {
             if (mc.player.isFallFlying() && !mc.player.isOnGround()) {
                 boolean rotateYaw = Tasks.getTick() % 2 == 0;
-                RotationManager.INSTANCE.request(RotationManager.ofDirection(
+                RotationManager.INSTANCE.push(RotationManager.ofDirection(
                                 Optional.of(0.0F),
                                 rotateYaw ? Optional.of(mc.player.getYaw() + 180.0F) : Optional.empty())
                         .applyMoveFix(false)
@@ -131,12 +131,16 @@ public class FloatingUtils extends BaseModule implements LegalMovementManager.Mo
     public void applyBeforeMovementPacketModify(Event<LegalMovementManager> movementManagerEvent) {
         boolean conditionalFreeze = false;
         if (!conditionalFreeze && freezeVoid.get().isPresent()) {
-            if (mc.player.getY() <= mc.world.getBottomY() + freezeVoid.get().getValue()) {
+            // falling
+            if (mc.player.getY() <= mc.world.getBottomY() + freezeVoid.get().getValue()
+                    && mc.player.getY() <= movementManagerEvent.context.playerStatus.pos.y + 1E-7) {
                 conditionalFreeze = true;
             }
         }
         if (!conditionalFreeze && freezeAbsoluteY.get().isPresent()) {
-            if (mc.player.getY() <= freezeAbsoluteY.get().getValue()) {
+            // falling
+            if (mc.player.getY() <= freezeAbsoluteY.get().getValue()
+                    && mc.player.getY() <= movementManagerEvent.context.playerStatus.pos.y + 1E-7) {
                 conditionalFreeze = true;
             }
         }

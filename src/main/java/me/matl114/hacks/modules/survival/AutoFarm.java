@@ -275,7 +275,7 @@ public class AutoFarm extends BaseModule {
         if (seed == null) {
             return false;
         }
-        Runnable restore = InvExtra.INSTANCE.swapItemToHand(seed.index(), false);
+        Runnable restore = InvExtra.INSTANCE.swapItemToHotbarCache(seed.index());
         if (restore == null) {
             return false;
         }
@@ -288,7 +288,7 @@ public class AutoFarm extends BaseModule {
                     break;
                 }
                 attempted = true;
-                if (!Interact.INSTANCE.interactBlock(hit)) {
+                if (!Interact.INSTANCE.interactBlock(hit).isFinished()) {
                     break;
                 }
             }
@@ -308,11 +308,11 @@ public class AutoFarm extends BaseModule {
             return false;
         }
         IndexEntry<ItemStack> boneMeal =
-                InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.BONE_MEAL), true, false);
+                InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.BONE_MEAL), false, false);
         if (boneMeal == null) {
             return false;
         }
-        Runnable restore = InvExtra.INSTANCE.swapItemToHand(boneMeal.index(), false);
+        Runnable restore = InvExtra.INSTANCE.swapItemToHotbarCache(boneMeal.index());
         if (restore == null) {
             return false;
         }
@@ -329,7 +329,7 @@ public class AutoFarm extends BaseModule {
                     break;
                 }
                 attempted = true;
-                if (!Interact.INSTANCE.interactBlock(target.pos())) {
+                if (!Interact.INSTANCE.interactBlock(target.pos()).isFinished()) {
                     break;
                 }
             }
@@ -340,11 +340,11 @@ public class AutoFarm extends BaseModule {
     }
 
     private IndexEntry<ItemStack> findSeed(FarmingUtils.PlantType type) {
-        return InventoryUtils.findPlayerItem(stack -> stack.isOf(type.getSeedItem()), true, false);
+        return InventoryUtils.findPlayerItem(stack -> stack.isOf(type.getSeedItem()), false, false);
     }
 
     private boolean hasBoneMeal() {
-        return InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.BONE_MEAL), true, false) != null;
+        return InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.BONE_MEAL), false, false) != null;
     }
 
     private boolean isReplanted(BlockPos pos, FarmingUtils.PlantType type) {

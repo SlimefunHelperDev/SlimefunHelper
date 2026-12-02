@@ -24,7 +24,7 @@ import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.mine.MiningProgressManager;
 import me.matl114.hacks.modules.move.LegacySnapRotManager;
-import me.matl114.hacks.modules.move.PlayerInputManager;
+import me.matl114.hacks.modules.move.RotationManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.ExplosionUtils;
 import me.matl114.hacks.utils.InteractUtils;
@@ -189,12 +189,12 @@ public class AntiCrystal extends BaseModule {
 
     private IndexEntry<ItemStack> findFireworks() {
         return InventoryUtils.findPlayerItem(
-                s -> s.isOf(Items.FIREWORK_ROCKET), ghostHand.get().getSearchSize(false), true, false);
+                s -> s.isOf(Items.FIREWORK_ROCKET), ghostHand.get().getSearchSize(false), false, false);
     }
 
     private IndexEntry<ItemStack> findItemFrame() {
         return InventoryUtils.findPlayerItem(
-                s -> s.getItem() instanceof ItemFrameItem, ghostHand.get().getSearchSize(false), true, false);
+                s -> s.getItem() instanceof ItemFrameItem, ghostHand.get().getSearchSize(false), false, false);
     }
 
     private IndexEntry<ItemStack> findInfBow() {
@@ -203,7 +203,7 @@ public class AntiCrystal extends BaseModule {
                         && s.get(DataComponentTypes.ENCHANTMENTS) instanceof ItemEnchantmentsComponent ench
                         && ItemStackUtils.getEnchantmentLevel(ench, Enchantments.INFINITY) > 0,
                 ghostHand.get().getSearchSize(false),
-                true,
+                false,
                 false);
     }
 
@@ -215,12 +215,12 @@ public class AntiCrystal extends BaseModule {
                         && s.get(DataComponentTypes.CHARGED_PROJECTILES) instanceof ChargedProjectilesComponent charged
                         && !charged.getProjectiles().isEmpty(),
                 ghostHand.get().getSearchSize(false),
-                true,
+                false,
                 false);
     }
 
     private boolean hasAnyArrow() {
-        return InventoryUtils.findPlayerItem(s -> s.getItem() instanceof ArrowItem, true, false) != null;
+        return InventoryUtils.findPlayerItem(s -> s.getItem() instanceof ArrowItem, false, false) != null;
     }
 
     Runnable bowCallback = null;
@@ -245,11 +245,8 @@ public class AntiCrystal extends BaseModule {
                         if (!ViaFabricPlusHooks.isSupportDupRot() && mc.player.getItemUseTime() >= ticks.get() - 1) {
                             var pitchYaw = EntityUtils.rotationToPitchYaw(
                                     targetPoint.subtract(mc.player.getEyePos()).normalize());
-                            PlayerInputManager.INSTANCE.addInputModifier(
-                                    PlayerInputManager.Modifier.empty(0)
-                                            .withPitch(pitchYaw.x)
-                                            .withYaw(pitchYaw.y),
-                                    0);
+                            RotationManager.INSTANCE.request(RotationManager.ofDirection(pitchYaw.x, pitchYaw.y)
+                                    .priority(Integer.MIN_VALUE));
                         }
                     }
                 } else {

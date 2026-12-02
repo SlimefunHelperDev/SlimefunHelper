@@ -117,7 +117,7 @@ public class SpearEnhance extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPreGameTick(), this::onPreTick);
-        registerListener(Listener.getPostGameTick(), this::updateKineticPlayerCollector);
+        registerListener(Listener.getPostTick(), this::updateKineticPlayerCollector);
         registerListener(RenderListener.getRender3DEvent(), this::onRender);
         registerListener(RenderListener.getCustomModelOverride(), this::onReplaceSpearModel);
         registerListener(Listener.getClientPlayerPostSendMovementPoint(), this::onPostTick);
@@ -333,7 +333,7 @@ public class SpearEnhance extends BaseModule {
                     }
                 }
                 // reset speed and rotation
-                LegacySnapRotManager.INSTANCE.snapAt(look, true);
+                LegacySnapRotManager.INSTANCE.requestPostRotate(look);
             }
         }
     }
@@ -361,7 +361,9 @@ public class SpearEnhance extends BaseModule {
     }
 
     public boolean onPiercing(IntSupplier seq) {
-        if (VItem.getInstance().isSpear(mc.player.getStackInHand(Hand.MAIN_HAND))
+        ItemStack stack = mc.player.getStackInHand(Hand.MAIN_HAND);
+        if ((stack.contains(DataComponentTypes.PIERCING_WEAPON)
+                        || VItem.getInstance().isSpear(stack))
                 && ViaFabricPlusHooks.getInstance().isViaEnabled()) {
             if (SupportVersion.CURRENT.isHigherOrEqualTo(21, 6)) {
                 var wrapper = ViaFabricPlusHooks.getInstance().createViaPacket();

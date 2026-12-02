@@ -197,6 +197,9 @@ public abstract class BaseModule implements ModuleListProvider {
     // this is managed by ModuleManager
     @MustBeInvokedByOverriders
     public void onCreate() {
+        if (removed) {
+            throw new IllegalStateException("Created after removed");
+        }
         registerAll();
     }
 
@@ -303,6 +306,7 @@ public abstract class BaseModule implements ModuleListProvider {
         });
         registeredConfigRefs.clear();
         registeredHotkeys.forEach(s -> s.setInputHandler(SimpleHotKey.InputHandler.EMPTY));
+        registeredHotkeys.forEach(s -> s.setKeyCodeReference(null));
         registeredHotkeys.clear();
         MainCommand.unregisterCommandBootstrap(this::isOwner);
         registerReasons.clear();
@@ -611,7 +615,9 @@ public abstract class BaseModule implements ModuleListProvider {
 
         public WrapperSettingBuilder<W> registerHotkey(SimpleHotKey.InputHandler path) {
             var re = (WrapperSettingBuilder<W>) super.registerHotkey(path);
-            this.hotkey = (SimpleHotKey) SimpleInputManager.getInstance().getHotkey(String.join(".", this.path));
+            addPost(() -> {
+                this.hotkey = (SimpleHotKey) SimpleInputManager.getInstance().getHotkey(String.join(".", this.path));
+            });
             return re;
         }
 

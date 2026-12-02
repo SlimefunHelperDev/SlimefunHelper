@@ -24,7 +24,6 @@ import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.config.WrapColor;
-import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
@@ -47,7 +46,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3i;
 import net.minecraft.world.SpawnHelper;
 
 public class AutoSlab extends BaseModule {
@@ -63,7 +61,6 @@ public class AutoSlab extends BaseModule {
     public final KeyBindRef hotkey = moduleEntry(autoPlate.addHotkey(), new MultiKeyBind(), autoPlate.addEnable())
             .build();
 
-    public List<Vec3i> blocksSeq = new ArrayList<>();
     public final EnumRef<LegalInteractMode> mode = builder(autoPlate.add("mode"), LegalInteractMode.class)
             .defaultValue(LegalInteractMode.NONE)
             .build();
@@ -78,12 +75,6 @@ public class AutoSlab extends BaseModule {
     public final IntRef mul = intBuilder(autoPlate.add("multiply"))
             .defaultValue(1)
             .validator(Configs.INT_POSITIVE)
-            .build();
-
-    public final DoubleRef range = doubleBuilder(autoPlate.add("interact-range"))
-            .defaultValue(5.0D)
-            .validator(Configs.doubleRange(0.0D, 100.0D))
-            .updateListener(s -> blocksSeq = MathUtils.create3DPointListAroundPlayer(s))
             .build();
 
     public final FlagRef slabOnly = flagBuilder(autoPlate.add("slab-only")).build();
@@ -101,11 +92,6 @@ public class AutoSlab extends BaseModule {
 
     public final FlagRef returnBlock =
             flagBuilder(autoPlate.add("ghost-hand-swap-back")).build();
-
-    public final EnumRef<GhostHandMode> preferredGhostHand = builder(
-                    autoPlate.add("preferred-ghost-hand-mode"), GhostHandMode.class)
-            .defaultValue(GhostHandMode.INV_SWAP)
-            .build();
 
     public final FlagRef swingHand = builder(autoPlate.add("swing-hand"), Boolean.class)
             .defaultValue(true)
@@ -214,9 +200,7 @@ public class AutoSlab extends BaseModule {
 
     public void refreshBlocks() {
         fillBlockPoses.clear();
-        BlockPos pos = mc.player.getBlockPos();
-        for (var re : blocksSeq) {
-            BlockPos testPos = pos.add(re);
+        for (var testPos : InteractExtra.INSTANCE.getCurrentBlocksAround(mc.player.getPos())) {
             BlockState testState = mc.world.getBlockState(testPos);
             if (testState.isAir() || testState.isLiquid() || testState.isReplaceable()) {
                 if (WorldUtils.canEntitySpawnAt(mc.world, testPos, EntityType.CREEPER)) {
@@ -252,12 +236,12 @@ public class AutoSlab extends BaseModule {
     }
 
     public void tickPlace() {
+        int initialHotbarSlot = InventoryUtils.getSelectedSlot();
         int cnt = 0;
         int multiply = ((DisablerManager.INSTANCE.isMultiRotPlaceCheckDisabled(
                         mode.get().canMultiRotPlace())))
                 ? mul.get()
                 : 1;
-        List<Runnable> stack = new ArrayList<>(multiply);
         for (var testPos : fillBlockPoses) {
             var entry = supplyItem();
             if (entry != null && entry.val().getItem() instanceof BlockItem bl) {
@@ -269,15 +253,15 @@ public class AutoSlab extends BaseModule {
                                 mc.player.getPos(), hitResult.val().getBlockPos())
                         && InteractUtils.getBlockPlacement(bl, mc.player, mc.world, hitResult.val()) != null) {
                     if (!InteractionTasks.canHandleInteract(mode.get(), hitResult.val())) break;
-                    Runnable runnable = InvExtra.INSTANCE.swapItemToHand(
-                            entry.index(), false, preferredGhostHand.get().getPreferredMode(entry.index()));
-                    if (runnable == null) break;
-                    stack.add(runnable);
+                    if (InvExtra.INSTANCE.swapItemToHotbarCache(entry.index()) == null) break;
                     boolean completed = useBlockRotate.get()
-                            ? BlockRotate.INSTANCE.handleYawDeceivePlace(
-                                    mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                            ? BlockRotate.INSTANCE
+                                    .handleYawDeceivePlace(
+                                            mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                                    .isFinished()
                             : InteractionTasks.handlePlaceMode(
-                                    mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get());
+                                            mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get())
+                                    .isFinished();
                     cnt += 1;
                     if (!completed || cnt >= multiply) {
                         break;
@@ -285,21 +269,17 @@ public class AutoSlab extends BaseModule {
                 }
             }
         }
-        if (returnBlock.get()) {
-            int size = stack.size();
-            for (var i = size - 1; i >= 0; i--) {
-                InteractionTasks.finishInteractGhostHand(mode.get(), stack.get(i));
-            }
+        if (returnBlock.get() && InventoryUtils.getSelectedSlot() != initialHotbarSlot) {
+            InvExtra.INSTANCE.pushHotbarRestoreAfterTick(initialHotbarSlot);
         }
     }
 
     public IndexEntry<ItemStack> supplyItem() {
-        return InventoryUtils.findPlayerItem(s -> isAvailable(s.getItem()), true, false);
+        return InventoryUtils.findPlayerItem(s -> isAvailable(s.getItem()), false, false);
     }
 
     public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
         ModulePreset preset = event.context.getValue();
-        preferredGhostHand.set(preset.getGhostHandMode(preferredGhostHand.get()));
         if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
         if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
         if (!preset.isOptionPreset()) {

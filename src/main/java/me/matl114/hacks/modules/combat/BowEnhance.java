@@ -19,6 +19,7 @@ import me.matl114.hacks.modules.move.RotationManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.enums.LegalServerRotMode;
+import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
@@ -28,7 +29,6 @@ import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.ColorUtils;
-import me.matl114.utils.Debug;
 import me.matl114.utils.render.RenderCollector;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
@@ -40,7 +40,6 @@ import net.minecraft.item.TridentItem;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec2f;
@@ -91,7 +90,7 @@ public class BowEnhance extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class), this::onBowAction, 999);
-        registerListener(Listener.getPostGameTick(), this::updateRenderCollector);
+        registerListener(Listener.getPostTick(), this::updateRenderCollector);
         registerListener(RenderListener.getRender3DEvent(), this::onRenderAimTarget);
         registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onModulePreset);
     }
@@ -120,10 +119,14 @@ public class BowEnhance extends BaseModule {
                 if (searchEntity) {
                     Entity entity = TargetSelector.INSTANCE.searchAimableEntity(stack.getItem() instanceof BowItem);
                     if (entity != null) {
-                        Debug.chat(Text.literal("[Bow Aim] Aim at %s"
-                                        .formatted(entity instanceof PlayerEntity player ? "player " : "entity "))
-                                .append(EntityUtils.getEntityDisplayable(entity))
-                                .formatted(Formatting.GREEN));
+                        logI18NSub(
+                                "Bow Aim",
+                                "message.module.bow-enhance.aim-at",
+                                Text.translatable(
+                                        entity instanceof PlayerEntity
+                                                ? "message.module.target-kind.player"
+                                                : "message.module.target-kind.entity"),
+                                EntityUtils.getEntityDisplayable(entity));
                         // calculate lerp by speed
                         targetEntity = entity;
                     } else {
@@ -157,7 +160,7 @@ public class BowEnhance extends BaseModule {
 
     private void updateRenderCollector() {
         targetCollector.clear();
-        if (!enable.get() || !enableAim.get() || !renderTarget.get() || mc.player == null || !mc.player.isUsingItem()) {
+        if (!enable.get() || !enableAim.get() || !renderTarget.get() || checkNull() || !mc.player.isUsingItem()) {
             return;
         }
         ItemStack itemInUse = mc.player.getActiveItem();
@@ -284,9 +287,7 @@ public class BowEnhance extends BaseModule {
                             currentPlayerPos, currentPlayerPos.add(finalMove), false, 161, true);
                     if (!tpSequence.isEmpty()) {
                         Vec2f redirectTarget = null;
-                        Debug.chat(
-                                Text.literal("[Bow TP] Projectile Velocity Simulate %.2f".formatted(finalMove.length()))
-                                        .formatted(Formatting.GREEN));
+                        logI18NSub("Bow TP", "message.module.bow-enhance.velocity-simulate", finalMove.length());
                         List<MovTasks.MovInfo> movements = new ArrayList<>();
                         int size = tpSequence.size();
                         for (int i = 0; i < size; ++i) {
@@ -300,7 +301,7 @@ public class BowEnhance extends BaseModule {
                             redirectTarget = CombatTasks.calculatePitchYawPredict(finalVelocity, finalMove, facing);
                             if (Float.isNaN(redirectTarget.x) || Float.isInfinite(redirectTarget.x)) {
                                 // unreachable target via aim
-                                Debug.chat("[Bow Aim] Arrow failed to reach the target");
+                                logI18NSub("Bow Aim", "message.module.bow-enhance.arrow-failed-to-reach");
                                 shouldResetRotation = false;
                             }
                         }
@@ -321,7 +322,7 @@ public class BowEnhance extends BaseModule {
 
                     // send packets to simulate movements
                 }
-                Debug.chat(Text.literal("[Bow TP] Projectile Velocity fail to simulate"));
+                logI18NSub("Bow TP", "message.module.bow-enhance.velocity-failed-to-simulate");
             }
         }
         if (makeAim && entity != null && entity != nowMePointingTheEntity) {
@@ -330,7 +331,7 @@ public class BowEnhance extends BaseModule {
 
             Vec2f red = CombatTasks.calculatePitchYawPredict(finalVelocity, Vec3d.ZERO, facing);
             if (Float.isNaN(red.x) || Float.isInfinite(red.x) || Float.isNaN(red.y) || Float.isInfinite(red.y)) {
-                Debug.chat("[Bow Aim] Arrow failed to reach the target");
+                logI18NSub("Bow Aim", "message.module.bow-enhance.arrow-failed-to-reach");
             } else {
                 // todo: may reset speed
                 LegacySnapRotManager.INSTANCE.snapAt(red.x, red.y, false);
@@ -345,7 +346,7 @@ public class BowEnhance extends BaseModule {
             Event<PlayerActionC2SPacket> event, @Nullable Entity entity, float initialVelocity) {
         // it is from a delayed packet, or, I can fire it without event
         if (canTp()) {
-            Debug.chat("[BowEh] Arrow Velocity Simulate not enabled in Legal Mode");
+            logI18NSub("BowEh", "message.module.bow-enhance.velocity-disabled-in-legal-mode");
         }
         if (entity == null) return;
         event.cancel();
@@ -361,12 +362,13 @@ public class BowEnhance extends BaseModule {
                             || Float.isInfinite(pitchYaw.x)
                             || Float.isNaN(pitchYaw.y)
                             || Float.isInfinite(pitchYaw.y)) {
-                        Debug.chat("[Bow Aim] Arrow failed to reach the target");
+                        logI18NSub("Bow Aim", "message.module.bow-enhance.arrow-failed-to-reach");
                         return null;
                     }
-                    return pitchYaw;
+                    return Rotation.from(pitchYaw);
                 })
-                .postTick(() -> Tasks.scheduleDelayedPre(() -> Listener.sendPacketNoEvents(delayedPacket), 0)));
+                .applyMoveFix(true)
+                .postTickTask(() -> Tasks.scheduleDelayedPre(() -> Listener.sendPacketNoEvents(delayedPacket), 0)));
     }
 
     public void bowActionInteractItem(
@@ -466,9 +468,7 @@ public class BowEnhance extends BaseModule {
                     java.util.List<Vec3d> tpSequence = MovTasks.generateTpSequence(
                             currentPlayerPos, currentPlayerPos.add(finalMove), false, 161, true);
                     if (!tpSequence.isEmpty()) {
-                        Debug.chat(
-                                Text.literal("[Bow TP] Projectile Velocity Simulate %.2f".formatted(finalMove.length()))
-                                        .formatted(Formatting.GREEN));
+                        logI18NSub("Bow TP", "message.module.bow-enhance.velocity-simulate", finalMove.length());
                         List<MovTasks.MovInfo> movements = new ArrayList<>();
                         int size = tpSequence.size();
                         for (int i = 0; i < size; ++i) {
@@ -490,13 +490,13 @@ public class BowEnhance extends BaseModule {
 
                     // send packets to simulate movements
                 }
-                Debug.chat(Text.literal("[Bow TP] Projectile Velocity fail to simulate"));
+                logI18NSub("Bow TP", "message.module.bow-enhance.velocity-failed-to-simulate");
             }
         }
         if (makeAim && entity != null && entity != nowMePointingTheEntity) {
             Vec2f red = CombatTasks.calculatePitchYawPredict(finalVelocity, mc.player.getVelocity(), facing);
             if (Float.isNaN(red.x) || Float.isInfinite(red.x) || Float.isNaN(red.y) || Float.isInfinite(red.y)) {
-                Debug.chat("[Bow Aim] Arrow failed to reach the target");
+                logI18NSub("Bow Aim", "message.module.bow-enhance.arrow-failed-to-reach");
             } else {
                 mc.interactionManager.sendSequencedPacket(mc.world, (s) -> {
                     return new PlayerInteractItemC2SPacket(mc.player.getActiveHand(), s, red.y, red.x);

@@ -114,7 +114,8 @@ public class Scaffold extends BaseModule {
         }
         try {
             return InteractionTasks.handlePlaceMode(
-                    legalMode.get(), result, offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get());
+                            legalMode.get(), result, offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                    .isFinished();
         } finally {
             InteractionTasks.finishInteractGhostHand(legalMode.get(), callback);
         }
@@ -139,7 +140,7 @@ public class Scaffold extends BaseModule {
         IndexEntry<ItemStack> stackEntry = InventoryUtils.findPlayerItem(
                 item -> availableItemBlocks.contains(item.getItem()),
                 ghostHand.get().getSearchSize(offhand.get()),
-                true,
+                false,
                 false,
                 true,
                 true);

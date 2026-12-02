@@ -1,6 +1,7 @@
 package me.matl114.hacks.utils;
 
 import java.util.function.BooleanSupplier;
+import me.matl114.gui.WidgetUtils;
 import me.matl114.hacks.modules.task.ModuleSettings;
 import me.matl114.managers.config.Config;
 import me.matl114.managers.config.FlagRef;
@@ -9,10 +10,15 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
 
+/** State checks and adapters for creating hotkey input handlers. */
 public class HotKeyUtils {
 
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
+    /**
+     * Returns whether a hotkey may run in the current screen state: no open screen is valid, while
+     * an open screen is valid only when condition hotkeys are not disabled by module settings.
+     */
     public static boolean isValidState() {
         if (mc.currentScreen == null) {
             return true;
@@ -23,16 +29,24 @@ public class HotKeyUtils {
         return true;
     }
 
+    /**
+     * Returns whether input may run outside text-entry widgets. No screen is valid; a handled screen
+     * is valid only when its focused widget is not accepting text; other screens are invalid.
+     */
     public static boolean isValidNonInputState() {
         if (mc.currentScreen == null) {
             return true;
         }
-        if (mc.currentScreen instanceof HandledScreen<?>) {
-            return true;
+        if (mc.currentScreen instanceof HandledScreen<?> handled) {
+            return !WidgetUtils.isInputing(handled.getFocused());
         }
         return false;
     }
 
+    /**
+     * Wraps a task in a handler that runs it only when {@link #isValidState()} is true. The handler
+     * returns true after running the task and false when blocked.
+     */
     public static SimpleHotKey.InputHandler wrapAsHandler(Runnable task) {
         return (ih, in) -> {
             if (isValidState()) {
@@ -43,6 +57,10 @@ public class HotKeyUtils {
         };
     }
 
+    /**
+     * Wraps a boolean task in a handler that runs it only when {@link #isValidState()} is true. A
+     * blocked handler returns false; otherwise its return value is the task's result.
+     */
     public static SimpleHotKey.InputHandler wrapAsHandler(BooleanSupplier task) {
         return (ih, in) -> {
             if (isValidState()) {
@@ -52,6 +70,7 @@ public class HotKeyUtils {
         };
     }
 
+    /** Same as {@link #wrapAsHandler(Runnable)}, using {@link #isValidNonInputState()} as the gate. */
     public static SimpleHotKey.InputHandler asNonInputHandler(Runnable task) {
         return (ih, in) -> {
             if (isValidNonInputState()) {
@@ -62,6 +81,7 @@ public class HotKeyUtils {
         };
     }
 
+    /** Same as {@link #wrapAsHandler(BooleanSupplier)}, using {@link #isValidNonInputState()} as the gate. */
     public static SimpleHotKey.InputHandler asNonInputHandler(BooleanSupplier task) {
         return (ih, in) -> {
             if (isValidNonInputState()) {
@@ -71,6 +91,7 @@ public class HotKeyUtils {
         };
     }
 
+    /** Wraps a task without a screen-state check; the handler returns true after it runs. */
     public static SimpleHotKey.InputHandler asHandler(Runnable task) {
         return (ih, in) -> {
             task.run();
@@ -78,14 +99,17 @@ public class HotKeyUtils {
         };
     }
 
+    /** Wraps a boolean task without a screen-state check; the handler returns the task's result. */
     public static SimpleHotKey.InputHandler asHandler(BooleanSupplier task) {
         return (ih, in) -> task.getAsBoolean();
     }
 
+    /** Creates a task that toggles {@code flagRef} and sends a toggle message for the joined path. */
     public static Runnable wrapFlagAsToggle(String[] path, FlagRef flagRef) {
         return wrapFlagAsToggle(String.join(".", path), flagRef);
     }
 
+    /** Creates a task that toggles {@code flagRef} and sends a toggle message for {@code path}. */
     public static Runnable wrapFlagAsToggle(String path, FlagRef flagRef) {
         return () -> {
             boolean result = !flagRef.get();
@@ -94,12 +118,22 @@ public class HotKeyUtils {
         };
     }
 
+    /**
+     * Resolves a boolean config flag at {@code path} and returns a task that toggles it and sends
+     * the corresponding toggle message. The varargs path segments are joined with dots.
+     */
     public static Runnable getToggleTask(Config config, String... path) {
         String commonPath = String.join(".", path);
         var flag = config.getBoolean(path);
         return HotKeyUtils.wrapFlagAsToggle(commonPath, flag);
     }
 
+    /**
+     * Creates a hotkey handler for toggling the config flag at {@code path}. It requires a player
+     * and a valid screen state; after toggling, it returns the configured
+     * {@code toggleKeysStopVanilla} value. Throws {@link IllegalArgumentException} if the flag is
+     * absent.
+     */
     public static SimpleHotKey.InputHandler getToggleHandler(Config config, String... path) {
         String commonPath = String.join(".", path);
         var flag = config.getBoolean(path);

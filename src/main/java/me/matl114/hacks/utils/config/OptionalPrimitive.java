@@ -9,10 +9,7 @@ import lombok.Getter;
 import lombok.With;
 import me.matl114.gui.basic.DynamicContentWidget;
 import me.matl114.gui.basic.SubScreenWidget;
-import me.matl114.managers.config.ConfigEnum;
-import me.matl114.managers.config.NBTParsable;
-import me.matl114.managers.config.NBTType;
-import me.matl114.managers.config.Ref;
+import me.matl114.managers.config.*;
 import me.matl114.utils.config.PairLikeFactory;
 import me.matl114.utils.config.kv.TypeConvertAttrKeyValue;
 
@@ -115,13 +112,26 @@ public class OptionalPrimitive<T> implements NBTParsable<OptionalPrimitive<T>> {
 
     @Override
     public boolean isSameType(NBTParsable<?> type) {
-        return type instanceof OptionalPrimitive<?> optional && this.type == optional.type;
+        return type instanceof OptionalPrimitive<?> optional
+                && this.type == optional.type
+                && isSameValueType(optional.value);
+    }
+
+    public boolean isSameValueType(Object value) {
+        return this.value instanceof NBTParsable<?> parsable
+                ? (value instanceof NBTParsable<?> parsable2 && parsable.isSameType(parsable2))
+                : this.value.getClass() == value.getClass();
     }
 
     @Override
     public <W> Optional<OptionalPrimitive<T>> tryTypeConvert(Ref<W> ref) {
+        if (ref instanceof FlagRef flag) {
+            return Optional.of(this.withPresent(flag.get()));
+        }
         var optional = Primitive.convertPrimitives(ref);
-        if (optional.isPresent() && optional.get().valueType() == this.type) {
+        if (optional.isPresent()
+                && optional.get().valueType() == this.type
+                && isSameValueType(optional.get().value())) {
             return Optional.ofNullable(this.withValue((T) optional.get().value()));
         }
         return Optional.empty();

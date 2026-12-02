@@ -122,7 +122,8 @@ public class WrapEnum<T extends ConfigEnum> implements NBTParsable<WrapEnum<T>> 
                                         dy);
 
                     } else {
-                        throw new IllegalStateException("Access to a config enum instance before it is registered");
+                        throw new IllegalStateException(
+                                "Access to a config enum instance before it is registered: " + wrapEnum.type);
                     }
                 },
                 WrapperFactory.of(WrapEnum::new, WrapEnum::asString),
@@ -141,6 +142,11 @@ public class WrapEnum<T extends ConfigEnum> implements NBTParsable<WrapEnum<T>> 
             return false;
         }
         return Objects.equals(wrap.type, type) && Objects.equals(wrap.valueString, valueString);
+    }
+
+    @Override
+    public boolean isSameType(NBTParsable<?> type) {
+        return type instanceof WrapEnum<?> enum2 && Objects.equals(enum2.type, this.type);
     }
 
     @Override

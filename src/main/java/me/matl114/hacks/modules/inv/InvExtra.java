@@ -6,8 +6,9 @@ import me.matl114.accessors.access.HandledScreenAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.PacketManager;
 import me.matl114.events.impl.SlotClickAction;
+import me.matl114.events.impl.UseItem;
+import me.matl114.events.impl.UseItemOnBlock;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.api.BaseModule;
@@ -23,10 +24,10 @@ import me.matl114.managers.TaskManagers;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.DoubleRef;
 import me.matl114.managers.config.FlagRef;
+import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.KeyCode;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ScreenUtils;
 import me.matl114.utils.collections.Point;
@@ -34,19 +35,26 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.ClientTickEndC2SPacket;
+import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
+import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
+import net.minecraft.util.Hand;
 
 public class InvExtra extends BaseModule {
+    private static final int HOTBAR_ITEM_USAGE_WINDOW_SIZE = 27;
     public static InvExtra INSTANCE;
     private final Deque<Runnable> postTickGhostHandCallbacks = new ArrayDeque<>();
     private final Deque<Runnable> nextTickGhostHandCallbacks = new ArrayDeque<>();
+    private final Deque<Item> hotbarItemUsageWindow = new ArrayDeque<>(HOTBAR_ITEM_USAGE_WINDOW_SIZE);
+    private final Map<Item, Integer> hotbarItemUsageCounts = new HashMap<>();
+    private int lastInvPacketTicks;
     public final ModulePath inventory = makePath(Configs.INV_CONFIG, "inventory");
 
     public InvExtra() {
@@ -58,6 +66,17 @@ public class InvExtra extends BaseModule {
             .defaultValue(40.0D)
             .validator(Configs.doubleRange(0.0, 1000.0))
             .build();
+
+    public final IntRef invPacketDelayLimitor =
+            intBuilder(inventory.add("packet-delay-limitor")).defaultValue(0).build();
+
+    public int getInventoryPacketDelay() {
+        return Math.max(0, lastInvPacketTicks + invPacketDelayLimitor.get() - Tasks.getTick());
+    }
+
+    public void markInventory() {
+        lastInvPacketTicks = Tasks.getTick();
+    }
 
     public final FlagRef invGrimFix =
             flagBuilder(inventory.add("move-click-grim-fix")).build();
@@ -83,14 +102,20 @@ public class InvExtra extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPreClickSlot(), this::onClickSlot);
         registerListener(Listener.getPacketPoint().getChannel(CloseHandledScreenC2SPacket.class), this::onCloseScreen);
-        registerListener(
-                Listener.getPacketPoint().getChannel(ClientTickEndC2SPacket.class),
-                this::onClientTickEnd,
-                Integer.MAX_VALUE);
+        registerListener(Listener.getPacketPoint().getChannel(InventoryS2CPacket.class), event -> {
+            if (event.context.syncId() != 0) {
+                markInventory();
+            }
+        });
+        registerListener(Listener.getPostGameTick(), this::onClientTickEnd, Integer.MAX_VALUE);
+        registerListener(Listener.getPostTick(), this::onClientPostTickEnd, Integer.MIN_VALUE);
         registerListener(Listener.getPreTick(), this::onNewTick, Integer.MIN_VALUE + 11);
+        registerListener(Listener.getPostPlayerUseItem(), this::onPostUseItem);
+        registerListener(Listener.getPostPlayerUseItemOnBlock(), this::onPostUseItemOnBlock);
         registerListener(Listener.getServerLeavePoint(), event -> {
             postTickGhostHandCallbacks.clear();
             nextTickGhostHandCallbacks.clear();
+            resetHotbarItemUsageWindow();
         });
         TaskManagers.getToggleManager().register(TaskManagers.PREFIX_BUTTON_TOGGLE + "." + "keep-inv", enableKeepInv);
         TaskManagers.getTaskManager().register(TaskManagers.PREFIX_BUTTON_TASKS + "." + CLEAR_KEEP, this::clearKeep);
@@ -125,20 +150,14 @@ public class InvExtra extends BaseModule {
     }
 
     public void clearKeepedInventory() {
-        ClientPlayerEntity player = mc.player;
-        if (player == null) {
-            return;
-        }
-        int syncId = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player).syncId;
-        mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(syncId));
-        player.closeScreen();
+        InventoryManager.INSTANCE.closeServerScreen();
     }
 
     List<Runnable> inventoryCallbacks = new ArrayList<>();
     List<Integer> hotBarCallbacks = new ArrayList<>();
+    List<Runnable> invPostTickCallbacks = List.of();
 
-    private void onClientTickEnd(Event<ClientTickEndC2SPacket> event) {
-        if (event.isCancelled()) return;
+    private void onClientTickEnd() {
         // Movement-post actions may add inventory callbacks during this packet's post-schedule phase.
         duringCallback = true;
         try {
@@ -150,12 +169,7 @@ public class InvExtra extends BaseModule {
             try {
                 MovTasks.getMovExtra().sendSprintPacketsForInventoryAction();
                 List<Runnable> inventoryTasks = new ArrayList<>(inventoryCallbacks);
-                PacketManager.schedulePostScheduleCallback(event.context, () -> {
-                    for (Runnable r : inventoryTasks) {
-                        r.run();
-                    }
-                });
-
+                invPostTickCallbacks = inventoryTasks;
             } finally {
                 inventoryCallbacks.clear();
             }
@@ -163,13 +177,23 @@ public class InvExtra extends BaseModule {
         if (!hotBarCallbacks.isEmpty()) {
             try {
                 int lastSelected = hotBarCallbacks.getLast();
-                mc.player.getInventory().setSelectedSlot(lastSelected);
+                InventoryUtils.setSelectedSlot(lastSelected);
                 PostManager.INSTANCE.addNextTransactionAction((ch2) -> {
                     PlayerInteractionAccess.of(mc.interactionManager).syncSelectedHotbar(lastSelected);
                 });
             } finally {
                 hotBarCallbacks.clear();
             }
+        }
+    }
+
+    private void onClientPostTickEnd() {
+        try {
+            for (var runnable : invPostTickCallbacks) {
+                runnable.run();
+            }
+        } finally {
+            invPostTickCallbacks = List.of();
         }
     }
 
@@ -196,6 +220,15 @@ public class InvExtra extends BaseModule {
             return true;
         }
         return false;
+    }
+
+    public void pushHotbarRestoreAfterTick(int hotbarSlot) {
+        if (hotbarSlot < 0 || hotbarSlot >= 9) return;
+        pushPostTickGhostHandCallback(() -> {
+            if (mc.player != null) {
+                PlayerInteractionAccess.of(mc.interactionManager).syncSelectedHotbar(hotbarSlot);
+            }
+        });
     }
 
     public boolean pushNextTickGhostHandCallback(Runnable runnable) {
@@ -284,6 +317,28 @@ public class InvExtra extends BaseModule {
         return swapInventoryIndexToHand(hand);
     }
 
+    public Runnable swapInventoryToHand(int itemIndex, int hotbarIndex) {
+        if (mc.player == null
+                || hotbarIndex < 0
+                || hotbarIndex >= 9
+                || itemIndex < 0
+                || itemIndex >= InventoryUtils.getPlayerInvSize()) return null;
+        if (itemIndex == hotbarIndex) return Runnables.doNothing();
+        ScreenHandler handler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+        OptionalInt slotIndex = handler.getSlotIndex(mc.player.getInventory(), itemIndex);
+        if (slotIndex.isEmpty() || slotIndex.getAsInt() < 0) return null;
+        MovTasks.getMovExtra().sendPacketsForInventoryAction();
+        mc.interactionManager.clickSlot(
+                handler.syncId, slotIndex.getAsInt(), hotbarIndex, SlotActionType.SWAP, mc.player);
+        return wrapInvTask(() -> {
+            ScreenHandler currentHandler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+            currentHandler
+                    .getSlotIndex(mc.player.getInventory(), itemIndex)
+                    .ifPresent(index -> mc.interactionManager.clickSlot(
+                            currentHandler.syncId, index, hotbarIndex, SlotActionType.SWAP, mc.player));
+        });
+    }
+
     public Runnable swapItemToHand(int hand, boolean offhand, GhostHandMode mode) {
         if (offhand) {
             return swapInventoryIndexToOffhand(hand);
@@ -294,7 +349,89 @@ public class InvExtra extends BaseModule {
         return switch (mode) {
             case INV_SWAP, INV_CLICK -> swapInventoryIndexToHand(hand);
             case HOT_BAR_ONLY -> swapInventoryHotBar(hand);
+            case HOT_BAR_CACHED -> swapItemToHotbarCache(hand);
         };
+    }
+
+    public Runnable swapItemToHotbarCache(int inventoryIndex) {
+        if (mc.player == null || inventoryIndex < 0) return null;
+
+        if (inventoryIndex < 9) {
+            return swapInventoryHotBar(inventoryIndex);
+        }
+        ItemStack currentStack = mc.player.getInventory().getStack(inventoryIndex);
+        // use inv for tools
+        if (isToolsForHotbar(currentStack)) {
+            return swapInventoryIndexToHand(inventoryIndex);
+        }
+        // swap it to cache slots for non-tools
+        int hotbarSlot = findHotbarCacheSlot();
+        if (hotbarSlot < 0 || hotbarSlot >= 9) {
+            return swapInventoryIndexToHand(inventoryIndex);
+        }
+        if (swapInventoryToHand(inventoryIndex, hotbarSlot) == null) return null;
+        return swapInventoryHotBar(hotbarSlot);
+    }
+
+    private boolean isToolsForHotbar(ItemStack stack) {
+        if (stack.get(DataComponentTypes.MAX_DAMAGE) != null || stack.isOf(Items.TOTEM_OF_UNDYING)) {
+            return true;
+        }
+        return false;
+    }
+
+    private int findHotbarCacheSlot() {
+        PlayerInventory playerInventory = mc.player.getInventory();
+        for (int slot = 0; slot < 9; slot++) {
+            if (playerInventory.getStack(slot).isEmpty()) {
+                return slot;
+            }
+        }
+        Set<Item> seenItems = new HashSet<>();
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = playerInventory.getStack(slot);
+            if (!isToolsForHotbar(stack) && !seenItems.add(stack.getItem())) {
+                return slot;
+            }
+        }
+        int leastUsedSlot = -1;
+        int leastUsage = Integer.MAX_VALUE;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = playerInventory.getStack(slot);
+            if (isToolsForHotbar(stack)) {
+                continue;
+            }
+            int usage = hotbarItemUsageCounts.getOrDefault(stack.getItem(), 0);
+            if (usage < leastUsage) {
+                leastUsedSlot = slot;
+                leastUsage = usage;
+            }
+        }
+        return leastUsedSlot;
+    }
+
+    private void onPostUseItemOnBlock(Event<UseItemOnBlock> event) {
+        recordMainHandUse(event.context.hand(), event.context.handItem());
+    }
+
+    private void onPostUseItem(Event<UseItem> event) {
+        recordMainHandUse(event.context.hand(), event.context.handItem());
+    }
+
+    private void recordMainHandUse(Hand hand, ItemStack stack) {
+        if (mc.player == null || hand != Hand.MAIN_HAND || stack.isEmpty()) return;
+        Item item = stack.getItem();
+        if (hotbarItemUsageWindow.size() == HOTBAR_ITEM_USAGE_WINDOW_SIZE) {
+            Item evicted = hotbarItemUsageWindow.removeFirst();
+            hotbarItemUsageCounts.computeIfPresent(evicted, (ignored, count) -> count == 1 ? null : count - 1);
+        }
+        hotbarItemUsageWindow.addLast(item);
+        hotbarItemUsageCounts.merge(item, 1, Integer::sum);
+    }
+
+    private void resetHotbarItemUsageWindow() {
+        hotbarItemUsageWindow.clear();
+        hotbarItemUsageCounts.clear();
     }
 
     private Runnable swapInventoryIndexToHand(int hand) {
@@ -307,27 +444,54 @@ public class InvExtra extends BaseModule {
             //                };
             //            } else {
             ScreenHandler handler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
-            OptionalInt slotIndex = handler.getSlotIndex(mc.player.getInventory(), hand);
-            if (slotIndex.isPresent()) {
-                int swapped = slotIndex.getAsInt();
-                if (swapped >= 0) {
-                    MovTasks.getMovExtra().sendPacketsForInventoryAction();
-                    mc.interactionManager.clickSlot(handler.syncId, swapped, selected, SlotActionType.SWAP, mc.player);
-                    return wrapInvTask(() -> {
-                        ScreenHandler handler2 = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
-                        OptionalInt slotIndex2 = handler2.getSlotIndex(mc.player.getInventory(), hand);
-                        if (slotIndex2.isPresent()) {
-                            int swapped2 = slotIndex2.getAsInt();
-                            mc.interactionManager.clickSlot(
-                                    handler2.syncId, swapped2, selected, SlotActionType.SWAP, mc.player);
-                        }
-                    });
+            // optimize: can swap with 40 even when open other screen
+            if (hand == 40) {
+                OptionalInt slotIndex = handler.getSlotIndex(mc.player.getInventory(), selected);
+                if (slotIndex.isPresent()) {
+                    int swapped = slotIndex.getAsInt();
+                    if (swapped >= 0) {
+                        MovTasks.getMovExtra().sendPacketsForInventoryAction();
+                        mc.interactionManager.clickSlot(handler.syncId, swapped, hand, SlotActionType.SWAP, mc.player);
+                        return wrapInvTask(() -> {
+                            ScreenHandler handler2 = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+                            OptionalInt slotIndex2 = handler2.getSlotIndex(mc.player.getInventory(), selected);
+                            if (slotIndex2.isPresent()) {
+                                int swapped2 = slotIndex2.getAsInt();
+                                mc.interactionManager.clickSlot(
+                                        handler2.syncId, swapped2, hand, SlotActionType.SWAP, mc.player);
+                            }
+                        });
+                    } else {
+                        return null;
+                    }
                 } else {
                     return null;
                 }
             } else {
-                return null;
+                OptionalInt slotIndex = handler.getSlotIndex(mc.player.getInventory(), hand);
+                if (slotIndex.isPresent()) {
+                    int swapped = slotIndex.getAsInt();
+                    if (swapped >= 0) {
+                        MovTasks.getMovExtra().sendPacketsForInventoryAction();
+                        mc.interactionManager.clickSlot(
+                                handler.syncId, swapped, selected, SlotActionType.SWAP, mc.player);
+                        return wrapInvTask(() -> {
+                            ScreenHandler handler2 = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+                            OptionalInt slotIndex2 = handler2.getSlotIndex(mc.player.getInventory(), hand);
+                            if (slotIndex2.isPresent()) {
+                                int swapped2 = slotIndex2.getAsInt();
+                                mc.interactionManager.clickSlot(
+                                        handler2.syncId, swapped2, selected, SlotActionType.SWAP, mc.player);
+                            }
+                        });
+                    } else {
+                        return null;
+                    }
+                } else {
+                    return null;
+                }
             }
+
             // }
         }
         return Runnables.doNothing();
@@ -445,7 +609,7 @@ public class InvExtra extends BaseModule {
 
     public void mergeScreenSlotTo(int from, int to) {
         if (from == to) return;
-        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var handler = InvTasks.getCurrentHandler();
         var slots = handler.slots;
         if (slots.size() <= from || slots.size() <= to) {
             return;
@@ -522,7 +686,7 @@ public class InvExtra extends BaseModule {
             if (slot != null) {
                 if (slot.inventory instanceof PlayerInventory) {
                     if (slot.getIndex() >= 36) {
-                        Debug.chat("Invalid slot for player Inventory", slot.getIndex());
+                        logI18N("message.module.inv-extra.invalid-player-slot", slot.getIndex());
                     } else {
                         if (ViaFabricPlusHooks.getInstance().isViaEnabled()
                                 && ViaFabricPlusHooks.getInstance()
@@ -534,16 +698,17 @@ public class InvExtra extends BaseModule {
                                     ViaProtocols.V1_21_2_TO_1_21_4, "pick_item".toUpperCase(Locale.ROOT));
                             wrapper.write("VAR_INT", slot.getIndex());
                             wrapper.scheduleSendToServer(ViaProtocols.V1_21_2_TO_1_21_4, true);
-                            Debug.chat("run pickup");
+                            logI18N("message.module.inv-extra.pickup-sent");
                         } else {
-                            Debug.chat("No Longer support this feat in version "
-                                    + ViaFabricPlusHooks.getInstance().getCurrentVersion());
+                            logI18N(
+                                    "message.module.inv-extra.unsupported-pickup-version",
+                                    ViaFabricPlusHooks.getInstance().getCurrentVersion());
                         }
                         // mc.interactionManager.pickFromInventory(slot.getIndex());
                     }
                     return true;
                 } else {
-                    Debug.chat("Invalid slot outside player Inventory");
+                    logI18N("message.module.inv-extra.invalid-outside-player-inventory");
                 }
             }
         }
@@ -554,7 +719,7 @@ public class InvExtra extends BaseModule {
         ClientPlayerEntity player = MinecraftClient.getInstance().player;
         if (player != null) {
             clearKeepedInventory();
-            Debug.chat(Text.literal("已清除界面历史记录"));
+            logI18N("message.module.inv-extra.history-cleared");
         }
     }
 
