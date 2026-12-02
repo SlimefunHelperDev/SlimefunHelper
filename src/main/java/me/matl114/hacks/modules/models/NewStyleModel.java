@@ -3,6 +3,7 @@ package me.matl114.hacks.modules.models;
 import java.util.*;
 import me.matl114.events.Event;
 import me.matl114.events.RenderListener;
+import me.matl114.events.impl.ItemModel;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.managers.Configs;
@@ -10,8 +11,6 @@ import me.matl114.managers.config.FlagRef;
 import me.matl114.utils.Debug;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.ResourceUtils;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.item.Item;
@@ -55,11 +54,11 @@ public class NewStyleModel extends BaseModule {
         registerListener(RenderListener.getAsyncItemModelSupply(), this::onModelSupply);
     }
 
-    private Map<Identifier, Optional<BakedModel>> cache = new HashMap<>();
+    private Map<Identifier, Optional<ItemModel>> cache = new HashMap<>();
 
-    private Map<Item, Optional<BakedModel>> cacheItem = new HashMap<>();
+    private Map<Item, Optional<ItemModel>> cacheItem = new HashMap<>();
 
-    public void onModelOverride(Event<BakedModel> event) {
+    public void onModelOverride(Event<ItemModel> event) {
         if (event.context != null) return;
         ItemStack item = event.getArgs(0);
         if (enableEnchant.get()) {
@@ -86,7 +85,8 @@ public class NewStyleModel extends BaseModule {
                                                         NAMESPACE, MODEL_PATH + identifier2.getPath() + OVER_MAX_VALUE)
                                                 : new Identifier(
                                                         NAMESPACE, MODEL_PATH + identifier2.getPath() + "_" + level))));
-                        Optional<BakedModel> modelId = cache.computeIfAbsent(id, RenderListener::getModModel);
+                        Optional<ItemModel> modelId = cache.computeIfAbsent(
+                                id, key -> Optional.ofNullable(RenderListener.getCustomModelOf(key)));
                         modelId.ifPresent(event::context);
                     }
                 }
@@ -119,7 +119,7 @@ public class NewStyleModel extends BaseModule {
             Identifier id = new Identifier(
                     NAMESPACE,
                     PATH_OF_NEW_VERSION + "/" + Registries.ITEM.getId(item).getPath());
-            Optional<BakedModel> modelId = RenderListener.getModModel(id);
+            Optional<ItemModel> modelId = Optional.ofNullable(RenderListener.getCustomModelOf(id));
             if (modelId.isPresent()) {
                 cacheItem.put(item, modelId);
                 Debug.info("Loading new-version model", id);
@@ -141,5 +141,5 @@ public class NewStyleModel extends BaseModule {
         return ItemStackUtils.getCustomDataReadOnly(stack).contains(PATH_OF_NEW_VERSION);
     }
 
-    public final Map<Item, ModelIdentifier> NEW_VERSION_ITEMS = new HashMap<>();
+    public final Map<Item, Identifier> NEW_VERSION_ITEMS = new HashMap<>();
 }

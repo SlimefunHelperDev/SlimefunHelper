@@ -16,12 +16,12 @@ import me.matl114.bukkit.BukkitItemStackUtils;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
+import me.matl114.events.impl.ItemModel;
 import me.matl114.events.model.GuiModel;
 import me.matl114.gui.presets.single.RegistryDisplays;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.models.NewStyleModel;
-import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.ConfigEnum;
@@ -33,10 +33,11 @@ import me.matl114.utils.RegistryUtils;
 import me.matl114.utils.ResourceUtils;
 import me.matl114.utils.inventory.ItemStackSample;
 import me.matl114.versioned.api.VItem;
-import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.block.SpawnerBlock;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ChargedProjectilesComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
+import net.minecraft.component.type.NbtComponent;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.component.type.SuspiciousStewEffectsComponent;
 import net.minecraft.enchantment.Enchantment;
@@ -265,13 +266,52 @@ public class ItemDisplay extends BaseModule {
     public void onContainerSpawner(Event<List<GuiModel>> event) {
         if (infoDisplay.get()) {
             ItemStack stack = event.getArgs(0);
-            EntityType<?> typed = EntityUtils.getStoredEntityType(stack);
+            EntityType<?> typed = getStoredEntityType(stack);
             if (typed != null) {
                 ItemStack render = getRenderingEntityContent(typed);
                 if (render != null) {
                     event.context().add(GuiModel.of(render));
                 }
             }
+        }
+    }
+
+    public static EntityType<?> getStoredEntityType(ItemStack stack) {
+        if (stack != null
+                && stack.getItem() instanceof BlockItem block
+                && block.getBlock() instanceof SpawnerBlock spawner
+                && ItemStackUtils.hasInPatch(stack, DataComponentTypes.BLOCK_ENTITY_DATA)) {
+            NbtComponent component = ItemStackUtils.getInPatch(stack, DataComponentTypes.BLOCK_ENTITY_DATA);
+            return getSpawnerEntityType(component.copyNbt());
+        }
+        return null;
+    }
+
+    public static EntityType<?> getSpawnerEntityType(NbtCompound spawnerCompound) {
+        return spawnerCompound == null
+                ? null
+                : Registries.ENTITY_TYPE
+                        .getOrEmpty(getSpawnedEntityId(spawnerCompound, "SpawnData"))
+                        .orElse(null);
+    }
+
+    public static Identifier getSpawnedEntityId(NbtCompound nbt, String spawnDataKey) {
+        if (nbt.contains(spawnDataKey)) {
+            if (nbt.get(spawnDataKey) instanceof NbtCompound cp1) {
+                if (cp1.get("entity") instanceof NbtCompound cp2) {
+                    if (cp2.get("id") instanceof NbtString nbt3) {
+                        String string = nbt3.asString();
+                        if (string != null && !string.isEmpty()) {
+                            return Identifier.tryParse(string);
+                        }
+                    }
+                }
+            }
+
+            return null;
+        } else {
+
+            return null;
         }
     }
     // TODO: add shulker storage display
@@ -496,7 +536,7 @@ public class ItemDisplay extends BaseModule {
         }
     }
 
-    public void onGceChickenModel(Event<BakedModel> bakedModelEvent) {
+    public void onGceChickenModel(Event<ItemModel> bakedModelEvent) {
         if (bakedModelEvent.context() != null) return;
         if (infoDisplay.get()) {
             ItemStack stack = bakedModelEvent.getArgs(0);

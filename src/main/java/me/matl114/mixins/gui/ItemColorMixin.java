@@ -1,6 +1,6 @@
 package me.matl114.mixins.gui;
 
-import me.matl114.hacks.ModelTasks;
+import me.matl114.hacks.ResourceTasks;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.color.item.ItemColorProvider;
@@ -25,7 +25,7 @@ public abstract class ItemColorMixin {
     private static void injectColorProvider2(Args args) {
         ItemColorProvider provider = args.get(0);
         args.set(0, (ItemColorProvider) ((stack, tintIndex) -> {
-            int injectResult = ModelTasks.getNewStyleModel().shouldEnableNewStyle(stack) ? -1 : -999;
+            int injectResult = ResourceTasks.getNewStyleModel().shouldEnableNewStyle(stack) ? -1 : -999;
             if (injectResult != -999) return injectResult;
             return provider.getColor(stack, tintIndex);
         }));

@@ -9,6 +9,7 @@ import me.matl114.events.annotations.ExtraArgs;
 import me.matl114.events.annotations.Modifiable;
 import me.matl114.events.channels.EventChannel;
 import me.matl114.events.channels.EventChannelDispatcher;
+import me.matl114.events.impl.ItemModel;
 import me.matl114.events.impl.Render2D;
 import me.matl114.events.impl.Render3D;
 import me.matl114.events.impl.RenderScreen;
@@ -20,6 +21,7 @@ import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.sound.SoundManager;
 import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
@@ -47,37 +49,31 @@ public class RenderListener {
     @ExtraArgs(
             value = {ItemStack.class},
             names = {"originalItemStack"})
-    private static final EventChannel<BakedModel> customModelOverride = new EventChannel<>();
+    private static final EventChannel<ItemModel> customModelOverride = new EventChannel<>();
 
-    public static ModelIdentifier wrapAsModModel(Identifier id) {
+    private static ModelIdentifier wrapAsModModel(Identifier id) {
         return new ModelIdentifier(id, RESOURCE_SPECIAL_VARIANT);
     }
 
-    public static Optional<BakedModel> getModModel(Identifier id) {
-        return Optional.ofNullable(getModelOf(wrapAsModModel(id)));
-    }
-
-    public static Optional<BakedModel> getOptionalModelOf(ModelIdentifier id) {
+    public static Optional<ItemModel> getModModel(Identifier id) {
         return Optional.ofNullable(getModelOf(id));
     }
 
-    public static BakedModel getModelOf(ModelIdentifier modeled) {
-        BakedModel model;
-        model = mc.getBakedModelManager().getModel(modeled);
-        if (model == null || model == mc.getBakedModelManager().getMissingModel()) {
-            return getCustomModelOf(modeled.id());
-        } else {
-            return model;
-        }
+    public static Optional<ItemModel> getOptionalModelOf(Identifier id) {
+        return Optional.ofNullable(getModelOf(id));
     }
 
-    public static BakedModel getCustomModelOf(Identifier identifier) {
-        BakedModel model = mc.getBakedModelManager().getModel(identifier);
+    public static ItemModel getModelOf(Identifier id) {
+        BakedModel model = mc.getBakedModelManager().getModel(wrapAsModModel(id));
         if (model == null || model == mc.getBakedModelManager().getMissingModel()) {
             return null;
         } else {
-            return model;
+            return new ItemModel(model);
         }
+    }
+
+    public static ItemModel getCustomModelOf(Identifier identifier) {
+        return getModelOf(identifier);
     }
 
     public static final String RESOURCE_SPECIAL_VARIANT = "fabric_resource";
@@ -144,6 +140,14 @@ public class RenderListener {
     @Getter
     @Broadcast
     private static final EventChannel<ResourceManager> resourceReload = new EventChannel<>();
+
+    @Getter
+    @Broadcast
+    private static final EventChannel<SoundManager> soundApply = new EventChannel<>();
+
+    public static void onSoundApply(SoundManager manager) {
+        soundApply.handleValue(new Event<>(manager, false, false));
+    }
 
     @Getter
     @Broadcast

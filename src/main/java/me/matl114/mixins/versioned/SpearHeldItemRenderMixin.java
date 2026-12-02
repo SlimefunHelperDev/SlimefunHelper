@@ -55,7 +55,7 @@ public abstract class SpearHeldItemRenderMixin {
                 if (id != null) {
                     var model2 = RenderListener.getCustomModelOf(id);
                     if (model2 != null) {
-                        modelRef.set(model2);
+                        modelRef.set(model2.itemModel());
                     }
                 }
             }

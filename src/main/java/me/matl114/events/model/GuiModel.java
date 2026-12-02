@@ -59,7 +59,8 @@ public interface GuiModel {
 
     public static GuiModel of(Identifier id) {
         if (id == null) return EMPTY;
-        return of(RenderListener.getCustomModelOf(id));
+        var model = RenderListener.getCustomModelOf(id);
+        return model == null ? EMPTY : of(model.itemModel());
     }
 
     public static GuiModel ofSprite(Sprite sprite) {
