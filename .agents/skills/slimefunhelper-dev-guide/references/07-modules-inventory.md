@@ -71,7 +71,7 @@
   });
   ```
 
-## 4. 界面状态判定常见误区
+## 4. 常见误区
 
 1. **`mc.currentScreen != null` 并不代表服务端界面已打开**：
    - `mc.currentScreen` 可能是纯**客户端侧界面**，此时服务端并未打开任何容器；
@@ -86,4 +86,5 @@
      （也可比较两者的 `.syncId`）。
 3. **跨 Tick 延迟回调切勿缓存旧结果而不二次校验**：
    - 经由 `InvTasks.getClickExecutor().execute(...)` 延后到后续 Tick 执行时，必须重新核对 `InvTasks.getCurrentHandler() == handler`，避免容器已切换或关闭后错点自身背包。
+4. **获取当前选中的快捷栏槽位**：使用 `InventoryUtils.getSelectedSlot()`，替代 `mc.player.getInventory().getSelectedSlot()`。
 
