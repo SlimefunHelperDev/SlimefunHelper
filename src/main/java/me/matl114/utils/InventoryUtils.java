@@ -613,7 +613,7 @@ public class InventoryUtils {
             Predicate<Slot> predicate, boolean acceptEmpty, boolean includeCraft) {
         var handler = mc.player.playerScreenHandler;
         var serverHandler = PlayerEntityAccess.of(mc.player).getCurrentServerHandler();
-        if (serverHandler.syncId == handler.syncId) {
+        if (serverHandler == handler) {
             if (includeCraft) {
                 for (var i = 1; i < 5; ++i) {
                     var slot = handler.slots.get(i);
@@ -628,7 +628,7 @@ public class InventoryUtils {
         for (var i = 0; i < getPlayerInvSize(); ++i) {
             OptionalInt slotIndex = serverHandler.getSlotIndex(pinv, i);
             if (slotIndex.isPresent()) {
-                var slot = handler.slots.get(slotIndex.getAsInt());
+                var slot = serverHandler.slots.get(slotIndex.getAsInt());
                 if (!acceptEmpty && slot.getStack().isEmpty()) continue;
                 if (predicate.test(slot)) {
                     return new IndexEntry<>(slotIndex.getAsInt(), slot);
