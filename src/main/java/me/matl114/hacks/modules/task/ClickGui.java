@@ -533,6 +533,7 @@ public class ClickGui extends BaseModule {
         selections.put("BaseSettings", (width, height) -> createBaseSettings(width, height, meta));
         selections.put("GuiSettings", (width, height) -> createGuiSettings(width, height, meta));
         selections.put("Font", (width, height) -> createFontSettings(width, height, meta));
+        selections.put("Resources", (width, height) -> createResourcesSettings(width, height, meta));
         selections.put("Config", (width, height) -> createConfig(meta, width, height));
         if (BaritoneHooks.getInstance().isBaritoneAPISupported()) {
             selections.put("Baritone", (width, height) -> createBaritoneScreen(width, height, meta));
@@ -552,6 +553,11 @@ public class ClickGui extends BaseModule {
 
     public DrawableWidget createFontSettings(int width, int height, ClickGuiMetaData metaData) {
         DrawableWidget widget = createBaseModuleConfigurateScreen(MainTasks.getTextFont(), metaData);
+        return WidgetUtils.createCenterScreenWidget(widget, width, height);
+    }
+
+    public DrawableWidget createResourcesSettings(int width, int height, ClickGuiMetaData metaData) {
+        DrawableWidget widget = createBaseModuleConfigurateScreen(MainTasks.getCustomResources(), metaData);
         return WidgetUtils.createCenterScreenWidget(widget, width, height);
     }
 

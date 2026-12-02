@@ -59,6 +59,7 @@
 		"events.RecipeBookScreenEvents",
 		"events.ScreenEvents",
 		"events.SoundSystemEvents",
+		"events.SoundManagerEvents",
 		"events.TagPacketSerializerEvents",
 		"events.TrackedPositionEvents",
 		"events.WorldChunkEvents",

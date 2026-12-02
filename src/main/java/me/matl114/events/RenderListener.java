@@ -20,6 +20,7 @@ import me.matl114.utils.Debug;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.Particle;
+import net.minecraft.client.sound.SoundManager;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
@@ -133,6 +134,14 @@ public class RenderListener {
     @Getter
     @Broadcast
     private static final EventChannel<ResourceManager> resourceReload = new EventChannel<>();
+
+    @Getter
+    @Broadcast
+    private static final EventChannel<SoundManager> soundApply = new EventChannel<>();
+
+    public static void onSoundApply(SoundManager manager) {
+        soundApply.handleValue(new Event<>(manager, false, false));
+    }
 
     @Getter
     @Broadcast
