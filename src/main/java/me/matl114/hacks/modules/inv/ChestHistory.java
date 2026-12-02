@@ -363,10 +363,12 @@ public class ChestHistory extends BaseModule {
                 }
                 if (!entry.getKey().isDouble()) {
 
-                    Block block = mc.world
-                            .getBlockState(entry.getKey().getFirst().getPos())
-                            .getBlock();
+                    BlockPos pos = entry.getKey().getFirst().getPos();
+                    Block block = mc.world.getBlockState(pos).getBlock();
                     if (block != chestType) {
+                        if (SequencedActionManager.INSTANCE.isWaitingBlockBreakResponse(pos)) {
+                            continue;
+                        }
                         iterator.remove();
                         onRemoveEntry(entry.getKey());
                         continue;
@@ -375,6 +377,9 @@ public class ChestHistory extends BaseModule {
                     BlockPos pos = d.getFirst().getPos();
                     BlockState block = mc.world.getBlockState(pos);
                     if (!(block.getBlock() instanceof ChestBlock)) {
+                        if (SequencedActionManager.INSTANCE.isWaitingBlockBreakResponse(pos)) {
+                            continue;
+                        }
                         iterator.remove();
                         onRemoveEntry(entry.getKey());
                         continue;
@@ -397,6 +402,9 @@ public class ChestHistory extends BaseModule {
                     // not a chest
                     Block block2 = mc.world.getBlockState(twoPos).getBlock();
                     if (!(block2 instanceof ChestBlock)) {
+                        if (SequencedActionManager.INSTANCE.isWaitingBlockBreakResponse(twoPos)) {
+                            continue;
+                        }
                         iterator.remove();
                         onRemoveEntry(entry.getKey());
                         continue;

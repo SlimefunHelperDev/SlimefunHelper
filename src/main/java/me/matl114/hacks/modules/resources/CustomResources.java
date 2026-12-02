@@ -13,7 +13,6 @@ import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.utils.config.AssetPath;
-import me.matl114.hacks.utils.resource.GithubUpdateController;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.utils.Debug;
@@ -65,8 +64,6 @@ public class CustomResources extends BaseModule {
         super.registerAll();
         registerListener(RenderListener.getSoundApply(), this::onSoundManagerReload);
         registerAsSubCommand("assets", AssetsCommand::new);
-        new GithubUpdateController(GITHUB_REPOSITORY_URL, GITHUB_REPOSITORY_BRANCH)
-                .checkForUpdates(doNotUpdateGithub.get());
     }
 
     public Path getAssetsDirectory() {
