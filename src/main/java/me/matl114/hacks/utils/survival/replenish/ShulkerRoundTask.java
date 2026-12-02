@@ -157,7 +157,7 @@ public abstract class ShulkerRoundTask extends TaskList {
                         if (cachedTempSlot.isEmpty()
                                 || isShulkerBox(handler.getSlot(cachedTempSlot.getAsInt())
                                         .getStack())) return false;
-                        int selected = mc.player.getInventory().getSelectedSlot();
+                        int selected = mc.player.getInventory().selectedSlot;
                         ItemStack held = mc.player.getInventory().getStack(selected);
                         if (isShulkerBox(held) && !before.contains(held)) return false;
                         int boxIndex = findBackpackSlot(stack -> isShulkerBox(stack) && !before.contains(stack));
@@ -169,7 +169,7 @@ public abstract class ShulkerRoundTask extends TaskList {
                         return true;
                     });
                     op.submit(() -> {
-                        int selected = mc.player.getInventory().getSelectedSlot();
+                        int selected = mc.player.getInventory().selectedSlot;
                         if (cachedTempSlot.isEmpty()) return false;
                         int cachedSlot = cachedTempSlot.getAsInt();
                         if (isShulkerBox(handler.getSlot(cachedSlot).getStack())) {
@@ -228,7 +228,7 @@ public abstract class ShulkerRoundTask extends TaskList {
         int screenSlot = ReplenishManager.topScreenSlot(handler, best);
         if (screenSlot < 0) return false;
         if (findBackpackSlot(ItemStack::isEmpty) >= 0) return quickMove(handler, screenSlot);
-        int selected = mc.player.getInventory().getSelectedSlot();
+        int selected = mc.player.getInventory().selectedSlot;
         mc.interactionManager.clickSlot(handler.syncId, screenSlot, selected, SlotActionType.SWAP, mc.player);
         cachedTempSlot = OptionalInt.of(screenSlot);
         return true;

@@ -226,7 +226,7 @@ public class CustomResources extends BaseModule {
         private final WeightedSoundSet soundSet;
 
         private AssetSoundInstance(Identifier resourceId, boolean streamed, boolean repeat) {
-            super(resourceId, SoundCategory.UI, SoundInstance.createRandom());
+            super(resourceId, SoundCategory.MASTER, SoundInstance.createRandom());
             this.volume = 0.25F;
             this.attenuationType = SoundInstance.AttenuationType.NONE;
             this.relative = true;

@@ -57,10 +57,10 @@ public class PickEntityTask implements Task {
 
     @Override
     public boolean onTick(ReplenishManager manager) {
-        Entity entity = current == null ? null : mc.world.getEntity(current);
+        Entity entity = current == null ? null : mc.world.getEntityLookup().get(current);
         while (current == null || entity == null || entity.isRemoved()) {
             current = queue.poll();
-            entity = current == null ? null : mc.world.getEntity(current);
+            entity = current == null ? null : mc.world.getEntityLookup().get(current);
             reached = false;
             waitTicks = 0;
             ticks = 0;

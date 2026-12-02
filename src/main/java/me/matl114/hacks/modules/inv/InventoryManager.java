@@ -176,7 +176,7 @@ public class InventoryManager extends BaseModule {
         }
         if (player == null || mc.world == null) return;
         ScreenHandler clientHandler = player.currentScreenHandler;
-        int syncId = event.context.syncId();
+        int syncId = event.context.getSyncId();
         if (mc.interactionManager.getCurrentGameMode().isSurvivalLike()
                 && getCurrentServerScreenHandler(player).syncId != syncId
                 && clientHandler.syncId != syncId
@@ -185,7 +185,7 @@ public class InventoryManager extends BaseModule {
             var pkt = event.context;
             for (var oldHandler : historyScreens) {
                 if (oldHandler.syncId == syncId) {
-                    oldHandler.updateSlotStacks(pkt.revision(), pkt.contents(), pkt.cursorStack());
+                    oldHandler.updateSlotStacks(pkt.getRevision(), pkt.getContents(), pkt.getCursorStack());
                     return;
                 }
             }

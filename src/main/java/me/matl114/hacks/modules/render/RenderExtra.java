@@ -55,11 +55,10 @@ public class RenderExtra extends BaseModule {
             connection.send(new ResourcePackStatusC2SPacket(
                     sendPacket.id(), ResourcePackStatusC2SPacket.Status.SUCCESSFULLY_LOADED));
             logI18N("message.module.render-extra.resource-pack-rejected", sendPacket.id());
-            Style st = Style.EMPTY.withClickEvent(
-                new ClickEvent(ClickEvent.Action.OPEN_URL, sendPacket.url()));
+            Style st = Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, sendPacket.url()));
             logI18N(
-                "message.module.render-extra.resource-pack-url",
-                Text.literal(sendPacket.url()).setStyle(st).formatted(Formatting.YELLOW));
+                    "message.module.render-extra.resource-pack-url",
+                    Text.literal(sendPacket.url()).setStyle(st).formatted(Formatting.YELLOW));
             resourceEvent.cancel();
         }
     }

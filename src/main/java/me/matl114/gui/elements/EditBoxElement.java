@@ -20,7 +20,6 @@ import me.matl114.versioned.api.VDrawContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.EditBox;
 import net.minecraft.client.input.CursorMovement;
-import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
@@ -39,6 +38,8 @@ public class EditBoxElement extends AbstractElement implements InputElement {
 
     private ValueAccessor<String> value;
     private EditBox editBox;
+    private String acceptedText = "";
+    private boolean restoringText;
     private int editorWidth = -1;
     private int maxLength = Integer.MAX_VALUE;
     private int maxLines = Integer.MAX_VALUE;
@@ -126,7 +127,7 @@ public class EditBoxElement extends AbstractElement implements InputElement {
 
     public EditBoxElement setMaxLines(int lines) {
         this.maxLines = lines;
-        if (editBox != null) editBox.setMaxLines(lines);
+
         return this;
     }
 
@@ -146,12 +147,24 @@ public class EditBoxElement extends AbstractElement implements InputElement {
         int width = Math.max(1, widget.getTextureWidth() - (drawsBackground ? 2 * MARGIN : 0));
         if (editBox == null || editorWidth != width) {
             String text = editBox == null ? Objects.toString(value.getValue(), "") : editBox.getText();
+            acceptedText = text;
             editorWidth = width;
             editBox = new EditBox(MinecraftClient.getInstance().textRenderer, width);
             editBox.setMaxLength(maxLength);
-            editBox.setMaxLines(maxLines);
-            editBox.setText(text, true);
+
+            editBox.setText(text);
             editBox.setChangeListener(next -> {
+                if (restoringText) return;
+                if (editBox.getLineCount() > maxLines) {
+                    restoringText = true;
+                    try {
+                        editBox.setText(acceptedText);
+                    } finally {
+                        restoringText = false;
+                    }
+                    return;
+                }
+                acceptedText = next;
                 value.setValue(next);
                 changeListener.accept(next);
             });
@@ -188,7 +201,10 @@ public class EditBoxElement extends AbstractElement implements InputElement {
     private void syncValue() {
         if (editBox != null) {
             String current = Objects.toString(value.getValue(), "");
-            if (!Objects.equals(current, editBox.getText())) editBox.setText(current, true);
+            if (!Objects.equals(current, editBox.getText())) {
+                acceptedText = current;
+                editBox.setText(current);
+            }
         }
     }
 
@@ -244,6 +260,19 @@ public class EditBoxElement extends AbstractElement implements InputElement {
             if (text.endsWith("\n")) lines.add(new Line(text.length(), text.length()));
         }
         return lines;
+    }
+
+    private void selectWord() {
+        int cursor = editBox.getCursor();
+        String text = editBox.getText();
+        int start = cursor;
+        int end = cursor;
+        while (start > 0 && Character.isLetterOrDigit(text.charAt(start - 1))) start--;
+        while (end < text.length() && Character.isLetterOrDigit(text.charAt(end))) end++;
+        editBox.moveCursor(CursorMovement.ABSOLUTE, start);
+        editBox.setSelecting(true);
+        editBox.moveCursor(CursorMovement.ABSOLUTE, end);
+        editBox.setSelecting(false);
     }
 
     @Override
@@ -305,7 +334,7 @@ public class EditBoxElement extends AbstractElement implements InputElement {
                             int end = Math.min(selectionEnd, line.endIndex());
                             int x1 = margin + drawer.getWidth(text.substring(line.beginIndex(), start));
                             int x2 = margin + drawer.getWidth(text.substring(line.beginIndex(), end));
-                            context.pushMatrix().drawSelection(x1, y, x2, y + LINE_HEIGHT, true);
+                            context.pushMatrix().fill(x1, y, x2, y + LINE_HEIGHT, 0x800000FF);
                             context.popMatrix();
                         }
                         if (blink && cursor >= line.beginIndex() && cursor <= line.endIndex()) {
@@ -348,8 +377,7 @@ public class EditBoxElement extends AbstractElement implements InputElement {
         if (type == Type.MOUSE_CLICK && button == 0) {
             moveCursor(widget, mouseX, mouseY, ScreenUtils.hasShiftDown());
             long now = Util.getMeasuringTimeMs();
-            if (now - lastClickTime <= DOUBLE_CLICK_INTERVAL && editBox.getCursor() == lastClickCursor)
-                editBox.selectWord();
+            if (now - lastClickTime <= DOUBLE_CLICK_INTERVAL && editBox.getCursor() == lastClickCursor) selectWord();
             lastClickTime = now;
             lastClickCursor = editBox.getCursor();
             return true;
@@ -380,7 +408,7 @@ public class EditBoxElement extends AbstractElement implements InputElement {
     @Override
     public boolean onKey(ExecutableWidget widget, int keyCode, int scanCode, int modifiers, boolean isPress) {
         ensureEditor(widget);
-        if (isPress && focused && editBox.handleSpecialKey(new KeyInput(keyCode, scanCode, modifiers))) return true;
+        if (isPress && focused && editBox.handleSpecialKey(keyCode)) return true;
         return super.onKey(widget, keyCode, scanCode, modifiers, isPress);
     }
 

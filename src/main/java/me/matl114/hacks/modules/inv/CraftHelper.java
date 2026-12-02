@@ -65,9 +65,7 @@ public class CraftHelper extends BaseModule {
             Items.DIAMOND_CHESTPLATE,
             Items.DIAMOND_LEGGINGS,
             Items.DIAMOND_BOOTS,
-            Items.DIAMOND_HORSE_ARMOR,
-            Items.DIAMOND_SPEAR,
-            Items.DIAMOND_NAUTILUS_ARMOR);
+            Items.DIAMOND_HORSE_ARMOR);
 
     public final ModulePath craftHelper = makePath(Configs.INV_CONFIG, "craft-helper");
     private final ModulePath enablePath = craftHelper.add("enable");

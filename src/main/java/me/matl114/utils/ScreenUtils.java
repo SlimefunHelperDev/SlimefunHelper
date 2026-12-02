@@ -23,7 +23,7 @@ import net.minecraft.client.util.Window;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
-import net.minecraft.network.packet.s2c.play.OpenMountScreenS2CPacket;
+import net.minecraft.network.packet.s2c.play.OpenHorseScreenS2CPacket;
 import net.minecraft.network.packet.s2c.play.OpenScreenS2CPacket;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
@@ -109,12 +109,12 @@ public class ScreenUtils {
     public static CompletableFuture<HandledScreen<?>> getOpenMountScreenFuture() {
         int currentSyncId = PlayerEntityAccess.of(mc.player).getCurrentServerHandler().syncId;
         CompletableFuture<HandledScreen<?>> cf = new CompletableFuture<>();
-        Listener.addPostPacketCatcher(new PacketCatcherImpl<>(OpenMountScreenS2CPacket.class, packetEvent -> {
+        Listener.addPostPacketCatcher(new PacketCatcherImpl<>(OpenHorseScreenS2CPacket.class, packetEvent -> {
             int syncId = packetEvent.context().getSyncId();
             if (currentSyncId != syncId && syncId != 0) {
                 if (mc.currentScreen instanceof HandledScreen<?> handled) {
                     Listener.addPostPacketCatcher(new PacketCatcherImpl<>(InventoryS2CPacket.class, inventoryEvent -> {
-                        if (inventoryEvent.context().syncId() == syncId) {
+                        if (inventoryEvent.context().getSyncId() == syncId) {
                             cf.complete(handled);
                             return true;
                         }

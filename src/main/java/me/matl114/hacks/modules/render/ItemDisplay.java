@@ -37,12 +37,12 @@ import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ChargedProjectilesComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
+import net.minecraft.component.type.NbtComponent;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.component.type.SuspiciousStewEffectsComponent;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.EntityType;
-import net.minecraft.entity.TypedEntityData;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.*;
 import net.minecraft.nbt.*;
@@ -281,8 +281,8 @@ public class ItemDisplay extends BaseModule {
                 && stack.getItem() instanceof BlockItem block
                 && block.getBlock() instanceof SpawnerBlock spawner
                 && ItemStackUtils.hasInPatch(stack, DataComponentTypes.BLOCK_ENTITY_DATA)) {
-            TypedEntityData<?> component = ItemStackUtils.getInPatch(stack, DataComponentTypes.BLOCK_ENTITY_DATA);
-            return getSpawnerEntityType(component.getNbtWithoutId());
+            NbtComponent component = ItemStackUtils.getInPatch(stack, DataComponentTypes.BLOCK_ENTITY_DATA);
+            return getSpawnerEntityType(component.copyNbt());
         }
         return null;
     }
@@ -300,7 +300,7 @@ public class ItemDisplay extends BaseModule {
             if (nbt.get(spawnDataKey) instanceof NbtCompound cp1) {
                 if (cp1.get("entity") instanceof NbtCompound cp2) {
                     if (cp2.get("id") instanceof NbtString nbt3) {
-                        String string = nbt3.value();
+                        String string = nbt3.asString();
                         if (string != null && !string.isEmpty()) {
                             return Identifier.tryParse(string);
                         }
