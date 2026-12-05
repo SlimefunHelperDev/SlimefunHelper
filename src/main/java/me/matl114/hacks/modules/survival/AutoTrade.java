@@ -785,8 +785,7 @@ public class AutoTrade extends BaseModule {
             if (!EntityUtils.isEntityValid(villager)) {
                 continue;
             }
-            VillagerProfession profession =
-                    villager.getVillagerData().getProfession();
+            VillagerProfession profession = villager.getVillagerData().getProfession();
             if (!roundTradeSnapshot.stream().anyMatch(pair -> pair.getFirst().equals(profession))) {
                 continue;
             }
