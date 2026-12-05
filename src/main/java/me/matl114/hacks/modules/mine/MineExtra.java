@@ -816,7 +816,7 @@ public class MineExtra extends BaseModule {
             boolean instantBreak = access.sendStartBreakPacket(pos, ghostHandMode);
             // same as the injected quickMine
             if (!instantBreak && quickMine.get()) {
-                access.breakIfComplete();
+                access.breakIfComplete(ghostHandMode);
             }
             return true;
         }
