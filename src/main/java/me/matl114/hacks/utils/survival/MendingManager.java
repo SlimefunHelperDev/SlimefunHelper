@@ -221,12 +221,12 @@ public class MendingManager {
         if (isUnrepairable(inventory.getStack(selected))) {
             return true;
         }
-        int hotbar = findUnrepairable(0, PlayerInventory.HOTBAR_SIZE);
+        int hotbar = findUnrepairable(0, 9);
         if (hotbar >= 0) {
             InventoryUtils.setSelectedSlot(hotbar);
             return true;
         }
-        int main = findUnrepairable(PlayerInventory.HOTBAR_SIZE, PlayerInventory.MAIN_SIZE);
+        int main = findUnrepairable(9, 36);
         // every slot holds a damaged Mending item: nothing to switch to
         return main < 0 || InvExtra.INSTANCE.swapInventoryIndexes(main, selected) != null;
     }
@@ -257,9 +257,9 @@ public class MendingManager {
         if (offHandRestore != null || isUnrepairable(offHand) || isActiveTarget(offHand)) {
             return true;
         }
-        int slot = findUnrepairable(PlayerInventory.HOTBAR_SIZE, PlayerInventory.MAIN_SIZE);
+        int slot = findUnrepairable(9, 36);
         if (slot < 0) {
-            int hotbar = findUnrepairable(0, PlayerInventory.HOTBAR_SIZE);
+            int hotbar = findUnrepairable(0, 9);
             slot = hotbar == InventoryUtils.getSelectedSlot() ? -1 : hotbar;
         }
         if (slot < 0) {

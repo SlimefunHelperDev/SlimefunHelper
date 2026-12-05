@@ -4,7 +4,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
 import net.minecraft.network.packet.s2c.play.ScreenHandlerSlotUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.SetCursorItemS2CPacket;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -138,49 +137,6 @@ public abstract class SlotUpdate {
         @Override
         public boolean isFullSync() {
             return true;
-        }
-    }
-
-    public static final class Cursor extends SlotUpdate {
-        private final SetCursorItemS2CPacket packet;
-        private final int syncId;
-
-        /**
-         * @param syncId the sync id of the current screen handler, whose cursor the packet sets
-         */
-        public Cursor(SetCursorItemS2CPacket packet, int syncId) {
-            this.packet = packet;
-            this.syncId = syncId;
-        }
-
-        @Override
-        public SetCursorItemS2CPacket getPacket() {
-            return packet;
-        }
-
-        @Override
-        public int getRevision() {
-            return NO_REVISION;
-        }
-
-        @Override
-        public int getSyncId() {
-            return syncId;
-        }
-
-        @Override
-        public int[] getUpdatedSlots() {
-            return new int[] {CURSOR_SLOT};
-        }
-
-        @Override
-        public @Nullable ItemStack getUpdateStack(int index) {
-            return index == CURSOR_SLOT ? packet.contents() : null;
-        }
-
-        @Override
-        public boolean contains(int slot) {
-            return slot == CURSOR_SLOT;
         }
     }
 }
