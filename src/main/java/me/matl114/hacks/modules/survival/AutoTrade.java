@@ -94,8 +94,7 @@ public class AutoTrade extends BaseModule {
                     "widget.auto-trade.item",
                     Registries.VILLAGER_PROFESSION,
                     Registries.ITEM,
-                    List.of(Pair.of(
-                            Registries.VILLAGER_PROFESSION.get(VillagerProfession.CLERIC), Items.EXPERIENCE_BOTTLE))))
+                    List.of(Pair.of(VillagerProfession.CLERIC, Items.EXPERIENCE_BOTTLE))))
             .build();
 
     public final FlagRef skipRaisedPrice = builder(root.add("skip-raised-price"), Boolean.class)
@@ -310,7 +309,7 @@ public class AutoTrade extends BaseModule {
             return;
         }
 
-        VillagerProfession profession = villager.getVillagerData().profession().value();
+        VillagerProfession profession = villager.getVillagerData().getProfession();
         EntryPairList<VillagerProfession, Item> configuredTrades = trades.get();
         if (!configuredTrades.containsFirst(profession)) {
             return;
@@ -773,7 +772,7 @@ public class AutoTrade extends BaseModule {
                 continue;
             }
             VillagerProfession profession =
-                    villager.getVillagerData().profession().value();
+                    villager.getVillagerData().getProfession();
             if (!roundTradeSnapshot.stream().anyMatch(pair -> pair.getFirst().equals(profession))) {
                 continue;
             }

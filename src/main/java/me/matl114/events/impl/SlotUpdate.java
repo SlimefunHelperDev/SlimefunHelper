@@ -100,18 +100,18 @@ public abstract class SlotUpdate {
 
         @Override
         public int getRevision() {
-            return packet.revision();
+            return packet.getRevision();
         }
 
         @Override
         public int getSyncId() {
-            return packet.syncId();
+            return packet.getSyncId();
         }
 
         @Override
         public int[] getUpdatedSlots() {
             if (updatedSlots == null) {
-                int contentsSize = packet.contents().size();
+                int contentsSize = packet.getContents().size();
                 updatedSlots = new int[contentsSize + 1];
                 for (int i = 0; i < contentsSize; i++) {
                     updatedSlots[i] = i;
@@ -124,9 +124,9 @@ public abstract class SlotUpdate {
         @Override
         public @Nullable ItemStack getUpdateStack(int index) {
             if (index == CURSOR_SLOT) {
-                return packet.cursorStack();
+                return packet.getCursorStack();
             }
-            var contents = packet.contents();
+            var contents = packet.getContents();
             return index >= 0 && index < contents.size() ? contents.get(index) : null;
         }
 
