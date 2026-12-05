@@ -180,11 +180,15 @@ def fill_supply(phase: str) -> int:
         bottles = [(XP_BOTTLE, 64, "") for _ in range(4)]
         spare_elytra = [(ELYTRA, 1, "")]
         totems = [(TOTEM, 1, "") for _ in range(4)]
-        rocket_duration = 1 if phase == "fallback-duration" else 3
-        rockets = [
-            (ROCKET, 64, firework_component(rocket_duration))
-            for _ in range(3)
-        ]
+        if phase == "prefer-duration-2":
+            # no duration 3: duration 2 must be taken before duration 1, which stays in the box
+            rockets = [(ROCKET, 64, firework_component(1))] + [(ROCKET, 64, firework_component(2))] * 2
+        else:
+            rocket_duration = 1 if phase == "fallback-duration" else 3
+            rockets = [
+                (ROCKET, 64, firework_component(rocket_duration))
+                for _ in range(3)
+            ]
         boxes = [shulker(bottles), shulker(spare_elytra), shulker(totems), shulker(rockets)]
     for slot, box in enumerate(boxes):
         cmd(f"/item replace entity @s enderchest.{slot} with {box} 1", wait_ms=100)
@@ -363,7 +367,10 @@ def run_supply_phase(phase: str, duration: float) -> dict:
                 and result["deaths"] == 0
             )
         else:
-            duration_key = "1" if phase == "fallback-duration" else "3"
+            duration_key = {"fallback-duration": "1", "prefer-duration-2": "2"}.get(phase, "3")
+            fireworks = sample.get("fireworks", {})
+            # every lower duration than the one supplied must stay in the box
+            lower_untouched = all(fireworks.get(str(d), 0) == 0 for d in range(1, int(duration_key)))
             elytra_ratio = (
                 sample["chestElytraRemaining"] / sample["chestElytraMax"]
                 if sample.get("chestElytraRemaining") is not None and sample.get("chestElytraMax")
@@ -376,7 +383,8 @@ def run_supply_phase(phase: str, duration: float) -> dict:
                 and not timed_out
                 and elytra_ratio >= 0.8
                 and sample.get("totems", 0) >= threshold
-                and sample.get("fireworks", {}).get(duration_key, 0) >= 64
+                and fireworks.get(duration_key, 0) >= 64
+                and lower_untouched
                 and sample.get("counts", {}).get(XP_BOTTLE, 0) == 0
                 and result["shulkerBoxesInEnderChest"] == initial_boxes
                 and sample.get("counts", {}).get(ENDER_CHEST, 0) >= 1
@@ -402,6 +410,7 @@ def run_supply_phase(phase: str, duration: float) -> dict:
 PHASES = {
     "full-supply": run_supply_phase,
     "fallback-duration": run_supply_phase,
+    "prefer-duration-2": run_supply_phase,
     "no-elytra": run_supply_phase,
 }
 
