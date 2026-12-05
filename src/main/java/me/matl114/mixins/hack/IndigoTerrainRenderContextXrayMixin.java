@@ -2,6 +2,7 @@ package me.matl114.mixins.hack;
 
 import me.matl114.hacks.modules.render.Xray;
 import net.fabricmc.fabric.impl.client.indigo.renderer.mesh.MutableQuadViewImpl;
+import net.fabricmc.fabric.impl.client.indigo.renderer.render.AbstractBlockRenderContext;
 import net.fabricmc.fabric.impl.client.indigo.renderer.render.BlockRenderInfo;
 import net.minecraft.client.render.RenderLayer;
 import org.spongepowered.asm.mixin.Final;
@@ -15,13 +16,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Pseudo
 // Indigo 1.7.0 (fabric-api for 1.21.1) has renderQuad(MutableQuadViewImpl) where newer Indigo has bufferQuad
-@Mixin(targets = "net.fabricmc.fabric.impl.client.indigo.renderer.render.AbstractBlockRenderContext", remap = false)
+@Mixin(AbstractBlockRenderContext.class)
 public abstract class IndigoTerrainRenderContextXrayMixin {
-    @Shadow
+    @Shadow(remap = false)
     @Final
     protected BlockRenderInfo blockInfo;
 
-    @Inject(method = "renderQuad", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "renderQuad", at = @At("HEAD"), cancellable = true, remap = false)
     private void slimefunhelper$prepareXrayQuad(MutableQuadViewImpl quad, CallbackInfo ci) {
         int alpha = Xray.getAlpha(blockInfo.blockState, blockInfo.blockPos);
         if (alpha == 0) {
