@@ -1577,6 +1577,7 @@
 	"itemstack-display.shulker-display.filter-empty": "过滤空潜影盒",
 	"itemstack-display.shulker-display.render-pos": "渲染位置",
 	"itemstack-display.shulker-display.follow-offset": "跟随偏移",
+	"itemstack-display.shulker-display.hide-tooltips-when-show": "隐藏原版显示",
 	"new-style-item.enable-enchant-book": "启用附魔书新材质",
 	"new-style-item.enable-new-style-item": "启用刷怪蛋新材质",
 	"new-style-item.enable-new-style-nbt": "启用仅展示的刷怪蛋新材质",

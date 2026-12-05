@@ -314,7 +314,8 @@ public class AutoTrade extends BaseModule {
         if (!configuredTrades.containsFirst(profession)) {
             return;
         }
-        if (mc.player.getInventory().getMainStacks().stream().noneMatch(ItemStack::isEmpty)) {
+        if (InventoryUtils.findPlayerItem(ItemStack::isEmpty, InventoryUtils.getPlayerBackpackSize(), false, true)
+                == null) {
             return;
         }
 
@@ -395,8 +396,8 @@ public class AutoTrade extends BaseModule {
     }
 
     private boolean hasMainItem(Item item) {
-        return mc.player.getInventory().getMainStacks().stream()
-                .anyMatch(stack -> !stack.isEmpty() && stack.isOf(item));
+        return InventoryUtils.findPlayerItem(s -> s.isOf(item), InventoryUtils.getPlayerBackpackSize(), false, false)
+                != null;
     }
 
     private void submitTradeBatch(
@@ -613,10 +614,15 @@ public class AutoTrade extends BaseModule {
     }
 
     private int countMainItem(Item item) {
-        return mc.player.getInventory().getMainStacks().stream()
-                .filter(stack -> !stack.isEmpty() && stack.isOf(item))
-                .mapToInt(ItemStack::getCount)
-                .sum();
+        return (int) InventoryUtils.computePlayerInventory(
+                s -> {
+                    if (s.isOf(item)) {
+                        return (double) s.getCount();
+                    }
+                    return null;
+                },
+                InventoryUtils.getPlayerBackpackSize(),
+                false);
     }
 
     /**
@@ -625,9 +631,8 @@ public class AutoTrade extends BaseModule {
      */
     private int emeraldRoomExcept(int hotbarIndex) {
         int room = 0;
-        List<ItemStack> stacks = mc.player.getInventory().getMainStacks();
-        for (int index = 0; index < stacks.size(); index++) {
-            ItemStack stack = stacks.get(index);
+        for (int index = 0; index < InventoryUtils.getPlayerBackpackSize(); index++) {
+            ItemStack stack = mc.player.getInventory().getStack(index);
             if (index == hotbarIndex) {
                 continue;
             }
@@ -641,9 +646,16 @@ public class AutoTrade extends BaseModule {
     }
 
     private int emptyMainSlots() {
-        return (int) mc.player.getInventory().getMainStacks().stream()
-                .filter(ItemStack::isEmpty)
-                .count();
+        return (int) InventoryUtils.computePlayerInventory(
+                s -> {
+                    if (s.isEmpty()) {
+                        return 1.0D;
+                    } else {
+                        return null;
+                    }
+                },
+                InventoryUtils.getPlayerBackpackSize(),
+                true);
     }
 
     /**
@@ -718,7 +730,9 @@ public class AutoTrade extends BaseModule {
 
     private boolean shouldDischargeAtStore() {
         return currentStage() == Stage.STORE
-                && mc.player.getInventory().getMainStacks().stream().anyMatch(this::canDischargeStack)
+                && InventoryUtils.findPlayerItem(
+                                this::canDischargeStack, InventoryUtils.getPlayerBackpackSize(), false, true)
+                        != null
                 && pathingSchedular.canStoreMore();
     }
 

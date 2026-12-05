@@ -413,7 +413,6 @@ public class EditBoxElement extends AbstractElement implements InputElement {
                 && focused
                 && keyCode == KeyCode.getKeyCodeFromBinding(MinecraftClient.getInstance().options.inventoryKey))
             return true;
-        if (isPress && focused && editBox.handleSpecialKey(new KeyInput(keyCode, scanCode, modifiers))) return true;
         return super.onKey(widget, keyCode, scanCode, modifiers, isPress);
     }
 
