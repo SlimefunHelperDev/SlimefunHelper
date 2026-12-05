@@ -107,7 +107,7 @@ public class AutoCity extends BaseModule {
         if (enable.get()) {
             pendingSwitchPos = false;
             if (PacketMine.INSTANCE.getRequestedBlock() != null
-                    || (QueueMine.INSTANCE != null && !QueueMine.INSTANCE.breakRequest.isEmpty())) {
+                    || (!QueueMine.INSTANCE.isEmpty())) {
                 return;
             }
             BlockPos currentMining = PacketMine.INSTANCE.getCurrentMiningPos();
