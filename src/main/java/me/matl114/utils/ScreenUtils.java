@@ -32,7 +32,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 
-@ApiMethod
 public class ScreenUtils {
     public static Point getMouseCoord(MinecraftClient client) {
         return getMouseCoord(client, client.mouse);
