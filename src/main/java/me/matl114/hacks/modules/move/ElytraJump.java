@@ -226,9 +226,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         }
 
         BaritoneHooks baritone = BaritoneHooks.getInstance();
-        boolean baritonePathing = baritone.isBaritonePathing()
-                || baritone.isBaritoneGoalPathingActive()
-                || baritone.isBaritoneElytraProcessing();
+        boolean baritonePathing = baritone.isBaritoneGoalPathingActive() || baritone.isBaritoneElytraProcessing();
         if (baritonePathing) {
             workThisTick = false;
         }

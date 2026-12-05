@@ -7,7 +7,6 @@ import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
 import me.matl114.gui.GuiMain;
 import me.matl114.hacks.MainTasks;
-import me.matl114.jsApi.SlimefunHelperApi;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.command.MainCommand;
@@ -82,7 +81,6 @@ public final class MainPlugin implements SlimefunHelperPlugin {
                 });
         GuiMain.init();
         RegistryBootstrap.init();
-        SlimefunHelperApi.init();
     }
 
     @Override
