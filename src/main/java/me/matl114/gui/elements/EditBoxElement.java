@@ -21,7 +21,6 @@ import me.matl114.versioned.api.VDrawContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.EditBox;
 import net.minecraft.client.input.CursorMovement;
-import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
@@ -385,7 +384,6 @@ public class EditBoxElement extends AbstractElement implements InputElement {
                 && focused
                 && keyCode == KeyCode.getKeyCodeFromBinding(MinecraftClient.getInstance().options.inventoryKey))
             return true;
-        if (isPress && focused && editBox.handleSpecialKey(new KeyInput(keyCode, scanCode, modifiers))) return true;
         return super.onKey(widget, keyCode, scanCode, modifiers, isPress);
     }
 
