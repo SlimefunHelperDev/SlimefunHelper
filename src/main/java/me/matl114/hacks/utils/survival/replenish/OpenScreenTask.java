@@ -20,7 +20,9 @@ import net.minecraft.util.math.BlockPos;
 
 /**
  * Opens a container screen with {@link #usingManager}: place-or-open (existing one nearby first), place an item
- * from a backpack slot, or open the block at a position. A placed block is submitted to the manager (mined at the
+ * from a backpack slot, or open the block at a position. Every opened or placed block is within
+ * {@link ReplenishManager#withinReach} (the same reach mining walks into): a known or existing block is walked to
+ * first, a block is only placed at a position already within it. A placed block is submitted to the manager (mined at the
  * end) but not mined here. Done when the screen is open or the request failed (ContainerPlaceManager always calls
  * {@code postOpen}, with null on failure, so there is no timeout); {@link #getHandler()} is null on failure.
  */
@@ -92,6 +94,15 @@ public class OpenScreenTask implements Task {
             if (usingManager == null) {
                 return fail();
             }
+            if (mode == Mode.PLACE_OR_OPEN) {
+                // an existing container in interaction range but out of reach: walk within reach of it, as for
+                // opening a known position, instead of opening it from the edge of the range
+                BlockPos existing = usingManager.searchBlocks().findFirst().orElse(null);
+                if (existing != null && !withinReach(existing)) {
+                    manager.submitGoal(goalNear(existing));
+                    return false;
+                }
+            }
             requested = true;
             Consumer<BlockPos> postPlace = p -> {
                 if (cancelled || p == null) return;
@@ -112,14 +123,20 @@ public class OpenScreenTask implements Task {
                 done = true;
             };
             switch (mode) {
-                case PLACE_OR_OPEN -> usingManager.placeOrOpen(false, postPlace, postInteract, postOpen);
+                case PLACE_OR_OPEN -> usingManager.placeOrOpen(
+                        false, ReplenishManager::withinReach, postPlace, postInteract, postOpen);
                 case PLACE -> {
                     int slot = placeSlot == null ? -1 : placeSlot.getAsInt();
                     if (slot < 0 || slot >= INVENTORY_SIZE) {
                         return fail();
                     }
                     usingManager.requestPlace(
-                            new Slot(mc.player.getInventory(), slot, 0, 0), false, postPlace, postInteract, postOpen);
+                            new Slot(mc.player.getInventory(), slot, 0, 0),
+                            false,
+                            ReplenishManager::withinReach,
+                            postPlace,
+                            postInteract,
+                            postOpen);
                 }
                 case OPEN -> usingManager.requestOpen(pos, postInteract, postOpen);
             }
