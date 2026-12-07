@@ -1404,7 +1404,11 @@ public class InteractTweaks extends BaseModule {
         }
 
         public void updateBlockBreak(BlockPos pos) {
-            breakingBlock = MineExtra.INSTANCE.tickUpdateMiningProgress(pos, false);
+            boolean broken = MineExtra.INSTANCE.tickUpdateMiningProgress(pos, false);
+            // a break is still going on (needs an abort on cancel) unless this tick finished it
+            PlayerInteractionAccess access =
+                    mc.interactionManager == null ? null : PlayerInteractionAccess.of(mc.interactionManager);
+            breakingBlock = !broken && access != null && pos.equals(access.getCurrentMiningPos());
         }
 
         public void cancelBlockBreak() {

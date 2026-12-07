@@ -86,6 +86,9 @@ public class ReplenishManager {
     static final double FINAL_PICKUP_RADIUS = 6.0D;
     // the adjustment box must cover every drop the tasks look for
     static final double DROP_ADJUST_RANGE = 12.0D;
+    // stop 1-2 blocks from an approached target
+    static final double APPROACH_DISTANCE = 1.5D;
+    public static final int ENDER_CHEST_OPEN_ATTEMPTS = 5;
 
     private List<Task> taskSequence;
     private final Deque<Task> taskQueue = new ArrayDeque<>();
@@ -104,6 +107,11 @@ public class ReplenishManager {
     private RegistryKey<World> startWorld;
     private IPathGoal goal;
     private Vec3d adjustGoal;
+
+    @Nullable
+    private BlockPos approachTarget;
+
+    private boolean approachTouched;
     private CompletableFuture<Void> future;
     /** Baritone's blocksToDisallowBreaking before this run added the storage blocks; null while not protecting. */
     @Nullable
@@ -172,6 +180,8 @@ public class ReplenishManager {
         taskQueue.clear();
         goal = null;
         adjustGoal = null;
+        approachTarget = null;
+        approachTouched = false;
         future = new CompletableFuture<>();
         startPos = mc.player == null ? null : mc.player.getBlockPos().toImmutable();
         lastProgressPos = startPos;
@@ -192,17 +202,20 @@ public class ReplenishManager {
         lastProgressPos = mc.player.getBlockPos().toImmutable();
         goal = null;
         adjustGoal = null;
+        approachTouched = false;
         if (currentTask == null) {
             currentTask = taskQueue.pollFirst();
         }
         if (currentTask != null) {
             if (currentTask.onTick(this)) {
+                stopApproach();
                 currentTask = null;
             }
         } else if (clearAllPlacedBlock()) {
             finish(null);
             return;
         }
+        if (!approachTouched) approachTarget = null;
         tickMovement();
     }
 
@@ -274,6 +287,8 @@ public class ReplenishManager {
         finished = true;
         goal = null;
         adjustGoal = null;
+        approachTarget = null;
+        approachTouched = false;
         pathingSchedular.disable();
         restoreStorageBlocks();
         closeScreen();
@@ -474,9 +489,13 @@ public class ReplenishManager {
                 () -> findBackpackSlot(stack -> isShulkerBox(stack) && predicate.test(stack)));
     }
 
-    /** Opens a nearby ender chest or places one; a placed one is mined at the end. */
+    /**
+     * Opens a nearby ender chest or places one; a placed one is mined at the end. Tries up to
+     * {@value #ENDER_CHEST_OPEN_ATTEMPTS} opens; after that the handler is null (treated as an exhausted ender chest).
+     */
     public static OpenScreenTask openEnderChest() {
-        return OpenScreenTask.placeOrOpen(ReplenishManager::enderChestManager);
+        return OpenScreenTask.placeOrOpen(ReplenishManager::enderChestManager)
+                .withMaxAttempts(ENDER_CHEST_OPEN_ATTEMPTS);
     }
 
     /** Stores backpack items matching {@code predicate} into shulker boxes as far as they fit. */
@@ -615,19 +634,47 @@ public class ReplenishManager {
     }
 
     /**
-     * Eye to block centre within the player's block interaction range attribute
-     * ({@link InteractExtra#getBlockReachAttribute()}, without InteractExtra's extra reach).
+     * Whether {@code pos} is within InteractExtra's interaction range (the same check ContainerPlaceManager uses), not
+     * the raw block reach attribute.
      */
-    public static boolean withinReach(@Nullable BlockPos pos) {
-        if (pos == null || mc.player == null) return false;
-        double reach = InteractExtra.INSTANCE.getBlockReachAttribute();
-        return mc.player.getEyePos().squaredDistanceTo(pos.toCenterPos()) <= reach * reach;
+    public static boolean withinRange(@Nullable BlockPos pos) {
+        return pos != null
+                && mc.player != null
+                && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), pos);
     }
 
-    /** Goal near {@code pos} while it is out of reach; null when within reach or unknown. */
+    /** Goal near {@code pos}, or null when the target is unknown. */
     @Nullable
     public static IPathGoal goalNear(@Nullable BlockPos pos) {
-        return pos == null || withinReach(pos) ? null : PathingSchedular.pathToOrNearStopGoal(pos, 1.5D);
+        return pos == null ? null : PathingSchedular.pathToOrNearStopGoal(pos, APPROACH_DISTANCE);
+    }
+
+    /**
+     * Range check plus walking for one target, call every tick the target is needed. Returns whether the target is
+     * within range now. A target out of range starts a walk (goalNear) that keeps going while the same target is passed
+     * every tick, also after it came into range, so the caller acts as soon as it is in range without waiting for the
+     * walk to end. The walk stops in the tick the target is no longer passed (target done) or another target is passed.
+     */
+    public boolean approach(@Nullable BlockPos pos) {
+        if (pos == null) return false;
+        approachTouched = true;
+        boolean inRange = withinRange(pos);
+        if (!pos.equals(approachTarget)) {
+            if (inRange) {
+                approachTarget = null;
+                return true;
+            }
+            approachTarget = pos.toImmutable();
+        }
+        submitGoal(goalNear(pos));
+        return inRange;
+    }
+
+    /** Ends the walk of approach() at once (e.g. the approached block was mined). */
+    public void stopApproach() {
+        approachTarget = null;
+        goal = null;
+        pathingSchedular.disable();
     }
 
     public static int findBackpackSlot(Predicate<ItemStack> predicate) {
