@@ -95,7 +95,7 @@ public abstract class ShulkerRoundTask extends TaskList {
                     return true;
                 }
                 boxesBefore = backpackShulkers();
-                OpenScreenTask open = OpenScreenTask.placeOrOpen(ReplenishManager::enderChestManager);
+                OpenScreenTask open = ReplenishManager.openEnderChest();
                 enderChestOpenTask = open;
                 setTasks(
                         open,
