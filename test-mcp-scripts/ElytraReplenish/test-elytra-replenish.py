@@ -3,7 +3,9 @@
 
 Run against a connected development client with cheats enabled. Phases rebuild a
 small platform at the current X/Z in the overworld and use a shulker supply in
-the player's ender chest. The script records one JSON RESULT line per phase.
+the player's ender chest. The replenish settings setup also enables AttackAura, so a
+mob spawning on the platform (e.g. a zombie) is killed instead of stalling the replenish.
+The script records one JSON RESULT line per phase.
 """
 
 from __future__ import annotations
@@ -129,6 +131,13 @@ def pose() -> dict:
 def player_info() -> dict:
     result = client.call("player", mode="info")
     return result.get("info", result)
+
+
+def setup_replenish_settings(totem_threshold: int) -> None:
+    """Settings the replenish run needs: the totem threshold, and AttackAura so a mob spawning on the platform
+    (e.g. a zombie hitting the player) is killed instead of stalling the replenish."""
+    set_settings({"totem-threshold": totem_threshold})
+    client.call("slimefunhelper", action="enable", module="AttackAura")
 
 
 def prepare_platform() -> tuple[int, int, int]:
@@ -295,7 +304,7 @@ def run_supply_phase(phase: str, duration: float) -> dict:
             )
         initial_boxes = fill_supply(phase)
         threshold = 2
-        set_settings({"totem-threshold": threshold})
+        setup_replenish_settings(threshold)
         cmd("/gamemode survival")
         cmd("/effect give @s minecraft:resistance infinite 4 true")
         client.call("slimefunhelper", action="enable", module=MODULE)
