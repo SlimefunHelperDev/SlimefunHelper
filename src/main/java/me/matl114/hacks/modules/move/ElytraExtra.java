@@ -265,8 +265,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         registerListener(
                 Listener.getEntityTrackDataUpdate().getChannel(EntityType.FIREWORK_ROCKET), this::onFireworkOwner);
         registerListener(
-                Listener.getPacketPoint().getChannel(EntitiesDestroyS2CPacket.class), this::onFireworkRemovePacketPeek);
-        registerListener(
                 Listener.getEntityRemoveListener().getChannel(EntityType.FIREWORK_ROCKET), this::onFireworkRemove);
         registerListener(Listener.getPlayerRespawnPoint(), this::onWorldSwitch);
         registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetLoad);
@@ -1537,7 +1535,14 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
 
         rocket_boost:
         if (player.isFallFlying() && canFireworkControlMotion() && hasFireworkMotionOverride()) {
-            Event<ElytraMotion> motionEvent = new Event<>(overrideElytraMotion, true, false);
+            Event<ElytraMotion> motionEvent;
+            if (overrideElytraMotion != null) {
+                motionEvent = new Event<>(overrideElytraMotion, true, false);
+            } else {
+                motionEvent = new Event<>(
+                        new ElytraMotion(Al.VANILLA, mc.player.getPitch(), mc.player.getYaw(), 1.7, 1.7), true, false);
+                motionEvent.cancel();
+            }
             fireworkMotion.handleValue(motionEvent);
             if (motionEvent.isCancelled()) {
                 break rocket_boost;
@@ -1723,14 +1728,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         if (entityRemoveEvent.context() instanceof FireworkRocketEntity fire) {
             onRemoveFirework(fire);
         }
-    }
-
-    public void onFireworkRemovePacketPeek(Event<EntitiesDestroyS2CPacket> eventRemoval) {
-        if (checkNull()) return;
-        new HashSet<>(this.recordedWorldFireworkRockets)
-                .stream()
-                        .filter(s -> eventRemoval.context.getEntityIds().contains(s.getId()))
-                        .forEach(this::onRemoveFirework);
     }
 
     public void onWorldSwitch() {
