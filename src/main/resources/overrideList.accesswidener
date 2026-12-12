@@ -139,3 +139,4 @@ accessible field net/minecraft/client/network/PendingUpdateManager$PendingUpdate
 accessible field net/minecraft/client/render/RenderSetup textures Ljava/util/Map;
 accessible method net/minecraft/client/render/RenderSetup$TextureSpec location ()Lnet/minecraft/util/Identifier;
 accessible method net/minecraft/network/ClientConnection sendInternal (Lnet/minecraft/network/packet/Packet;Lio/netty/channel/ChannelFutureListener;Z)V
+accessible method net/minecraft/client/network/ClientPlayerInteractionManager interactBlockInternal (Lnet/minecraft/client/network/ClientPlayerEntity;Lnet/minecraft/util/Hand;Lnet/minecraft/util/hit/BlockHitResult;)Lnet/minecraft/util/ActionResult;

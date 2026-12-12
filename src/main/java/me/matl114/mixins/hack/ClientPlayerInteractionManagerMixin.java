@@ -76,9 +76,6 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
     private int blockBreakingCooldown;
 
     @Shadow
-    private float blockBreakingSoundCooldown;
-
-    @Shadow
     private BlockPos currentBreakingPos;
 
     /**
@@ -565,7 +562,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
     @Unique
     @Override
     public boolean sendFailBreakCurrentPos(@Nullable Direction direction) {
-        if (!MineExtra.INSTANCE.doubleBreak.get() || !isFailBreakEmpty()) {
+        if (!MineExtra.INSTANCE.canUseDoubleBreak() || !isFailBreakEmpty()) {
             return false;
         }
         ClientPlayerEntity playerEntity = this.client.player;
@@ -705,20 +702,8 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
         }
     }
 
-    @Unique
-    private int lastBreakCooldown = 0;
-
     @Inject(method = "tick", at = @At("RETURN"))
-    public void onTick(CallbackInfo ci) {
-        // tick cooldown when not pressing
-        if (MineExtra.INSTANCE.fasterVanillaBreak.get()) {
-            if (lastBreakCooldown != blockBreakingCooldown) {
-                lastBreakCooldown = blockBreakingCooldown;
-            } else if (blockBreakingCooldown > 0) {
-                blockBreakingCooldown--;
-                lastBreakCooldown = blockBreakingCooldown;
-            }
-        }
+    public void onTickPost(CallbackInfo ci) {
         if (!isFailBreakEmpty() && shouldClearFailBreakBecauseInvalidState()) {
             clearActiveFailBreak();
         }
