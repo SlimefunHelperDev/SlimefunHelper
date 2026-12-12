@@ -88,6 +88,10 @@ public class BoatFly extends BaseModule implements LegalMovementManager.Movement
         }
 
         ClientPlayerEntity player = movementManagerEvent.context().playerStatus.entity;
+        if (!player.hasVehicle()) {
+            resetRidingDelay();
+            return;
+        }
         if (!isRideControlReady(player)) return;
 
         Entity vehicle = player.getRootVehicle();
@@ -182,7 +186,6 @@ public class BoatFly extends BaseModule implements LegalMovementManager.Movement
 
     private boolean isRideControlReady(ClientPlayerEntity player) {
         if (!isClientControllableVehicle(player)) {
-            resetRidingDelay();
             return false;
         }
 
@@ -196,9 +199,14 @@ public class BoatFly extends BaseModule implements LegalMovementManager.Movement
         return Tasks.getTick() != ridingStartTick;
     }
 
-    private boolean isClientControllableVehicle(ClientPlayerEntity player) {
-        return player.hasVehicle()
-                && (controlAll.get() || player.getRootVehicle().isLogicalSideForUpdatingMovement());
+    public boolean shouldOverrideLogicalSide(Entity entity, boolean original) {
+        if (controlAll.get()) {
+            return true;
+        } else return original;
+    }
+
+    public boolean isClientControllableVehicle(Entity player) {
+        return player.hasVehicle() && player.isLogicalSideForUpdatingMovement();
     }
 
     private void resetRidingDelay() {
