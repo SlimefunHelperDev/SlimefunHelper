@@ -135,6 +135,8 @@ public class PlayerStateManager extends BaseModule {
     public AttributeContainer lastServerAttributeContainer;
     private AttributeContainer respawnAttributeContainer;
     private boolean respawnKeepsAttributes;
+    public boolean lastVehicleLogicalSide = false;
+    private boolean lastTickHasVehicle = false;
     private static final int MAX_SIZE = 20;
 
     {
@@ -556,6 +558,8 @@ public class PlayerStateManager extends BaseModule {
         lastY = playerPosition.y;
         lastZ = playerPosition.z;
         fallDistance = 0.0D;
+        lastVehicleLogicalSide = true;
+        lastTickHasVehicle = true;
     }
 
     /**
@@ -1085,7 +1089,16 @@ public class PlayerStateManager extends BaseModule {
         } else {
             lastKnownChangePosMovementSpeed = lastKnownMovementSpeed;
         }
-        lastTickHasMovement = false;
+        if (mc.player.hasVehicle()) {
+            if (!lastTickHasVehicle) {
+                lastVehicleLogicalSide = false;
+            } else {
+                lastVehicleLogicalSide = true;
+            }
+        } else {
+            lastVehicleLogicalSide = true;
+        }
+        lastTickHasVehicle = false;
     }
 
     public void onTickPacket() {}

@@ -268,7 +268,7 @@ public class PacketMine extends BaseModule {
                                                     PlayerStateManager.INSTANCE.lastYaw,
                                                     true));
                                     FloatingUtils.INSTANCE.setGrimFloatingTick(true);
-                                    FloatingUtils.INSTANCE.setForceOnGroundVia(true);
+                                    FloatingUtils.INSTANCE.setForceOnGroundOverride(true);
                                 }
                             }
                             Runnable callback =

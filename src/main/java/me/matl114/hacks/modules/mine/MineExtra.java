@@ -77,52 +77,56 @@ public class MineExtra extends BaseModule {
 
     public final ModulePath fastbreak = makePath(Configs.MINE_CONFIG, "fast-break");
 
-    public final FlagRef quickMine = flagBuilder(fastbreak.addEnable()).build();
+    public final ModulePath mineTweaks = fastbreak.add("mine-tweaks");
 
-    public final KeyBindRef quickMineKeyBind = toggleHotkey(
-                    fastbreak.addHotkey(), new MultiKeyBind(), fastbreak.addEnable())
-            .build();
-
-    public final EnumRef<Mode> fastBreakBypassMode = builder(fastbreak.add("bypass-mode"), Mode.class)
+    public final EnumRef<Mode> calculationMode = builder(mineTweaks.add("calculation-mode"), Mode.class)
             .defaultValue(Mode.NO_BYPASS)
             .build();
 
-    public final DoubleRef breakThreshold = builder(fastbreak.add("break-threshold"), Double.class)
-            .defaultValue(0.99)
-            .validator(Configs.doubleRange(0.0, 1.1))
-            .build();
-
-    public final IntRef breakSpeedExtraTicks = builder(fastbreak.add("break-speed-extra-ticks"), IntRef.TYPE)
-            .defaultValue(1)
-            .validator(Configs.intRange(0, 5))
-            .build();
-
     public final IntRef grimACProgressThreshold = builder(
-                    fastbreak.add("grim-progress-punishment-threshold"), Integer.class)
+                    mineTweaks.add("grim-progress-punishment-threshold"), Integer.class)
             .defaultValue(150)
             .validator(Configs.intRange(0, 1000))
-            .show(() -> fastBreakBypassMode.get().isIn(Mode.BYPASS_GRIM_LEGIT))
+            .show(() -> calculationMode.get().isIn(Mode.BYPASS_GRIM_LEGIT))
             .build();
 
     public final FlagRef optimizeOneBlock =
-            flagBuilder(fastbreak.add("same-block-optimize")).build();
+            flagBuilder(mineTweaks.add("same-block-optimize")).build();
 
-    public final FlagRef ghostHandMine =
-            flagBuilder(fastbreak.add("ghost-hand-mine")).build();
+    public final ModulePath ghostHand = fastbreak.add("ghost-hand-mine");
 
-    public final FlagRef ghostHandSwapWhenStart = flagBuilder(fastbreak.add("ghost-hand-swap-when-start"))
+    public final FlagRef ghostHandMine = flagBuilder(ghostHand.addEnable()).build();
+
+    public final FlagRef ghostHandSwapWhenStart = flagBuilder(ghostHand.add("swap-when-start"))
             .show(ghostHandMine::get)
             .build();
 
     public final EnumRef<GhostHandMode> ghostHandPreferredMode = builder(
-                    fastbreak.add("ghost-hand-preferred-mode"), GhostHandMode.class)
+                    mineTweaks.add("preferred-mode"), GhostHandMode.class)
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
-    public final ModulePath cooldownGroup = fastbreak.add("cooldown-manage");
-    public final FlagRef cooldownOverride = builder(cooldownGroup.add("cooldown-override"), Boolean.class)
-            .defaultValue(true)
+    public final ModulePath quickMineModule = fastbreak.add("quick-mine");
+
+    public final FlagRef quickMine = flagBuilder(quickMineModule.addEnable()).build();
+
+    public final KeyBindRef quickMineKeyBind = toggleHotkey(
+                    quickMineModule.addHotkey(), new MultiKeyBind(), quickMineModule.addEnable())
             .build();
+
+    public final DoubleRef breakThreshold = builder(quickMineModule.add("break-threshold"), Double.class)
+            .defaultValue(0.99)
+            .validator(Configs.doubleRange(0.0, 1.1))
+            .build();
+
+    public final IntRef breakSpeedExtraTicks = builder(quickMineModule.add("break-speed-extra-ticks"), IntRef.TYPE)
+            .defaultValue(1)
+            .validator(Configs.intRange(0, 5))
+            .build();
+
+    public final ModulePath cooldownGroup = fastbreak.add("cooldown-manage");
+    public final FlagRef cooldownOverride =
+            flagBuilder(cooldownGroup.add("cooldown-override")).build();
 
     public final IntRef breakCooldown = builder(cooldownGroup.add("break-cooldown"), Integer.class)
             .defaultValue(5)
@@ -138,34 +142,38 @@ public class MineExtra extends BaseModule {
                     cooldownGroup.add("grim-cooldown-punishment-threshold"), Integer.class)
             .defaultValue(150)
             .validator(Configs.intRange(0, 1000))
-            .show(() -> fastBreakBypassMode.get().isIn(Mode.BYPASS_GRIM_LEGIT, Mode.BYPASS_GRIM_BAD_PACKETS))
+            .show(this::canUseGrimCooldownReset)
             .build();
     public final NBTRef<OptionalPrimitive<Integer>> cooldownFix = builder(
                     cooldownGroup.add("cooldown-punishment-fix"), OptionalPrimitive.INT_TYPE)
             .defaultValue(new OptionalPrimitive<>(true, NBTTypes.INT_TYPE, 5))
-            .show(() -> quickMine.get() && this.fastBreakBypassMode.get().isIn(Mode.BYPASS_GRIM_BAD_PACKETS))
+            .show(this::canUseGrimCooldownReset)
             .build();
 
     public final NBTRef<OptionalPrimitive<Integer>> startCooldownFix = builder(
                     cooldownGroup.add("cooldown-punishment-fix-start-mine"), OptionalPrimitive.INT_TYPE)
             .defaultValue(new OptionalPrimitive<>(false, NBTTypes.INT_TYPE, 8))
-            .show(() -> quickMine.get()
-                    && this.fastBreakBypassMode.get().isIn(Mode.BYPASS_GRIM_BAD_PACKETS, Mode.BYPASS_GRIM_LEGIT))
+            .show(this::canUseGrimCooldownReset)
             .build();
 
     public final ModulePath doubleBreakMine = fastbreak.add("double-break-mine");
 
-    public final FlagRef doubleBreak = flagBuilder(doubleBreakMine.addEnable()).build();
+    public final FlagRef doubleBreak = flagBuilder(doubleBreakMine.addEnable())
+            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
+            .build();
 
     public final FlagRef doubleBreakVanilla = builder(doubleBreakMine.add("enable-vanilla-behavior"), Boolean.class)
             .defaultValue(true)
+            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
             .build();
 
-    public final FlagRef ghostHandFailBreak =
-            flagBuilder(doubleBreakMine.add("ghost-hand")).build();
+    public final FlagRef ghostHandFailBreak = flagBuilder(doubleBreakMine.add("ghost-hand"))
+            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
+            .build();
 
     public final EnumRef<GhostHandMode> ghostHandFailBreakMode = builder(
                     doubleBreakMine.add("ghost-hand-mode"), GhostHandMode.class)
+            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
@@ -219,6 +227,14 @@ public class MineExtra extends BaseModule {
 
     public final FlagRef renderOnlyWhenMine =
             flagBuilder(render.add("render-only-when-mine")).build();
+
+    public boolean canUseDoubleBreak() {
+        return doubleBreak.get() && calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS);
+    }
+
+    public boolean canUseGrimCooldownReset() {
+        return calculationMode.get().isIn(Mode.GRIM_NEW_STRICT, Mode.BYPASS_GRIM_LEGIT, Mode.BYPASS_GRIM_BAD_PACKETS);
+    }
 
     private IndexEntry<ItemStack> getBestMiningToFor(
             BlockState currentState, GhostHandMode mode, boolean attributeSwap) {
@@ -463,12 +479,22 @@ public class MineExtra extends BaseModule {
                     packet.getSequence(), packet.getPos().toImmutable(), lastStartMineBreakingProgressResetTick);
         }
 
-        if (packet.getAction() == PlayerActionC2SPacket.Action.START_DESTROY_BLOCK) {
-            // filter bad packets/ instant break
-            if (Objects.equals(access.getCurrentMiningPos(), packet.getPos())) {
+        if (Objects.equals(access.getCurrentMiningPos(), packet.getPos())) {
+            if (packet.getAction() == PlayerActionC2SPacket.Action.START_DESTROY_BLOCK) {
+                // filter bad packets/ instant break
                 lastStartMineBreakingProgressResetTick = Tasks.getTick();
+            } else if (packet.getAction() == PlayerActionC2SPacket.Action.STOP_DESTROY_BLOCK) {
+                if (calculationMode.get().isIn(Mode.GRIM_NEW_STRICT)) {
+                    lastStartMineBreakingProgressResetTick = Tasks.getTick();
+                }
+            } else if (packet.getAction() == PlayerActionC2SPacket.Action.ABORT_DESTROY_BLOCK) {
+                // wtf grim you mother fucker
+                if (calculationMode.get().isIn(Mode.GRIM_NEW_STRICT)) {
+                    packetEvent.cancel();
+                }
             }
         }
+
         // swing packet fix
         if (swingFix.get()
                 && packet.getAction() == PlayerActionC2SPacket.Action.STOP_DESTROY_BLOCK
@@ -517,7 +543,7 @@ public class MineExtra extends BaseModule {
 
     private void onGrimSBFastBreakExplode(Event<PlayerActionC2SPacket> event) {
         if (quickMine.get()
-                && fastBreakBypassMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS
+                && calculationMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS
                 && mc.player != null
                 && !recursivelySendingPackets) {
             var packet = event.context();
@@ -575,7 +601,7 @@ public class MineExtra extends BaseModule {
 
     private void onGrimCooldownResetPackets() {
         thisTickStartBreakPackets = 0;
-        if (quickMine.get() && fastBreakBypassMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS && mc.player != null) {
+        if (quickMine.get() && calculationMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS && mc.player != null) {
             // exact tick we send,
             if (currentMiningBlock != null && Tasks.getTick() - lastFinishBreakingTick >= 6) {
                 if (mc.player.getAbilities().creativeMode) {
@@ -943,14 +969,14 @@ public class MineExtra extends BaseModule {
     }
 
     public boolean isSafeCooldownThreshold() {
-        if (fastBreakBypassMode.get().hasAc()) {
-            if (fastBreakBypassMode.get() == Mode.BYPASS_GRIM_LEGIT) {
+        if (calculationMode.get().hasAc()) {
+            if (calculationMode.get() == Mode.BYPASS_GRIM_LEGIT) {
                 if (gainedAdvantageCooldown > grimAcCooldownThreshold.get()) {
                     return false;
                 }
-            } else if (fastBreakBypassMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS) {
+            } else if (canUseGrimCooldownReset()) {
                 // still magic numbers...
-                if (doubleBreak.get()) {
+                if (canUseDoubleBreak()) {
                     if (gainedAdvantageCooldown > 50) {
                         return false;
                     }
@@ -999,8 +1025,8 @@ public class MineExtra extends BaseModule {
         if (canResetThisTime
                 && gainedAdvantageCooldown > 50
                 && isVanillaMineCooldownComplete(1)
-                && mineExtra.fastBreakBypassMode.get().isIn(Mode.BYPASS_GRIM_LEGIT, Mode.BYPASS_GRIM_BAD_PACKETS)
-                && (startCooldownFix.get().isPresent() || doubleBreak.get())
+                && canUseGrimCooldownReset()
+                && (startCooldownFix.get().isPresent() || canUseDoubleBreak())
                 && mc.player != null
                 && !mc.player.getAbilities().creativeMode) {
             // reset
@@ -1047,13 +1073,13 @@ public class MineExtra extends BaseModule {
         MineExtra mineExtra = MineExtra.INSTANCE;
         int threshold = mineExtra.grimACProgressThreshold.get();
         ignoreNextFastBreakStatus = 0;
-        if (mineExtra.fastBreakBypassMode.getValue() == Mode.BYPASS_GRIM_BAD_PACKETS) {
+        if (mineExtra.calculationMode.getValue() == Mode.BYPASS_GRIM_BAD_PACKETS) {
             // badpackets, no punishment, 桀桀桀
             gainedAdvantageMining = 0;
         } else {
             gainedAdvantageMining = (int) (gainedAdvantageMining * 0.9);
             if (gainedAdvantageMining > threshold
-                    && mineExtra.fastBreakBypassMode.getValue() == Mode.BYPASS_GRIM_LEGIT
+                    && mineExtra.calculationMode.getValue() == Mode.BYPASS_GRIM_LEGIT
                     && mc.player != null
                     && mc.world != null
                     && mc.interactionManager != null) {
@@ -1083,7 +1109,7 @@ public class MineExtra extends BaseModule {
         gainedAdvantageMining += (diff + 1) * 50;
         int threshold = mineExtra.grimACProgressThreshold.get();
         gainedAdvantageMining = MathHelper.clamp(gainedAdvantageMining, -1000, 1000);
-        if (gainedAdvantageMining > threshold && mineExtra.fastBreakBypassMode.getValue() == Mode.BYPASS_GRIM_LEGIT) {
+        if (gainedAdvantageMining > threshold && mineExtra.calculationMode.getValue() == Mode.BYPASS_GRIM_LEGIT) {
             // only when starting bypass will we do
             // trigger a common mine
             ignoreNextFastBreakStatus = 2;
@@ -1119,7 +1145,7 @@ public class MineExtra extends BaseModule {
      * 切换到新方块时，旧方块是否仍值得转入 doubleBreak / failBreak 支线。
      */
     public boolean shouldTryDoubleBreak(float predictedProgress) {
-        return doubleBreak.get() && predictedProgress <= 1.0F;
+        return canUseDoubleBreak() && predictedProgress <= 1.0F;
     }
 
     /**
@@ -1284,11 +1310,11 @@ public class MineExtra extends BaseModule {
         var modulePreset = presetEvent.context().getValue();
         switch (modulePreset) {
             case AC_GRIM, AC_GRIM_LEGACY -> {
-                fastBreakBypassMode.set(Mode.BYPASS_GRIM_BAD_PACKETS);
+                calculationMode.set(Mode.BYPASS_GRIM_BAD_PACKETS);
                 vanillaFastBreakFix.set(true);
             }
             default -> {
-                fastBreakBypassMode.set(Mode.NO_BYPASS);
+                calculationMode.set(Mode.NO_BYPASS);
                 vanillaFastBreakFix.set(false);
             }
         }
@@ -1297,7 +1323,8 @@ public class MineExtra extends BaseModule {
     public static enum Mode implements ConfigEnum {
         NO_BYPASS,
         BYPASS_GRIM_LEGIT,
-        BYPASS_GRIM_BAD_PACKETS;
+        BYPASS_GRIM_BAD_PACKETS,
+        GRIM_NEW_STRICT;
 
         public boolean hasAc() {
             return this != NO_BYPASS;

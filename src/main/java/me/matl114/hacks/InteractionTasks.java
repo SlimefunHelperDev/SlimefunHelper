@@ -87,17 +87,22 @@ public class InteractionTasks {
                 hand, EntityUtils.rotationToPitch(rot), EntityUtils.rotationToYaw(rot), realInteract, swingHand);
     }
 
+    public static ActionResult interactItem(Hand hand, float pitch, float yaw) {
+        Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
+        EntityUtils.setEntityPitchSafe(mc.player, pitch);
+        PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
+        var actionResult = mc.interactionManager.interactItem(mc.player, hand);
+        mc.player.setPitch(storePY.x);
+        mc.player.setYaw(storePY.y);
+        return actionResult;
+    }
+
     public static boolean interactItem(Hand hand, float pitch, float yaw, boolean realInteract, boolean swingHand) {
         if (realInteract || !ViaFabricPlusHooks.isSupportDupRot()) {
-            Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
-            EntityUtils.setEntityPitchSafe(mc.player, pitch);
-            PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
-            var actionResult = mc.interactionManager.interactItem(mc.player, hand);
+            var actionResult = interactItem(hand, pitch, yaw);
             if (swingHand) {
                 InteractUtils.swingHandIfSuccess(actionResult, hand);
             }
-            mc.player.setPitch(storePY.x);
-            mc.player.setYaw(storePY.y);
             return actionResult.isAccepted();
         } else {
             LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, true);
@@ -105,14 +110,19 @@ public class InteractionTasks {
         }
     }
 
-    public static void interactBlock(Hand hand, BlockHitResult result, boolean swing) {
+    public static ActionResult interactBlock(Hand hand, BlockHitResult hitResult) {
         Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
         // use true fucking rotation .
         mc.player.setPitch(PlayerStateManager.INSTANCE.lastServerSidePitch);
         mc.player.setYaw(PlayerStateManager.INSTANCE.lastServerSideYaw);
-        ActionResult actionResult2 = mc.interactionManager.interactBlock(mc.player, hand, result);
+        ActionResult actionResult2 = mc.interactionManager.interactBlock(mc.player, hand, hitResult);
         mc.player.setPitch(storePY.x);
         mc.player.setYaw(storePY.y);
+        return actionResult2;
+    }
+
+    public static void interactBlock(Hand hand, BlockHitResult result, boolean swing) {
+        ActionResult actionResult2 = interactBlock(hand, result);
         if (swing) {
             InteractUtils.swingHandIfSuccess(actionResult2, hand);
             return;
