@@ -35,10 +35,6 @@ public class DisablerManager extends BaseModule implements LegalMovementManager.
 
     public final ModulePath disablers = makePath(Configs.MISC_CONFIG, "disablers");
 
-    {
-        portConfigs(makePath(Configs.EXTRA_CONFIG, "disablers"), disablers);
-    }
-
     public final FlagRef enable = flagBuilder(disablers.addEnable(), true).build();
 
     public final KeyBindRef hotkey = moduleEntry(
@@ -91,6 +87,11 @@ public class DisablerManager extends BaseModule implements LegalMovementManager.
     public final FlagRef grimBadPacketsFix = flagBuilder(elytraDisablers.add("grim-bad-packets-fix"), true)
             .show(() -> currentAC.get().isIn(SupportAC.GRIM))
             .build();
+
+    public final ModulePath ghostBlocks = disablers.add("ghost-blocks");
+
+    public final FlagRef needBreakStart =
+            flagBuilder(ghostBlocks.add("need-break-start")).build();
 
     public DisablerManager() {
         super("Disabler");
