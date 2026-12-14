@@ -16,7 +16,6 @@ import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.modules.mine.FakeBlockManager;
 import me.matl114.hacks.modules.task.MovementManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.PlayerInputUtils;
@@ -754,7 +753,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         if (pos == null) return;
         pendingPlace = null;
         if (checkNull() || !enable.get() || !ghostLanding.get()) return;
-        FakeBlockManager.INSTANCE.placeCompensateBlock(pos);
+        // FakeBlockManager.INSTANCE.placeCompensateBlock(pos);
     }
 
     boolean lastFallFly = false;

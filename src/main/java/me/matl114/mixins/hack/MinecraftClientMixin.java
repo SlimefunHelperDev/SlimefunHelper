@@ -146,9 +146,16 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
                                     "Lnet/minecraft/client/network/ClientPlayerInteractionManager;updateBlockBreakingProgress(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/util/math/Direction;)Z",
                             shift = At.Shift.BEFORE))
     private void onPreHandleBlockBreaking(boolean breaking, CallbackInfo ci) {
-        if (MineExtra.INSTANCE.vanillaFastBreakFix.get() || MineExtra.INSTANCE.fasterVanillaBreak.get()) {
+        if (MineExtra.INSTANCE.fasterVanillaBreak.get()) {
             PlayerInteractionAccess.of(this.interactionManager)
                     .setMiningCooldown(MineExtra.INSTANCE.getMiningPacketCooldown(1));
+        } else if (MineExtra.INSTANCE.vanillaFastBreakFix.get()) {
+            int miningCooldown =
+                    PlayerInteractionAccess.of(this.interactionManager).getMiningCooldown();
+            if (miningCooldown < MineExtra.INSTANCE.getMiningPacketCooldown(1)) {
+                PlayerInteractionAccess.of(this.interactionManager)
+                        .setMiningCooldown(MineExtra.INSTANCE.getMiningPacketCooldown(1));
+            }
         }
     }
 
