@@ -140,6 +140,8 @@ public class PlayerStateManager extends BaseModule {
     private boolean respawnKeepsAttributes;
     public boolean lastVehicleLogicalSide = false;
     private boolean lastTickHasVehicle = false;
+    private int lastStartCountingInteractTick = 0;
+    private int interactPacketCounter = 0;
     private static final int MAX_SIZE = 20;
 
     {
@@ -150,6 +152,23 @@ public class PlayerStateManager extends BaseModule {
 
     private void updateAFK() {
         lastActiveTicks = Tasks.getTick();
+    }
+
+    private void updateInteract() {
+        if (Tasks.getTick() >= lastStartCountingInteractTick + 6) {
+            lastStartCountingInteractTick = Tasks.getTick();
+            interactPacketCounter = 1;
+        } else {
+            interactPacketCounter += 1;
+        }
+    }
+
+    public int getInteractPacketCount() {
+        if (Tasks.getTick() >= lastStartCountingInteractTick + 6) {
+            return 0;
+        } else {
+            return interactPacketCounter;
+        }
     }
 
     public PlayerStateManager() {
@@ -243,7 +262,10 @@ public class PlayerStateManager extends BaseModule {
                 this::onSelectedSlot,
                 Integer.MAX_VALUE);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInteractBlockC2SPacket.class), this::updateAFK);
+        registerListener(
+                Listener.getPacketPoint().getChannel(PlayerInteractBlockC2SPacket.class), this::updateInteract);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class), this::updateAFK);
+        registerListener(Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class), this::updateInteract);
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class),
                 this::onUseItem,

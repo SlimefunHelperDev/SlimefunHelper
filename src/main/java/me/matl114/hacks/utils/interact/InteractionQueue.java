@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Deque;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.player.InteractResult;
@@ -44,7 +45,7 @@ public final class InteractionQueue {
             boolean airPlace,
             LegalInteractMode interactMode,
             boolean swingHand) {
-        this(9, hand, ghostHandMode, airPlace, interactMode, swingHand);
+        this(ServerFeature.INSTANCE.interactPacketLimit.get(), hand, ghostHandMode, airPlace, interactMode, swingHand);
     }
 
     public InteractionQueue(
