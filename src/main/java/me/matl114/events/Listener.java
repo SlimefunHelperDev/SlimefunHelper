@@ -487,11 +487,6 @@ public class Listener {
 
     @Getter
     @Modifiable
-    @Cancelable
-    private static final EventChannel<Integer> playerFallFlyingTick = new EventChannel<>();
-
-    @Getter
-    @Modifiable
     @Cancelable // records whether a Elytra flying should be started, every condition is considered, you can use this
     // event to also stop fallFlying
     @ExtraArgs(
