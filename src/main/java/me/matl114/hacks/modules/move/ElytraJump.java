@@ -58,7 +58,6 @@ import net.minecraft.util.math.Vec3d;
 public class ElytraJump extends BaseModule implements LegalMovementManager.MovementModifier {
     public ElytraJump() {
         super("ElytraJump");
-        MovementManager.registerMovementPipeline(this);
         bindFlag(enable);
     }
 
@@ -197,6 +196,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(PacketManager.getPacketQueueOutEvent(), this::onPacketQueue);
         // run after ElytraExtra#onArmorGlideDelay so an armor glide delay already in progress takes precedence
         registerListener(PacketManager.getPacketQueueInEvent(), this::onGlideResetDelay, 1);

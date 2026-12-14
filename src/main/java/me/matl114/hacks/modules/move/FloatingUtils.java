@@ -31,7 +31,6 @@ public class FloatingUtils extends BaseModule implements LegalMovementManager.Mo
 
     public FloatingUtils() {
         super("FloatingUtils");
-        MovementManager.registerMovementPipeline(this);
         INSTANCE = this;
     }
 
@@ -100,6 +99,7 @@ public class FloatingUtils extends BaseModule implements LegalMovementManager.Mo
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getPreGameTick(), this::onPreGameTick);
     }
 

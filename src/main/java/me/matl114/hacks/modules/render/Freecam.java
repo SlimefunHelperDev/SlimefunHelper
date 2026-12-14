@@ -36,7 +36,6 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
     public Freecam() {
         super("Freecam");
         bindFlag(enable);
-        MovementManager.registerMovementPipeline(this);
     }
 
     public final FlagRef enable = flagBuilder(freecam.add("enable")).build();
@@ -62,6 +61,7 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getPlayerRespawnPoint(), this::onWorldSwitch);
         registerListener(Listener.getTeleportationConfirm(), this::onPosResync);
         registerListener(Listener.getPostTick(), this::onTick);
