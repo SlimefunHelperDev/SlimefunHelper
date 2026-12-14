@@ -5,19 +5,25 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.*;
 import me.matl114.accessors.access.PendingUpdateManagerAccess;
+import me.matl114.accessors.events.ClientPlayerInteractionManagerAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.UseItem;
 import me.matl114.events.impl.UseItemOnBlock;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.move.LegacySnapRotManager;
+import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.task.DisablerManager;
+import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.NetworkUtils;
 import me.matl114.hacks.utils.enums.FakeBlockMode;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.collections.IndexEntry;
 import net.minecraft.block.BlockState;
@@ -27,6 +33,7 @@ import net.minecraft.client.network.PendingUpdateManager;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
+import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
 import net.minecraft.network.packet.s2c.play.PlayerActionResponseS2CPacket;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
@@ -34,7 +41,6 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import org.apache.commons.lang3.mutable.MutableObject;
-import org.jetbrains.annotations.ApiStatus;
 
 public class FakeBlockManager extends BaseModule {
     public static FakeBlockManager INSTANCE;
@@ -133,17 +139,84 @@ public class FakeBlockManager extends BaseModule {
         return Interact.INSTANCE.blockAirPlace.get();
     }
 
-    @ApiStatus.Experimental
-    public void placeCompensateState(BlockHitResult hitResult, Hand hand, Runnable switchAfterPlace) {}
-
-    @ApiStatus.Experimental
     public void placeCompensateState(
-            BlockHitResult hitResult,
-            Hand hand,
-            IndexEntry<ItemStack> entry,
-            FakeBlockMode fakeBlockMode,
-            LegalInteractMode interactMode,
-            boolean airPlace) {}
+            BlockHitResult hitResult, Hand hand, IndexEntry<ItemStack> entry, FakeBlockMode mode) {
+        if (mode == FakeBlockMode.INV_SWAP) {
+            placeCustomizedInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, rr);
+                    },
+                    hitResult,
+                    hand);
+        } else {
+            placeSimpleInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, rr);
+                    },
+                    hitResult,
+                    hand);
+        }
+    }
+
+    public void placeFakeCompensateState(
+            BlockHitResult hitResult, Hand hand, IndexEntry<ItemStack> entry, FakeBlockMode mode) {
+        if (mode == FakeBlockMode.INV_SWAP) {
+            placeCustomizedInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, Runnables.doNothing());
+                    },
+                    hitResult,
+                    hand);
+        } else {
+            placeSimpleInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, Runnables.doNothing());
+                    },
+                    hitResult,
+                    hand);
+        }
+    }
+
+    public void useCompensateState(Hand hand, float yaw, float pitch, IndexEntry<ItemStack> entry, FakeBlockMode mode) {
+        if (mode == FakeBlockMode.INV_SWAP) {
+            useCustomizedInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, rr);
+                    },
+                    hand,
+                    yaw,
+                    pitch);
+        } else {
+            useSimpleInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, rr);
+                    },
+                    hand,
+                    yaw,
+                    pitch);
+        }
+    }
+
+    public void useFakeCompensateState(
+            Hand hand, float yaw, float pitch, IndexEntry<ItemStack> entry, FakeBlockMode mode) {
+        if (mode == FakeBlockMode.INV_SWAP) {
+            useCustomizedInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, Runnables.doNothing());
+                    },
+                    hand,
+                    yaw,
+                    pitch);
+        } else {
+            useSimpleInternal(
+                    (rr) -> {
+                        return executeFakePlaceMode(hand, entry, mode, Runnables.doNothing());
+                    },
+                    hand,
+                    yaw,
+                    pitch);
+        }
+    }
 
     public Runnable executeFakePlaceMode(
             Hand hand, IndexEntry<ItemStack> entry, FakeBlockMode mode, Runnable simulatePlace) {
@@ -186,37 +259,20 @@ public class FakeBlockManager extends BaseModule {
                     DisablerManager.INSTANCE.flushACPlaceQueue();
                 };
             }
+            case OVER_INTERACT -> {
+                for (var i = PlayerStateManager.INSTANCE.getInteractPacketCount();
+                        i < ServerFeature.INSTANCE.interactPacketLimit.get();
+                        ++i) {
+                    InteractionTasks.interactItem(
+                            hand == Hand.MAIN_HAND ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                            PlayerStateManager.INSTANCE.lastPitch,
+                            PlayerStateManager.INSTANCE.lastYaw);
+                }
+                simulatePlace.run();
+            }
         }
         return Runnables.doNothing();
     }
-
-    public void useCompensateState(Hand hand, float yaw, float pitch, Runnable switchAfterUse) {
-        useCompensateState(
-                hand, yaw, pitch, switchAfterUse, DEFAULT_FAKE_BLOCK_MODE, defaultInteractMode(), defaultAirPlace());
-    }
-
-    public void useCompensateState(
-            Hand hand,
-            float yaw,
-            float pitch,
-            Runnable switchAfterUse,
-            FakeBlockMode fakeBlockMode,
-            LegalInteractMode interactMode,
-            boolean airPlace) {}
-
-    public void placeCompensateBlock(BlockPos pos) {
-        placeCompensateBlock(pos, DEFAULT_FAKE_BLOCK_MODE, defaultInteractMode(), defaultAirPlace());
-    }
-
-    public void placeCompensateBlock(
-            BlockPos pos, FakeBlockMode fakeBlockMode, LegalInteractMode interactMode, boolean airPlace) {}
-
-    public void placeCompensateBlock(
-            PlaceHandler handler,
-            BlockHitResult hitResult,
-            Hand hand,
-            LegalInteractMode interactMode,
-            boolean airPlace) {}
 
     private ActionResult placeSimpleInternal(PlaceHandler handler, BlockHitResult hitResult, Hand hand) {
         MutableObject<ActionResult> result = new MutableObject<>(ActionResult.PASS);
@@ -230,7 +286,7 @@ public class FakeBlockManager extends BaseModule {
         MutableObject<ActionResult> result = new MutableObject<>(ActionResult.PASS);
         ItemStack currentStack = mc.player.getStackInHand(hand);
         Event<UseItemOnBlock> blockHitResultEvent = new Event<>(
-                new UseItemOnBlock(hitResult, ActionResult.SUCCESS, Optional.empty(), hand, currentStack), true, true);
+                new UseItemOnBlock(hitResult, ActionResult.SUCCESS, Optional.empty(), hand, currentStack), true, false);
         Listener.getPrePlayerUseItemAtBlock().handleValue(blockHitResultEvent);
         if (blockHitResultEvent.isCancelled()) {
             return blockHitResultEvent.context.actionResult();
@@ -248,7 +304,8 @@ public class FakeBlockManager extends BaseModule {
 
             Runnable callback = handler.swapAndSimulate(() -> {
                 stackCopy.setValue(mc.player.getStackInHand(hand).copy());
-                ActionResult result2 = mc.interactionManager.interactBlockInternal(mc.player, hand, finalHitResult);
+                ActionResult result2 = ClientPlayerInteractionManagerAccess.of(mc.interactionManager)
+                        .simulateInteractBlock(hand, finalHitResult);
                 result.setValue(result2);
             });
             PlayerInteractionAccess.of(mc.interactionManager).syncSelectedHotbar(InventoryUtils.getSelectedSlot());
@@ -258,7 +315,7 @@ public class FakeBlockManager extends BaseModule {
         Event<UseItemOnBlock> eventResult = new Event<>(
                 new UseItemOnBlock(finalHitResult, result.get(), Optional.empty(), hand, stackCopy.getValue()),
                 false,
-                true);
+                false);
         Listener.getPostPlayerUseItemOnBlock().handleValue(eventResult);
         result.setValue(eventResult.context.actionResult());
         for (var re : PendingUpdateManagerAccess.of(mc.world.getPendingUpdateManager())
@@ -270,11 +327,52 @@ public class FakeBlockManager extends BaseModule {
     }
 
     private ActionResult useSimpleInternal(PlaceHandler handler, Hand hand, float yaw, float pitch) {
-        return null;
+        MutableObject<ActionResult> result = new MutableObject<>(ActionResult.PASS);
+        handler.swapAndSimulate(() -> {
+            result.setValue(InteractionTasks.interactItem(hand, pitch, yaw));
+        });
+        return result.get();
     }
 
     private ActionResult useCustomizedInternal(PlaceHandler handler, Hand hand, float yaw, float pitch) {
-        return null;
+        MutableObject<ActionResult> result = new MutableObject<>(ActionResult.PASS);
+        ItemStack currentStack = mc.player.getStackInHand(hand);
+        Event<UseItem> blockHitResultEvent =
+                new Event<>(new UseItem(ActionResult.SUCCESS, hand, currentStack), true, false);
+        Listener.getPrePlayerUseItem().handleValue(blockHitResultEvent);
+        if (blockHitResultEvent.isCancelled()) {
+            return blockHitResultEvent.context.actionResult();
+        }
+
+        int pendingSequence;
+        MutableObject<ItemStack> stackCopy =
+                new MutableObject<>(mc.player.getStackInHand(hand).copy());
+        try (PendingUpdateManager pendingUpdateManager =
+                mc.world.getPendingUpdateManager().incrementSequence()) {
+            pendingSequence = pendingUpdateManager.getSequence();
+
+            Runnable callback = handler.swapAndSimulate(() -> {
+                stackCopy.setValue(mc.player.getStackInHand(hand).copy());
+                ActionResult result2 = ClientPlayerInteractionManagerAccess.of(mc.interactionManager)
+                        .simulateInteractItem(hand);
+                result.setValue(result2);
+            });
+            PlayerInteractionAccess.of(mc.interactionManager).syncSelectedHotbar(InventoryUtils.getSelectedSlot());
+            if (ViaFabricPlusHooks.isSupportDupRot()) {
+                LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, true);
+            }
+            mc.getNetworkHandler().sendPacket(new PlayerInteractItemC2SPacket(hand, pendingSequence, yaw, pitch));
+            callback.run();
+        }
+        Event<UseItem> eventResult = new Event<>(new UseItem(result.get(), hand, stackCopy.getValue()), false, false);
+        Listener.getPostPlayerUseItem().handleValue(eventResult);
+        result.setValue(eventResult.context.actionResult());
+        for (var re : PendingUpdateManagerAccess.of(mc.world.getPendingUpdateManager())
+                .getPendingBlockStates(pendingSequence)
+                .keySet()) {
+            fakePlaceOrUseBlocks.add(new IndexEntry<>(pendingSequence, re));
+        }
+        return result.getValue();
     }
 
     public boolean isCurrentlyFakeState(BlockPos pos) {
