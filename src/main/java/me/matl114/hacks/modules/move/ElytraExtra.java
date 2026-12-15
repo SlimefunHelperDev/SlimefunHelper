@@ -309,6 +309,9 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 Listener.getEntityTrackDataUpdate().getChannel(EntityType.PLAYER), this::handleEntityDataUpdate);
         registerListener(Listener.getPlayerSwitchFallFlying(), this::onLimitStartFallFlyingSpeed, Integer.MIN_VALUE);
         registerListener(Listener.getPlayerSwitchFallFlying(), this::onStartFallFlying);
+        // after the elytra handlers (onStartFallFlying), before the monitors that read the result
+        registerListener(
+                Listener.getPlayerSwitchFallFlying(), this::onCheckStartAutoSwitch, CHECK_START_AUTO_SWITCH_PRIORITY);
         registerListener(
                 Listener.getPacketPostHandlePoint().getChannel(PlayerPositionLookS2CPacket.class), this::onSetBack);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class), this::onUseFireworks);
@@ -391,7 +394,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         return false;
     }
 
-    /** {@link #checkStartFallFlying(boolean)} with the auto switch. */
+    /** {@link #checkStartFallFlying(boolean)} keeping the auto switch transaction. */
     public boolean checkStartFallFlying() {
         return checkStartFallFlying(true);
     }
@@ -409,40 +412,63 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
      * water, flying ability, vehicle, levitation), so {@code checkGliding} is not called for nothing: a takeoff never
      * starts on the ground or in water, only a continued glide may go on there.
      *
-     * @param autoSwitchEnable true: when the check fails only for want of an elytra on the chest, swaps one in from
-     *     the inventory and checks again; the chest item goes back at once when that check fails too, else once the
-     *     player stops gliding ({@link #autoSwitchTransaction}). False: no swap here, and a successful takeoff clears
-     *     {@link #autoSwitchTransaction}, so an elytra an event handler swapped in stays on the chest
+     * <p>{@code checkGliding} is called once, with {@link #CHECK_START_AUTO_SWITCH} true while it runs: when no elytra
+     * handler made the takeoff possible and it fails only for want of an elytra on the chest, {@link
+     * #onCheckStartAutoSwitch} swaps one in from the inventory, whatever the auto switch setting.
+     *
+     * @param keepSwitchTransaction true: a successful takeoff keeps {@link #autoSwitchTransaction}, so the chest item
+     *     goes back once the player stops gliding. False: a successful takeoff clears it, whoever swapped the elytra in
+     *     (this method or the auto switch setting), so the elytra stays on the chest
      * @return true when the packet was sent
      */
-    public boolean checkStartFallFlying(boolean autoSwitchEnable) {
+    public boolean checkStartFallFlying(boolean keepSwitchTransaction) {
         if (checkNull()) return false;
         ClientPlayerEntity player = mc.player;
         // early stop: these rule the takeoff out whatever the chest holds
         if (player.isFallFlying() || !canContinueGliding()) return false;
-        if (player.checkGliding()) {
-            boolean sent = tryStartFallFlying();
-            if (!autoSwitchEnable) {
-                autoSwitchTransaction = false;
-            }
-            return sent;
+        boolean previous = CHECK_START_AUTO_SWITCH.get();
+        CHECK_START_AUTO_SWITCH.set(true);
+        boolean gliding;
+        try {
+            gliding = player.checkGliding();
+        } finally {
+            CHECK_START_AUTO_SWITCH.set(previous);
         }
-        // an elytra on the chest means the check failed for another reason (a cancelled takeoff)
-        if (!autoSwitchEnable || isValidElytra(player.getEquippedStack(EquipmentSlot.CHEST))) {
-            return false;
+        if (!gliding) return false;
+        boolean sent = tryStartFallFlying();
+        if (!keepSwitchTransaction) {
+            autoSwitchTransaction = false;
         }
+        return sent;
+    }
+
+    // between onStartFallFlying (0, the elytra handlers) and the monitors (Integer.MAX_VALUE - 1)
+    private static final int CHECK_START_AUTO_SWITCH_PRIORITY = 1;
+
+    /**
+     * True while {@link #checkStartFallFlying(boolean)} calls {@code checkGliding}, so {@link
+     * #onCheckStartAutoSwitch} swaps an elytra in; false otherwise.
+     */
+    private static final ThreadLocal<Boolean> CHECK_START_AUTO_SWITCH = ThreadLocal.withInitial(() -> false);
+
+    /**
+     * The auto switch of {@link #checkStartFallFlying(boolean)}, like {@link AutoSwitchElytraHandler} but whatever the
+     * auto switch setting: runs after the elytra handlers, and when none made the takeoff possible (and it was not
+     * cancelled, as by the takeoff cooldown) swaps an elytra onto the chest, marking {@link #autoSwitchTransaction}.
+     */
+    private void onCheckStartAutoSwitch(Event<Boolean> event) {
+        if (!CHECK_START_AUTO_SWITCH.get()) return;
+        if ((Boolean) event.getArgs(0) || event.isCancelled() || event.context()) return;
+        if (checkNull() || !canContinueGliding()) return;
+        // an elytra on the chest means the takeoff failed for another reason
+        if (isValidElytra(mc.player.getEquippedStack(EquipmentSlot.CHEST))) return;
         int slot = findElytra();
-        if (slot == -1) return false;
+        if (slot == -1) return;
         switchSlotToArmor(slot);
-        // whatever the auto switch setting: the chest armor goes back once the player stops gliding
+        // the swap does nothing while another screen is open
+        if (!isValidElytra(mc.player.getEquippedStack(EquipmentSlot.CHEST))) return;
         autoSwitchTransaction = true;
-        if (player.checkGliding()) {
-            return tryStartFallFlying();
-        }
-        // the takeoff failed anyway: the chest item goes back into the slot the elytra came from
-        switchSlotToArmor(slot);
-        autoSwitchTransaction = false;
-        return false;
+        event.context(Boolean.TRUE);
     }
 
     public boolean tryStartFallFlying() {

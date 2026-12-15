@@ -1388,6 +1388,8 @@
 	"travelling-control.pitch-40.pitch-40-negative-delta-grim": "GrimP40抬升平滑参数",
 	"travelling-control.pitch-40.limit-speed-for-dangerous-speed": "GrimP40旧版速度异常限速",
 	"travelling-control.clear-target-when-exit": "退出时清除飞行任务",
+	"travelling-control.log": "输出飞行统计",
+	"travelling-control.log.tooltips": "飞行任务到达或取消时,输出用时、距离与平均速度",
 	"travelling-control.search-control.enable": "SearchControl",
 	"travelling-control.search-control.hotkey": "SearchControl",
 	"travelling-control.search-control.search-mode": "搜索模式",

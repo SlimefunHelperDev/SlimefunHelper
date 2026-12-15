@@ -11,6 +11,7 @@ import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.hacks.utils.move.ElytraMotion;
 
 public abstract class AbstractElytraGlideTravel extends AbstractTravelTask {
+    public static final String LOW_HEIGHT_EXIT = "low-height-exit";
 
     protected static void submitFireworkPullupMotion(ElytraExtra.Al algorithm, float pitch, float yaw) {
         if (!ElytraExtra.INSTANCE.canFireworkControlMotion()) return;
@@ -58,10 +59,10 @@ public abstract class AbstractElytraGlideTravel extends AbstractTravelTask {
     }
 
     protected boolean handleLowHeightExit() {
-        if (getInfo().getBoolean(TravelParams.LOW_HEIGHT_EXIT, true)
+        if (getInfo().getBoolean(LOW_HEIGHT_EXIT, true)
                 && shouldCheckLowHeightExit()
                 && !isLanding()
-                && mc.player.getY() < getInfo().getInt(TravelParams.MIN_HEIGHT, 256) - 32) {
+                && mc.player.getY() < getInfo().getInt(MIN_HEIGHT, 256) - 32) {
             TravelManager.INSTANCE.logI18NSub("Pitch40", "message.module.travelling-control.out-of-control");
             MainTasks.scheduleDisconnect();
             TravelManager.INSTANCE.stop(getInfo());

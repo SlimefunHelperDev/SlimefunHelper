@@ -12,6 +12,12 @@ import me.matl114.utils.algorithms.StateMachine;
 import net.minecraft.util.math.Vec3d;
 
 public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
+    public static final String PITCH_40_FIREWORK_PULLUP = "pitch-40-firework-pullup";
+    /** {@link me.matl114.hacks.modules.move.ElytraExtra.Al}, VANILLA when the config is disabled */
+    public static final String PITCH_40_FIREWORK_PULLUP_AL = "pitch-40-firework-pullup-al";
+    /** {@link me.matl114.hacks.utils.config.OptionalPrimitive} of Double */
+    public static final String PITCH_40_HEIGHT_LIMIT = "pitch-40-height-limit";
+
     protected AbstractPitch40Travel() {
         super();
         this.machine = new StateMachine(
@@ -39,7 +45,7 @@ public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
     @Override
     public void onPostTick(Event<Void> event) {
         TravelInfo info = getInfo();
-        checkReplenish(info != null && info.getBoolean(TravelParams.PITCH_40_FIREWORK_PULLUP, true));
+        checkReplenish(info != null && info.getBoolean(PITCH_40_FIREWORK_PULLUP, true));
     }
 
     @Override
@@ -56,10 +62,10 @@ public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
         float yaw = EntityUtils.rotationToPitchYaw(towards.normalize()).y;
         PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
 
-        if (mc.player.getY() < getInfo().getInt(TravelParams.MIN_HEIGHT, 256) - 16) {
+        if (mc.player.getY() < getInfo().getInt(MIN_HEIGHT, 256) - 16) {
             return STATE_EMERGENCY;
         }
-        if (mc.player.getY() < getInfo().getInt(TravelParams.MIN_HEIGHT, 256)) {
+        if (mc.player.getY() < getInfo().getInt(MIN_HEIGHT, 256)) {
             return STATE_PULL_UP;
         }
         return state;
@@ -76,7 +82,7 @@ public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
     @Override
     public void onStart(TravelInfo state) {
         super.onStart(state);
-        setState(TravelState.TOO_LOW);
+        heightMachine.setState(HEIGHT_TOO_LOW);
         startWork = false;
         counter = 0;
         counter2 = 0;
@@ -88,20 +94,20 @@ public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
     protected void checkNotStart() {
         if (!startWork) {
             if (mc.player.isFallFlying()) {
-                if (getState() == TravelState.TOO_HIGH
+                if (getHeightState() == HEIGHT_TOO_HIGH
                         && PlayerStateManager.INSTANCE.lastKnownRealMovementSpeed.y < 0) {
                     startWork = true;
                     TravelManager.INSTANCE.logI18NSub(
                             "Pitch40",
                             "message.module.travelling-control.start-working",
-                            String.valueOf(getInfo().getInt(TravelParams.MAX_HEIGHT, 400)));
+                            String.valueOf(getInfo().getInt(MAX_HEIGHT, 400)));
                 } else {
                     handlePullUp();
-                    if (getState() != TravelState.TOO_HIGH && ++counter % 60 == 0) {
+                    if (getHeightState() != HEIGHT_TOO_HIGH && ++counter % 60 == 0) {
                         TravelManager.INSTANCE.logI18NSub(
                                 "Pitch40",
                                 "message.module.travelling-control.pull-up-to-max-height",
-                                String.valueOf(getInfo().getInt(TravelParams.MAX_HEIGHT, 400)));
+                                String.valueOf(getInfo().getInt(MAX_HEIGHT, 400)));
                     }
                 }
             } else {
@@ -112,8 +118,7 @@ public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
 
     public int onStateEmergency(StateMachine machine) {
         handlePullUp();
-        if (mc.player.getY() > getInfo().getInt(TravelParams.MAX_HEIGHT, 400)
-                && !ElytraExtra.INSTANCE.canFireworkControlMotion()) {
+        if (mc.player.getY() > getInfo().getInt(MAX_HEIGHT, 400) && !ElytraExtra.INSTANCE.canFireworkControlMotion()) {
             machine.markForEndState();
             return STATE_PULL_UP;
         }
@@ -125,27 +130,24 @@ public abstract class AbstractPitch40Travel extends AbstractElytraGlideTravel {
     }
 
     protected void handlePullUp() {
-        if (!getInfo().getBoolean(TravelParams.PITCH_40_FIREWORK_PULLUP, true)) return;
+        if (!getInfo().getBoolean(PITCH_40_FIREWORK_PULLUP, true)) return;
         EntityUtils.setEntityPitchSafe(mc.player, -45);
         submitFireworkPullupMotion(
-                getInfo().getOr(TravelParams.PITCH_40_FIREWORK_PULLUP_AL, ElytraExtra.Al.VANILLA),
-                -45,
-                mc.player.getYaw());
+                getInfo().getOr(PITCH_40_FIREWORK_PULLUP_AL, ElytraExtra.Al.VANILLA), -45, mc.player.getYaw());
         // fire only when down wards, make full use of travel
         if (PlayerStateManager.INSTANCE.lastKnownRealMovementSpeed.y < 0) {
-            if (!ElytraExtra.INSTANCE.canFireworkControlMotion()
-                    && Tasks.getTick() % 5 == 0
-                    && !ElytraExtra.INSTANCE.isCurrentWaitingFireworkLaunch()) {
-                ElytraExtra.INSTANCE.sendCustomUseFireworkPacket();
-            } else {
+            // boosting: no floating, it would cancel the movement the rocket gives
+            if (!ElytraExtra.INSTANCE.canFireworkControlMotion()) {
+                // hold in place until the rocket boosts
                 FloatingUtils.INSTANCE.setGrimFloatingTick(true);
+                // launchFirework checks the waiting launch and the firework cooldown itself
+                ElytraExtra.INSTANCE.launchFirework(mc.player.getPitch(), mc.player.getYaw());
             }
         }
     }
 
     protected void launchFireworks(float pitch, float yaw) {
-        submitFireworkPullupMotion(
-                getInfo().getOr(TravelParams.PITCH_40_FIREWORK_PULLUP_AL, ElytraExtra.Al.VANILLA), pitch, yaw);
+        submitFireworkPullupMotion(getInfo().getOr(PITCH_40_FIREWORK_PULLUP_AL, ElytraExtra.Al.VANILLA), pitch, yaw);
         int tick = Tasks.getTick();
         if (tick - lastFireworkAttemptTick < 10) return;
         lastFireworkAttemptTick = tick;
