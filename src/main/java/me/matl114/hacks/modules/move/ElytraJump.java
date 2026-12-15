@@ -770,9 +770,10 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 mc.player.setSprinting(true);
             } else {
                 if (!mc.player.isFallFlying()) {
-                    if (mc.player.checkGliding()) {
-                        ElytraExtra.INSTANCE.tryStartFallFlying();
-                    }
+                    // no auto switch: only the takeoff handlers (unbreakable elytra, armor fly, ...) act, so a jump
+                    // does not swap
+                    // and take off again
+                    ElytraExtra.INSTANCE.checkStartFallFlying(false);
                 }
                 re.sprint(true).jump(false).forward(true).sneak(sneak.get()).applyInput(mc.player);
             }

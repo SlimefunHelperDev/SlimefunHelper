@@ -218,7 +218,8 @@ public class ArmorGlideHandler implements ElytraHandler {
     }
 
     public void broadcastSwapBackSlot(int swapBack) {
-        if (extra.autoSwitch.get() && mc.player.isFallFlying()) {
+        if (mc.player.isFallFlying()) {
+            // whatever the auto switch setting: the chest armor goes back once the player stops gliding
             extra.setAutoSwitchTransaction(true);
         }
         if (this.armorGlideTransactionSlot != -1) {

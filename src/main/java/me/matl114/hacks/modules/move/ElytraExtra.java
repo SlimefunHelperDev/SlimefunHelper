@@ -40,6 +40,9 @@ import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
 import me.matl114.hacks.utils.move.elytra.ArmorGlideHandler;
+import me.matl114.hacks.utils.move.elytra.AutoSwitchElytraHandler;
+import me.matl114.hacks.utils.move.elytra.ElytraGlideBlinkPostHandler;
+import me.matl114.hacks.utils.move.elytra.ElytraGlideBlinkPreHandler;
 import me.matl114.hacks.utils.move.elytra.ElytraHandler;
 import me.matl114.hacks.utils.move.elytra.QueueResetHandler;
 import me.matl114.hacks.utils.move.elytra.UnbreakableElytraHandler;
@@ -296,6 +299,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         registerHandlerFactory(QueueResetHandler::new);
         registerHandlerFactory(UnbreakableElytraHandler::new);
         registerHandlerFactory(ArmorGlideHandler::new);
+        // the blink wraps every other handler on a takeoff and a reset: pre runs first, post last
+        registerHandlerFactory(ElytraGlideBlinkPreHandler::new);
+        registerHandlerFactory(AutoSwitchElytraHandler::new);
+        registerHandlerFactory(ElytraGlideBlinkPostHandler::new);
         registerListener(Listener.getPlayerInitConfiguration(), this::onPlayerInit);
         registerListener(Listener.getPreTick(), this::onPreTick);
         registerListener(
@@ -381,6 +388,60 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             }
             return true;
         }
+        return false;
+    }
+
+    /** {@link #checkStartFallFlying(boolean)} with the auto switch. */
+    public boolean checkStartFallFlying() {
+        return checkStartFallFlying(true);
+    }
+
+    /**
+     * Takes off like the vanilla jump: {@link ClientPlayerEntity#checkGliding()} first, which starts the gliding
+     * client side and fires {@link Listener#getPlayerSwitchFallFlying()} (auto switch, armor fly, the takeoff
+     * cooldown), then the {@code START_FALL_FLYING} packet.
+     *
+     * <p>For a takeoff only, from not gliding: it does nothing while the client glides (also through a kept reset).
+     * Continuing a glide through a server reset (armor glide, unbreakable elytra, queued resets, the glide blink)
+     * calls {@link #tryStartFallFlying(boolean, int, Runnable)} directly instead.
+     *
+     * <p>Returns at once when the player cannot take off whatever the chest holds (already gliding, on the ground, in
+     * water, flying ability, vehicle, levitation), so {@code checkGliding} is not called for nothing: a takeoff never
+     * starts on the ground or in water, only a continued glide may go on there.
+     *
+     * @param autoSwitchEnable true: when the check fails only for want of an elytra on the chest, swaps one in from
+     *     the inventory and checks again; the chest item goes back at once when that check fails too, else once the
+     *     player stops gliding ({@link #autoSwitchTransaction}). False: no swap here, and a successful takeoff clears
+     *     {@link #autoSwitchTransaction}, so an elytra an event handler swapped in stays on the chest
+     * @return true when the packet was sent
+     */
+    public boolean checkStartFallFlying(boolean autoSwitchEnable) {
+        if (checkNull()) return false;
+        ClientPlayerEntity player = mc.player;
+        // early stop: these rule the takeoff out whatever the chest holds
+        if (player.isFallFlying() || !canContinueGliding()) return false;
+        if (player.checkGliding()) {
+            boolean sent = tryStartFallFlying();
+            if (!autoSwitchEnable) {
+                autoSwitchTransaction = false;
+            }
+            return sent;
+        }
+        // an elytra on the chest means the check failed for another reason (a cancelled takeoff)
+        if (!autoSwitchEnable || isValidElytra(player.getEquippedStack(EquipmentSlot.CHEST))) {
+            return false;
+        }
+        int slot = findElytra();
+        if (slot == -1) return false;
+        switchSlotToArmor(slot);
+        // whatever the auto switch setting: the chest armor goes back once the player stops gliding
+        autoSwitchTransaction = true;
+        if (player.checkGliding()) {
+            return tryStartFallFlying();
+        }
+        // the takeoff failed anyway: the chest item goes back into the slot the elytra came from
+        switchSlotToArmor(slot);
+        autoSwitchTransaction = false;
         return false;
     }
 
@@ -857,49 +918,9 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             return;
         }
 
-        // reset armor fly status
-        boolean checkQueue = false;
-        if (elytraBlinkEnable.get() && canContinueArmorGliding()) {
-            checkQueue = true;
-            startOutboundQueue();
-        }
-        boolean contextBeforeHandlers = booleanEvent.context();
-        // armor glide: resets its transaction, then takes off with armor
+        // lowest priority first: the blink pre handler, armor glide, auto switch, then the blink post handler
         for (ElytraHandler handler : handlers) {
             handler.onTakeOff(booleanEvent);
-        }
-        if (!contextBeforeHandlers) {
-            // armor fly takes off in its handler, auto switch only works without it
-            if (!armorFly.get() && autoSwitch.get()) {
-                // auto switch if not armorFly;
-                if (canContinueGliding()) {
-                    if (onAutoSwitchItemFallFlying(true)) {
-                        booleanEvent.context(Boolean.TRUE);
-                    }
-                }
-            }
-            if (!booleanEvent.context() && checkQueue) {
-                int slot = findElytra();
-                if (slot != -1) {
-                    switchSlotToArmor(slot);
-                    booleanEvent.context(Boolean.TRUE);
-                }
-            }
-        }
-        if (checkQueue) {
-            if (booleanEvent.context()) {
-                if (blinkAutoSneakResync.get()) {
-                    shutdownTemp();
-                    PlayerInputUtils.of(mc.player)
-                            .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
-                            .sendPlayerSneakUpdatePacket();
-                }
-                startOutboundQueue();
-                duringElytraGlideBlinkTransaction = true;
-                elytraGlideWaitUntilStateResync = false;
-            } else {
-                flushImmediately();
-            }
         }
     }
 
@@ -953,30 +974,17 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         }
     }
 
-    public boolean onAutoSwitchItemFallFlying(boolean stopSprint) {
-        ItemStack stack = mc.player.getEquippedStack(EquipmentSlot.CHEST);
-        if (!isValidElytra(stack)) {
-            // switch one
-            int elytraIndex = findElytra();
-            if (elytraIndex != -1) {
-                // ARMOR FLIGHT
-                autoSwitchTransaction = true;
-                switchSlotToArmor(elytraIndex);
-                return true;
-            }
-            return false;
-        } else {
-            autoSwitchTransaction = false;
-            return true;
-        }
-    }
-
     public int postTickSwapWithChestSlot = -1;
     public boolean autoSwitchTransaction = false;
     boolean currentTickStartGlideTransaction = false;
 
     public void setAutoSwitchTransaction(boolean autoSwitchTransaction) {
         this.autoSwitchTransaction = autoSwitchTransaction;
+    }
+
+    /** Whether a {@code START_FALL_FLYING} packet was sent this tick. */
+    public boolean isCurrentTickStartGlideTransaction() {
+        return currentTickStartGlideTransaction;
     }
 
     /** Takes off again on the next movement tick, see {@link #autoTakeoff()}. */
@@ -1113,9 +1121,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                     lastOnGroundOrInWaterAutoTakeOff = true;
                     PlayerInputManager.INSTANCE.addJumpModifier(0, true, 0);
                 } else {
-                    if (hasGliding && player.checkGliding()) {
+                    if (hasGliding && checkStartFallFlying()) {
                         // do not update lastOnGround..., so they will use the last tick status
-                        tryStartFallFlying();
                         // optimize water fly
                     } else if (!mc.player.isTouchingWater()) {
                         autoTakeOffFlag = false;
@@ -1136,59 +1143,16 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         }
         if (pendingStartFallFlyingTransaction) {
             pendingStartFallFlyingTransaction = false;
-            boolean enableBlink = hasPendingBlinkStartFallFlying();
-            if (enableBlink) {
-                flushImmediately();
-                startOutboundQueue();
-            }
             // lowest priority first; every handler is called, a handler cancels the event when it handled the reset
-            // and checks isCancelled() itself before handling it
+            // and checks isCancelled() itself before handling it. The blink pre and post handlers wrap the others.
             Event<Void> delayReset = new Event<>(null, true, false);
             for (ElytraHandler handler : handlers) {
                 handler.onHandleDelayReset(delayReset);
             }
-            if (delayReset.isCancelled()) {
-                // handled by a handler
-            } else if (hasPendingBlinkStartFallFlying()) {
-                boolean canContinue = canContinueArmorGliding();
-                this.elytraGlideWaitUntilStateResync = false;
-                if (canContinue) {
-                    int slot = findElytra();
-                    if (hasGlidingEquipments() || slot != -1) {
-                        if (!hasGlidingEquipments()) {
-                            switchSlotToArmor(slot);
-                        }
-                        tryStartFallFlying(false, -1, this::flushRockets);
-                    } else {
-                        clearRockets();
-                        EntityInternalAccess.of(mc.player).setDataFlag(VDataFlag.FALL_FLYING_FLAG_INDEX, false);
-                        duringElytraGlideBlinkTransaction = false;
-                        flushImmediately();
-                    }
-                } else {
-                    clearRockets();
-                    EntityInternalAccess.of(mc.player).setDataFlag(VDataFlag.FALL_FLYING_FLAG_INDEX, false);
-                    duringElytraGlideBlinkTransaction = false;
-                    flushImmediately();
-                }
-            } else {
+            if (!delayReset.isCancelled()) {
+                // no handler kept the glide through the reset: end it
                 clearRockets();
                 EntityInternalAccess.of(mc.player).setDataFlag(VDataFlag.FALL_FLYING_FLAG_INDEX, false);
-            }
-            if (enableBlink) {
-                if (mc.player.isFallFlying() && currentTickStartGlideTransaction) {
-                    if (blinkAutoSneakResync.get()) {
-                        shutdownTemp();
-                        PlayerInputUtils.of(mc.player)
-                                .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
-                                .sendPlayerSneakUpdatePacket();
-                        ClientPlayerEntityAccess.of(mc.player).resyncSneak();
-                    }
-                    startOutboundQueue();
-                    elytraGlideWaitUntilStateResync = false;
-                } else {
-                    flushImmediately();
-                }
             }
         }
         if (mc.player.isFallFlying() && duringElytraGlideBlinkTransaction) {
@@ -1204,17 +1168,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         // lowest priority first
         for (ElytraHandler handler : handlers) {
             handler.onPreMove(movementManagerEvent);
-        }
-        if (autoSwitchTransaction) {
-            if (!player.isFallFlying()) {
-                if (isValidElytra(mc.player.getEquippedStack(EquipmentSlot.CHEST))) {
-                    int slot = findEmptySlotForElytra();
-                    if (slot != -1) {
-                        switchSlotToArmor(slot);
-                    }
-                }
-                autoSwitchTransaction = false;
-            }
         }
         if (shouldApplyOnGroundFly()) {
             // on Ground Fly
@@ -1853,6 +1806,16 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     public void setElytraGlideWaitUntilStateResync(boolean elytraGlideWaitUntilStateResync) {
         this.elytraGlideWaitUntilStateResync = elytraGlideWaitUntilStateResync;
     }
+
+    public void setDuringElytraGlideBlinkTransaction(boolean duringElytraGlideBlinkTransaction) {
+        this.duringElytraGlideBlinkTransaction = duringElytraGlideBlinkTransaction;
+    }
+
+    // set by ElytraGlideBlinkPreHandler on each takeoff / reset, read by ElytraGlideBlinkPostHandler after the others:
+    // whether the current takeoff started the blink queue
+    public boolean blinkTakeOffQueued = false;
+    // whether the current reset runs inside a blink transaction, so the queue was restarted for it
+    public boolean blinkResetQueued = false;
 
     public void flushImmediately() {
         if (checkNull()) return;
