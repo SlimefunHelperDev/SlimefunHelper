@@ -206,8 +206,11 @@ public class BoatFly extends BaseModule implements LegalMovementManager.Movement
 
     public boolean shouldOverrideLogicalSide(Entity entity, boolean original) {
         if (controlAll.get()) {
-            return true;
-        } else return original;
+            if (mc.player.hasVehicle() && entity == mc.player.getRootVehicle()) {
+                return true;
+            }
+        }
+        return original;
     }
 
     public boolean isClientControllableVehicle(Entity player) {
