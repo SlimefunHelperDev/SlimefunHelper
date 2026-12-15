@@ -58,7 +58,6 @@ public class NoFall extends BaseModule implements LegalMovementManager.MovementM
 
     public NoFall() {
         super("NoFall");
-        MovementManager.registerMovementPipeline(this);
         bindFlag(noFall);
     }
 
@@ -141,6 +140,7 @@ public class NoFall extends BaseModule implements LegalMovementManager.MovementM
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getTeleportationConfirm(), this::onSetback);
         registerListener(Listener.getEntityClientVelocityUpdate().getChannel(EntityType.PLAYER), this::onVcUpdate);
         registerListener(Listener.getPlayerInitConfiguration(), this::onPlayerInit);

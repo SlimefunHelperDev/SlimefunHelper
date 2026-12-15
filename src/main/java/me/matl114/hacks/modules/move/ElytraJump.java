@@ -58,7 +58,6 @@ import net.minecraft.util.math.Vec3d;
 public class ElytraJump extends BaseModule implements LegalMovementManager.MovementModifier {
     public ElytraJump() {
         super("ElytraJump");
-        MovementManager.registerMovementPipeline(this);
         bindFlag(enable);
     }
 
@@ -197,6 +196,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(PacketManager.getPacketQueueOutEvent(), this::onPacketQueue);
         // run after ElytraExtra#onArmorGlideDelay so an armor glide delay already in progress takes precedence
         registerListener(PacketManager.getPacketQueueInEvent(), this::onGlideResetDelay, 1);
@@ -770,9 +770,9 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 mc.player.setSprinting(true);
             } else {
                 if (!mc.player.isFallFlying()) {
-                    if (mc.player.checkGliding()) {
-                        ElytraExtra.INSTANCE.tryStartFallFlying();
-                    }
+                    // take off again; the elytra swapped in for it stays on the chest (the switch transaction is
+                    // not kept)
+                    ElytraExtra.INSTANCE.checkStartFallFlying(false);
                 }
                 re.sprint(true).jump(false).forward(true).sneak(sneak.get()).applyInput(mc.player);
             }

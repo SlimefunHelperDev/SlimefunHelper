@@ -71,6 +71,11 @@ public class BoatFly extends BaseModule implements LegalMovementManager.Movement
         super("BoatFly");
         INSTANCE = this;
         bindFlag(enable);
+    }
+
+    @Override
+    public void registerAll() {
+        super.registerAll();
         MovementManager.registerMovementPipeline(this);
     }
 

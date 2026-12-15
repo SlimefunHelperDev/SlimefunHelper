@@ -97,7 +97,6 @@ public class DisablerManager extends BaseModule implements LegalMovementManager.
         super("Disabler");
         INSTANCE = this;
         bindFlag(enable);
-        MovementManager.registerMovementPipeline(this);
     }
 
     boolean grimSelfCheckDisabler;
@@ -110,6 +109,7 @@ public class DisablerManager extends BaseModule implements LegalMovementManager.
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getServerLeavePoint(), this::onDisconnect);
         registerListener(Listener.getPacketPoint().getChannel(PlayerRespawnS2CPacket.class), this::onRespawn);
         registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetReload);
