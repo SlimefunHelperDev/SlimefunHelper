@@ -14,6 +14,7 @@ import me.matl114.managers.Tasks;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -79,11 +80,11 @@ public abstract class EntityMixin<T extends Entity> implements EntityAccess<T>, 
 
     @WrapOperation(
             method = "isLogicalSideForUpdatingMovement",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/Entity;isControlledByMainPlayer()Z"))
-    private boolean onBoatFlyInvoke(Entity instance, Operation<Boolean> original) {
-        boolean val = original.call(instance);
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/PlayerEntity;isMainPlayer()Z"))
+    private boolean onBoatFlyInvoke(PlayerEntity player, Operation<Boolean> original) {
+        boolean val = original.call(player);
         if (BoatFly.INSTANCE.enable.get()) {
-            val = BoatFly.INSTANCE.shouldOverrideLogicalSide(instance, val);
+            val = BoatFly.INSTANCE.shouldOverrideLogicalSide((Entity) (Object) this, val);
         }
         return val;
     }
