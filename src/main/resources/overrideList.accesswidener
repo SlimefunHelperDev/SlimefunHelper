@@ -124,6 +124,7 @@ accessible method net/minecraft/enchantment/EnchantmentHelper$ContextAwareConsum
 accessible method net/minecraft/enchantment/EnchantmentHelper forEachEnchantment (Lnet/minecraft/item/ItemStack;Lnet/minecraft/enchantment/EnchantmentHelper$Consumer;)V
 
 accessible class net/minecraft/client/network/PendingUpdateManager$PendingUpdate
+accessible method net/minecraft/client/network/PendingUpdateManager$PendingUpdate <init> (ILnet/minecraft/block/BlockState;Lnet/minecraft/util/math/Vec3d;)V
 accessible field net/minecraft/client/network/PendingUpdateManager$PendingUpdate blockState Lnet/minecraft/block/BlockState;
 accessible field net/minecraft/client/network/PendingUpdateManager$PendingUpdate sequence I
 accessible field net/minecraft/client/render/RenderLayer$MultiPhase phases Lnet/minecraft/client/render/RenderLayer$MultiPhaseParameters;
