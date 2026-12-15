@@ -109,9 +109,9 @@ public class NoFall extends BaseModule implements LegalMovementManager.MovementM
         delegateMap.put(Mode.LAZY_GRIM_PLUS, new NoFallGrimLazyPlus(this));
         delegateMap.put(Mode.LAZY_GRIM_PLUS_2, new NoFallFuckGrimLazyPlusV2(this));
         delegateMap.put(Mode.DUP_FULL_FAKE_GROUND, new NoFallDupFullFakeGround(this));
+        delegateMap.put(Mode.GHOST_BLOCK_LAND, new NoFallFakeBlock(this));
         delegateMap.put(Mode.TEST, new NoFallFuckGrimTest(this));
         delegateMap.put(Mode.TEST2, new NoFallFuckGrimTest2(this));
-        delegateMap.put(Mode.TEST3, new NoFallFakeBlock(this));
     }
 
     private void initArguments() {
@@ -2089,9 +2089,9 @@ public class NoFall extends BaseModule implements LegalMovementManager.MovementM
         LAZY_GRIM_PLUS,
         LAZY_GRIM_PLUS_2,
         DUP_FULL_FAKE_GROUND,
+        GHOST_BLOCK_LAND,
         TEST,
-        TEST2,
-        TEST3;
+        TEST2;
 
         @Override
         public String getConfigEnumType() {

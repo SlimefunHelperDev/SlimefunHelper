@@ -284,6 +284,9 @@ public class PlayerStateManager extends BaseModule {
                 Integer.MAX_VALUE,
                 true);
         registerListener(Listener.getPostClickSlot(), this::detectEquipmentChanges, Integer.MAX_VALUE);
+        if (mc.player != null) {
+            onPlayerReset();
+        }
     }
 
     // onGround claimed by the last tick movement packet: the onGround this tick's travel started with

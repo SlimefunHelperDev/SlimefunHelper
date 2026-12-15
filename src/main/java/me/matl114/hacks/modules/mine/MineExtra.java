@@ -115,22 +115,29 @@ public class MineExtra extends BaseModule {
             .show(() -> calculationMode.get().isIn(Mode.GRIM_NEW_STRICT))
             .build();
 
+    public final FlagRef bypassCooldown = flagBuilder(mineTweaks.add("bypass-cooldown-new-grim-strict"))
+            .show(() -> calculationMode.get().isIn(Mode.GRIM_NEW_STRICT))
+            .build();
+
     public final ModulePath ghostHand = fastbreak.add("ghost-hand-mine");
 
     public final FlagRef ghostHandMine = flagBuilder(ghostHand.addEnable()).build();
 
-    public final FlagRef ghostHandSwapWhenStart = flagBuilder(ghostHand.add("swap-when-start"))
-            .show(ghostHandMine::get)
+    public final FlagRef ghostHandSwapWhenStart =
+            flagBuilder(ghostHand.add("swap-when-start")).build();
+
+    public final EnumRef<GhostHandMode> ghostHandPreferredMode = builder(
+                    ghostHand.add("preferred-mode"), GhostHandMode.class)
+            .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
-    public final FlagRef preferredTools = flagBuilder(ghostHand.add("preferred-tools"))
-            .show(ghostHandMine::get)
-            .build();
+    public final FlagRef preferredTools =
+            flagBuilder(ghostHand.add("preferred-tools")).build();
 
     public final NBTRef<EntrySet<Block>> silkTouchBlock = builder(
                     ghostHand.add("silk-touch-blocks"), EntrySet.<Block>parameter())
             .defaultValue(new EntrySet<>(Registries.BLOCK, List.of(Blocks.ENDER_CHEST)))
-            .show(() -> ghostHandMine.get() && preferredTools.get())
+            .show(preferredTools::get)
             .build();
 
     public final NBTRef<EntrySet<Block>> fortuneBlock = builder(
@@ -138,12 +145,7 @@ public class MineExtra extends BaseModule {
             .defaultValue(new EntrySet<>(
                     Registries.BLOCK,
                     Xray.ORES.stream().filter(b -> b != Blocks.ANCIENT_DEBRIS).toList()))
-            .show(() -> ghostHandMine.get() && preferredTools.get())
-            .build();
-
-    public final EnumRef<GhostHandMode> ghostHandPreferredMode = builder(
-                    mineTweaks.add("preferred-mode"), GhostHandMode.class)
-            .defaultValue(GhostHandMode.INV_SWAP)
+            .show(preferredTools::get)
             .build();
 
     public final ModulePath quickMineModule = fastbreak.add("quick-mine");
@@ -178,6 +180,11 @@ public class MineExtra extends BaseModule {
             .validator(Configs.intRange(0, 5))
             .build();
 
+    public final IntRef forceCooldown = builder(cooldownGroup.add("force-cooldown-from-last-stop"), Integer.class)
+            .defaultValue(0)
+            .validator(Configs.intRange(0, 5))
+            .build();
+
     public final IntRef grimAcCooldownThreshold = builder(
                     cooldownGroup.add("grim-cooldown-punishment-threshold"), Integer.class)
             .defaultValue(150)
@@ -198,22 +205,17 @@ public class MineExtra extends BaseModule {
 
     public final ModulePath doubleBreakMine = fastbreak.add("double-break-mine");
 
-    public final FlagRef doubleBreak = flagBuilder(doubleBreakMine.addEnable())
-            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
-            .build();
+    public final FlagRef doubleBreak = flagBuilder(doubleBreakMine.addEnable()).build();
 
     public final FlagRef doubleBreakVanilla = builder(doubleBreakMine.add("enable-vanilla-behavior"), Boolean.class)
             .defaultValue(true)
-            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
             .build();
 
-    public final FlagRef ghostHandFailBreak = flagBuilder(doubleBreakMine.add("ghost-hand"))
-            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
-            .build();
+    public final FlagRef ghostHandFailBreak =
+            flagBuilder(doubleBreakMine.add("ghost-hand")).build();
 
     public final EnumRef<GhostHandMode> ghostHandFailBreakMode = builder(
                     doubleBreakMine.add("ghost-hand-mode"), GhostHandMode.class)
-            .show(() -> calculationMode.get().isIn(Mode.NO_BYPASS, Mode.BYPASS_GRIM_BAD_PACKETS))
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
@@ -626,8 +628,12 @@ public class MineExtra extends BaseModule {
         lastFinishBreakingCooldownTill = controller.getLastStartCooldownTick()
                 + controller.cooldownManage(
                         (cooldownOverride.get() && breakCooldown.get() >= 0) ? breakCooldown.get() : 5);
+        lastFinishBreakingCooldownTill =
+                Math.max(lastFinishBreakingTick + forceCooldown.get(), lastFinishBreakingCooldownTill);
         lastOptimFinishBreakCooldownTill =
                 controller.getLastStartCooldownTick() + controller.cooldownManage(optimCooldown.get());
+        lastOptimFinishBreakCooldownTill =
+                Math.max(lastFinishBreakingTick + forceCooldown.get(), lastOptimFinishBreakCooldownTill);
         if (mc.interactionManager == null) {
             return;
         }
@@ -1249,7 +1255,7 @@ public class MineExtra extends BaseModule {
 
         /** 当前模式下 doubleBreak 是否可用，默认不可用。 */
         public boolean canUseDoubleBreak() {
-            return module.quickMine.get();
+            return module.doubleBreak.get();
         }
 
         public int getMiningPacketCooldown(int extra) {
@@ -1608,7 +1614,7 @@ public class MineExtra extends BaseModule {
         }
 
         protected int getLastStartCooldownTick() {
-            return lastFinishBreakTick;
+            return this.module.bypassCooldown.get() ? lastFinishBreakTick : super.getLastStartCooldownTick();
         }
 
         @Override
@@ -1676,13 +1682,6 @@ public class MineExtra extends BaseModule {
             return index >= 36 && index < 40;
         }
 
-        /**
-         * 快工具放到快捷栏 fastSlot，选中 holdSlot 后把慢工具换到手上，以慢工具发 START，再按相反顺序还原。
-         * 三个切换在调用 InvExtra 之前全部核验：swapInventoryToHand 创建时就已经发出点击包，
-         * 后面的切换若返回 null 会留下半截状态。
-         *
-         * @return 是否已发出
-         */
         private boolean trySendDeceive(BlockPos pos, int fastIndex, int slowIndex) {
             int selected = InventoryUtils.getSelectedSlot();
             int fastSlot;
@@ -1705,7 +1704,7 @@ public class MineExtra extends BaseModule {
                 return false;
             }
             Runnable restoreFast = inv.swapInventoryToHand(fastIndex, fastSlot);
-            Runnable restoreHold = inv.swapInventoryHotBar(holdSlot);
+            inv.swapInventoryHotBar(holdSlot);
             Runnable restoreSlow = inv.swapItemToHand(slowIndex, false);
             Direction direction = Direction.getFacing(mc.player.getEyePos().subtract(pos.toCenterPos()));
             boolean inverse = InteractExtra.INSTANCE.isWithinInteractRange(
@@ -1717,8 +1716,10 @@ public class MineExtra extends BaseModule {
                             pos,
                             inverse ? direction.getOpposite() : direction,
                             seq));
-            restoreSlow.run();
-            restoreHold.run();
+            if (slowIndex >= 9) {
+                restoreSlow.run();
+            }
+            inv.swapInventoryHotBar(selected);
             restoreFast.run();
             return true;
         }
@@ -1903,9 +1904,8 @@ public class MineExtra extends BaseModule {
                     try {
                         for (WorldChunk chunk : chunks) {
                             if (found.size() >= MAX_TARGETS) break;
-                            BlockPos target = find(chunk);
+                            find(chunk, found);
                             scanned.add(chunk.getPos());
-                            if (target != null) found.add(target);
                         }
                     } finally {
                         // 出错时也合并已扫完的部分，没扫到的区块留给下一次
@@ -1927,7 +1927,8 @@ public class MineExtra extends BaseModule {
                 }
             }
 
-            private BlockPos find(WorldChunk chunk) {
+            /** 区块内找到的方块全部追加到 found，单区块不设上限；总数达到 {@link #MAX_TARGETS} 才停手。 */
+            private void find(WorldChunk chunk, List<BlockPos> found) {
                 ChunkSection[] sections = chunk.getSectionArray();
                 ChunkPos chunkPos = chunk.getPos();
                 for (int i = 0; i < sections.length; i++) {
@@ -1938,13 +1939,14 @@ public class MineExtra extends BaseModule {
                         for (int z = 0; z < 16; z++) {
                             for (int x = 0; x < 16; x++) {
                                 if (isEasyBreakState(section.getBlockState(x, y, z))) {
-                                    return new BlockPos(chunkPos.getStartX() + x, baseY + y, chunkPos.getStartZ() + z);
+                                    found.add(new BlockPos(
+                                            chunkPos.getStartX() + x, baseY + y, chunkPos.getStartZ() + z));
+                                    if (found.size() >= MAX_TARGETS) return;
                                 }
                             }
                         }
                     }
                 }
-                return null;
             }
 
             private boolean isEasyBreakState(BlockState state) {
