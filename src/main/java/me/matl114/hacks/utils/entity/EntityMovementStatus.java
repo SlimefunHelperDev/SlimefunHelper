@@ -252,7 +252,6 @@ public class EntityMovementStatus<T extends Entity> implements Cloneable {
         World world = entity.getEntityWorld();
         BlockPos blockPos = BlockPos.ofFloored(pos);
         var state = world.getBlockState(blockPos);
-        if (gliding && state.isIn(BlockTags.CAN_GLIDE_THROUGH)) return false;
         if (state.isIn(BlockTags.CLIMBABLE)) return true;
         if (!(state.getBlock() instanceof TrapdoorBlock) || !state.get(TrapdoorBlock.OPEN)) return false;
         var below = world.getBlockState(blockPos.down());
