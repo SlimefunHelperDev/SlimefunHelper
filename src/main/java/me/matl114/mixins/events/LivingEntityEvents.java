@@ -43,7 +43,7 @@ public abstract class LivingEntityEvents extends Entity
     @Accessor("jumpingCooldown")
     public abstract void setJumpingCooldown(int cooldown);
 
-    @Accessor("glidingTicks")
+    @Accessor("fallFlyingTicks")
     public abstract void setGlidingTicks(int ticks);
 
     @Unique
