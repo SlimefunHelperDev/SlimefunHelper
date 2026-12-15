@@ -267,6 +267,6 @@ public abstract class ClientPlayerInteractionManagerEvents implements ClientPlay
     public ActionResult simulateInteractItem(Hand hand) {
         MutableObject<ActionResult> resultMutableObject = new MutableObject<>(ActionResult.PASS);
         this.method_41929(hand, client.player, resultMutableObject, 0);
-        return resultMutableObject.get();
+        return resultMutableObject.getValue();
     }
 }

@@ -276,7 +276,7 @@ public class FakeBlockManager extends BaseModule {
         handler.swapAndSimulate(() -> {
             result.setValue(InteractionTasks.interactBlock(hand, hitResult));
         });
-        return result.get();
+        return result.getValue();
     }
 
     private ActionResult placeCustomizedInternal(PlaceHandler handler, BlockHitResult hitResult, Hand hand) {
@@ -310,7 +310,7 @@ public class FakeBlockManager extends BaseModule {
             callback.run();
         }
         Event<UseItemOnBlock> eventResult = new Event<>(
-                new UseItemOnBlock(finalHitResult, result.get(), Optional.empty(), hand, stackCopy.getValue()),
+                new UseItemOnBlock(finalHitResult, result.getValue(), Optional.empty(), hand, stackCopy.getValue()),
                 false,
                 false);
         Listener.getPostPlayerUseItemOnBlock().handleValue(eventResult);
@@ -328,7 +328,7 @@ public class FakeBlockManager extends BaseModule {
         handler.swapAndSimulate(() -> {
             result.setValue(InteractionTasks.interactItem(hand, pitch, yaw));
         });
-        return result.get();
+        return result.getValue();
     }
 
     private ActionResult useCustomizedInternal(PlaceHandler handler, Hand hand, float yaw, float pitch) {
@@ -361,7 +361,8 @@ public class FakeBlockManager extends BaseModule {
             mc.getNetworkHandler().sendPacket(new PlayerInteractItemC2SPacket(hand, pendingSequence, yaw, pitch));
             callback.run();
         }
-        Event<UseItem> eventResult = new Event<>(new UseItem(result.get(), hand, stackCopy.getValue()), false, false);
+        Event<UseItem> eventResult =
+                new Event<>(new UseItem(result.getValue(), hand, stackCopy.getValue()), false, false);
         Listener.getPostPlayerUseItem().handleValue(eventResult);
         result.setValue(eventResult.context.actionResult());
         for (var re : PendingUpdateManagerAccess.of(mc.world.getPendingUpdateManager())
