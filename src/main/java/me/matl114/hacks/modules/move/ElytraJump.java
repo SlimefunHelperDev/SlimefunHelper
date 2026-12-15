@@ -127,7 +127,8 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             .validator(value -> value.getValue() >= 0)
             .build();
 
-    public final FlagRef ghostLanding = flagBuilder(root.add("ghost-landing")).build();
+    public final FlagRef ghostLanding =
+            flagBuilder(root.add("ghost-landing")).hideConfig().build();
 
     private static final int LANDING_HISTORY_SIZE = 32;
     private final Deque<Double> landingHeights = new ArrayDeque<>(LANDING_HISTORY_SIZE);

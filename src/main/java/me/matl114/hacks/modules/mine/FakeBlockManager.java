@@ -111,15 +111,12 @@ public class FakeBlockManager extends BaseModule {
     }
 
     private boolean preBreak(BlockPos pos) {
-        if (Objects.equals(
-                PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos(), new BlockPos(-1, -1, -1))) {
-            // start to avoid wrong break
-            PlayerInteractionAccess.of(mc.interactionManager).sendStartBreakPacket(pos);
-        }
         Direction direction = Direction.getFacing(mc.player.getEyePos().subtract(pos.toCenterPos()));
         boolean isInstantBreak = false;
-
-        if (DisablerManager.INSTANCE.needBreakStart.get()) {
+        if (DisablerManager.INSTANCE.needBreakStart.get()
+                || Objects.equals(
+                        PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos(),
+                        new BlockPos(-1, -1, -1))) {
             BlockState state = mc.world.getBlockState(pos);
             if (!state.isAir()) {
                 isInstantBreak = PlayerInteractionAccess.of(mc.interactionManager)
