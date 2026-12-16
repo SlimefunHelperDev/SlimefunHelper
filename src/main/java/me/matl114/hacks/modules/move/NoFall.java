@@ -43,7 +43,6 @@ import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.TeleportConfirmC2SPacket;
 import net.minecraft.registry.Registries;
-
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
@@ -84,9 +83,6 @@ public class NoFall extends BaseModule implements LegalMovementManager.MovementM
     public final FlagRef disableFlyNoFall = builder(noFallPath.add("disable-when-allow-flying"), Boolean.class)
             .defaultValue(true)
             .build();
-
-    public final FlagRef fakeGroundNewGrim =
-            flagBuilder(noFallPath.add("fake-ground-new-grim")).build();
 
     @Override
     public int priority() {
