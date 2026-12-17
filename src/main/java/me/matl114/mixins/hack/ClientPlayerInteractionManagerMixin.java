@@ -427,6 +427,10 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
         float naturalProgress = predictCurrentMiningProgressWithTool(tool.val(), extraTicks);
         if (mineExtra.shouldExecuteFastBreak(naturalProgress)) {
             this.currentBreakingProgress = naturalProgress;
+            MineExtra.INSTANCE.submitProgress(naturalProgress);
+            if (MineExtra.INSTANCE.sendBreakNextTick.get() && Tasks.getTick() == MineExtra.INSTANCE.lastStartMineTick) {
+                return false;
+            }
             DisablerManager.INSTANCE.flushACPlaceBreakQueue();
             clearBreakingState();
             GhostHandMode modeSelect = preferred.getPreferredMode(tool.index());
@@ -540,6 +544,9 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
                             this.blockBreakingCooldown = MineExtra.INSTANCE.getOptimMiningPacketCooldown(1);
                             cir.setReturnValue(true);
                         }
+                        if (mineExtra.doubleBreakSendNextTick.get()) {
+                            cir.setReturnValue(true);
+                        }
                     }
                 }
             }
@@ -572,6 +579,10 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
     @Override
     public boolean sendFailBreakCurrentPos(@Nullable Direction direction) {
         if (!MineExtra.INSTANCE.canUseDoubleBreak() || !isFailBreakEmpty()) {
+            return false;
+        }
+        if (MineExtra.INSTANCE.doubleBreakSendNextTick.get()
+                && MineExtra.INSTANCE.lastStartMineTick == Tasks.getTick()) {
             return false;
         }
         ClientPlayerEntity playerEntity = this.client.player;
@@ -638,6 +649,10 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
                         cir.setReturnValue(false);
                         return;
                     }
+                }
+                if (MineExtra.INSTANCE.doubleBreakSendNextTick.get()) {
+                    cir.setReturnValue(false);
+                    return;
                 }
             }
         }

@@ -11,10 +11,8 @@ import me.matl114.events.annotations.Cancelable;
 import me.matl114.events.channels.EventChannelDispatcher;
 import me.matl114.events.impl.BlockBreak;
 import me.matl114.events.impl.BlockUpdate;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
@@ -24,12 +22,16 @@ import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.hacks.utils.WorldUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalMiningMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.managers.*;
 import me.matl114.managers.config.*;
+import me.matl114.managers.config.EnumRef;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.collections.IndexEntry;
@@ -79,8 +81,9 @@ public class PacketMine extends BaseModule {
     public final FlagRef dynamicThresholdQuickMine =
             flagBuilder(packetMine.add("dynamic-threshold-quick-mine")).build();
 
-    public final FlagRef eatingAbort =
-            flagBuilder(packetMine.add("using-item-abort")).build();
+    public final EnumRef<MultiTaskMode> eatingAbort = builder(packetMine.add("using-item-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
+            .build();
 
     public final FlagRef autoTool = flagBuilder(packetMine.add("auto-pickaxe")).build();
 
@@ -91,7 +94,9 @@ public class PacketMine extends BaseModule {
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
-    public final FlagRef swingHand = flagBuilder(packetMine.add("swing-hand")).build();
+    public final NBTRef<AnimationOption> swingHand = builder(packetMine.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.mine(false))
+            .build();
 
     public final EnumRef<LegalMiningMode> legalMiningMode = builder(
                     packetMine.add("legal-mining-mode"), LegalMiningMode.class)
@@ -133,7 +138,6 @@ public class PacketMine extends BaseModule {
         registerListener(Listener.getPreGameTick(), this::onTick);
         registerListener(Listener.getMineBlockAction(), this::onMineBlockAction);
         registerListener(Listener.getBlockUpdateListener(), this::onBlockUpdate);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onModulePreset);
     }
 
     private void clearRequest() {
@@ -169,12 +173,6 @@ public class PacketMine extends BaseModule {
         if (update.newState().isAir() && Objects.equals(requestedBlock, update.pos())) {
             clearRequest();
         }
-    }
-
-    public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isMultitaskPreset()) eatingAbort.set(preset.getEatingAbort(eatingAbort.get()));
-        if (preset.isSwingMinePreset()) swingHand.set(preset.getSwingMine(swingHand.get()));
     }
 
     public boolean hasMiningTarget() {
@@ -213,16 +211,18 @@ public class PacketMine extends BaseModule {
             if (delayMine) {
                 if (MineExtra.INSTANCE.getOptimMiningPacketCooldown(1) == 0) {
                     if (request != null) {
-                        if (!MineExtra.INSTANCE.handleMineMode(request, legalMiningMode.get())) {
+                        // START：提前检查，发送之后再转头
+                        if (!MineExtra.INSTANCE.canHandleMineMode(request, legalMiningMode.get())) {
                             return;
                         }
                         PlayerInteractionAccess.of(mc.interactionManager).sendStartBreakPacket(request);
+                        MineExtra.INSTANCE.handleMineMode(request, legalMiningMode.get());
                     }
                     delayMine = false;
                 }
                 return;
             }
-            if (eatingAbort.get() && mc.player.isUsingItem()) {
+            if (eatingAbort.get().isMultiTask(mc.player)) {
                 return;
             }
             BlockPos pos = PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos();
@@ -266,7 +266,8 @@ public class PacketMine extends BaseModule {
                                 new BlockBreak(pos, BlockBreak.Stage.PRE, currentTool, progress), true, false);
                         packetMineAction.handleValue(eventPre);
                         if (!eventPre.isCancelled()) {
-                            if (legalMode.isPresent() && !MineExtra.INSTANCE.handleMineMode(pos, legalMode.get())) {
+                            // STOP：提前检查，发送之后再转头
+                            if (legalMode.isPresent() && !MineExtra.INSTANCE.canHandleMineMode(pos, legalMode.get())) {
                                 return;
                             }
                             if (groundDeceive.get() && !mc.player.isOnGround()) {
@@ -290,11 +291,12 @@ public class PacketMine extends BaseModule {
                                     InvExtra.INSTANCE.swapItemToHand(currentItemSlot.index(), false, ghostHandMode);
 
                             for (int i = 0; i < multiplePackets.get(); ++i) {
-                                if (swingHand.get())
+                                if (swingHand.get().swingHand())
                                     mc.getNetworkHandler().sendPacket(new HandSwingC2SPacket(Hand.MAIN_HAND));
                                 PlayerInteractionAccess.of(mc.interactionManager)
                                         .sendBreakPacket(pos, !realBreak.get());
                             }
+                            legalMode.ifPresent(mode -> MineExtra.INSTANCE.handleMineMode(pos, mode));
                             currentTickCallback = callback;
                             postMineCallback = eventPre.context();
                         }
@@ -358,7 +360,8 @@ public class PacketMine extends BaseModule {
         if (!isActive() || !wasRecentlyTicked()) return;
         if (event.context instanceof BlockHitResult hitResult) {
             BlockPos pos = hitResult.getBlockPos().toImmutable();
-            if (!MineExtra.INSTANCE.handleMineMode(pos, legalMiningMode.get())) {
+            // START：提前检查，放行（之后由原版发送）时再转头
+            if (!MineExtra.INSTANCE.canHandleMineMode(pos, legalMiningMode.get())) {
                 event.cancel();
                 delayMine = true;
                 return;
@@ -372,6 +375,7 @@ public class PacketMine extends BaseModule {
                 && MineExtra.INSTANCE.getOptimMiningPacketCooldown(1) > 0) {
             event.cancel();
             delayMine = true;
+            return;
         }
     }
 
