@@ -1,21 +1,21 @@
 package me.matl114.hacks.modules.combat;
 
 import java.util.*;
-import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.EntrySet;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.entity.Predictor;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.DoubleRef;
 import me.matl114.managers.config.EnumRef;
@@ -76,7 +76,9 @@ public class AutoTrap extends BaseModule {
     public final EnumRef<LegalInteractMode> mode = builder(root.add("mode"), LegalInteractMode.class)
             .defaultValue(LegalInteractMode.DELAY_MOVEMENT)
             .build();
-    public final FlagRef airplace = flagBuilder(root.add("air-place")).build();
+    public final NBTRef<PlaceOption> placeOption = builder(root.add("air-place"), PlaceOption.class)
+            .defaultValue(new PlaceOption(false, false))
+            .build();
     public final FlagRef offhand = flagBuilder(root.add("offhand-enable")).build();
     public final FlagRef footPlate = flagBuilder(root.add("foot-plate")).build();
     public final FlagRef foot = flagBuilder(root.add("foot")).build();
@@ -94,14 +96,15 @@ public class AutoTrap extends BaseModule {
     public final FlagRef onlyBlastResistance = builder(root.add("only-blast-resistance"), Boolean.class)
             .defaultValue(true)
             .build();
-    public final FlagRef eatingAbort = builder(root.add("using-item-abort"), Boolean.class)
-            .defaultValue(false)
+    public final EnumRef<MultiTaskMode> eatingAbort = builder(root.add("using-item-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
             .build();
     public final EnumRef<GhostHandMode> ghostHand = builder(root.add("ghost-hand-mode"), GhostHandMode.class)
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
-    public final FlagRef swingHand =
-            builder(root.add("swing-hand"), Boolean.class).defaultValue(true).build();
+    public final NBTRef<AnimationOption> swingHand = builder(root.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.place(true))
+            .build();
     public final ModulePath autoCrawlConfig = root.add("auto-crawl");
     public final FlagRef autoCrawl = flagBuilder(autoCrawlConfig.addEnable()).build();
     public final KeyBindRef hotkey2 = moduleEntry(
@@ -115,7 +118,6 @@ public class AutoTrap extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPreHandleInputEvents(), this::onInput);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPreset);
     }
 
     private void onInput() {
@@ -123,7 +125,7 @@ public class AutoTrap extends BaseModule {
             return;
         }
 
-        if (eatingAbort.get() && mc.player.isUsingItem()) {
+        if (eatingAbort.get().isMultiTask(mc.player)) {
             return;
         }
         if (++delayTicks >= delay.get()) {
@@ -273,8 +275,7 @@ public class AutoTrap extends BaseModule {
             if (!state.isAir() && !state.isLiquid() && !state.isReplaceable()) {
                 continue;
             }
-            FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(
-                    pos, airplace.get(), !mode.get().isLegal());
+            FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(pos, placeOption.get());
             if (!InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
                 continue;
             }
@@ -293,7 +294,7 @@ public class AutoTrap extends BaseModule {
                             mode.get(),
                             hitResult.val(),
                             handIsOffhand ? Hand.OFF_HAND : Hand.MAIN_HAND,
-                            swingHand.get())
+                            swingHand.get().swingHand())
                     .isFinished();
             placed++;
             if (!completed || placed >= maxPlaces) {
@@ -367,11 +368,7 @@ public class AutoTrap extends BaseModule {
                     ? crawlState.with(TrapdoorBlock.FACING, direction.getOpposite())
                     : crawlState;
             FlagEntry<BlockHitResult> candidate = InteractionTasks.createSpecificStateHitResult(
-                    direction,
-                    headPos,
-                    candidateState,
-                    airplace.get(),
-                    !mode.get().isLegal());
+                    direction, headPos, candidateState, placeOption.get());
             if (candidate == null) {
                 continue;
             }
@@ -393,7 +390,8 @@ public class AutoTrap extends BaseModule {
             return 0;
         }
         Hand hand = handIsOffhand ? Hand.OFF_HAND : Hand.MAIN_HAND;
-        boolean completed = InteractionTasks.handlePlaceMode(mode.get(), hitResult.val(), hand, swingHand.get())
+        boolean completed = InteractionTasks.handlePlaceMode(
+                        mode.get(), hitResult.val(), hand, swingHand.get().swingHand())
                 .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), callback);
         return completed || (trapdoor && autoCrawlZeroTickInteract.get()) ? 1 : 0;
@@ -406,7 +404,10 @@ public class AutoTrap extends BaseModule {
             return 0;
         }
         return InteractionTasks.handlePlaceMode(
-                                mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                                mode.get(),
+                                hitResult,
+                                offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                                swingHand.get().swingHand())
                         .isFinished()
                 ? 1
                 : 0;
@@ -464,15 +465,5 @@ public class AutoTrap extends BaseModule {
                 ghostHand.get().getSearchSize(offhand.get()),
                 false,
                 false);
-    }
-
-    private void onPreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
-        if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
-        if (preset.isMultitaskPreset()) eatingAbort.set(preset.getEatingAbort(eatingAbort.get()));
-        if (!preset.isOptionPreset()) {
-            airplace.set(!preset.hasAC());
-        }
     }
 }
