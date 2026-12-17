@@ -1089,9 +1089,9 @@ public class MineExtra extends BaseModule {
                 if (directlyHit) {
                     yield true;
                 }
-                RotationManager manager = RotationManager.INSTANCE;
-                if (manager != null) {
-                    manager.request(createMineRotationRequest(pos));
+                if (RotationManager.INSTANCE.request(createMineRotationRequest(pos))) {
+                    RotationManager.INSTANCE.startQueuePacket();
+                    yield true;
                 }
                 yield false;
             }
