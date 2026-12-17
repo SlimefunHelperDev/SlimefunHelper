@@ -60,6 +60,10 @@ public class AutoCity extends BaseModule {
     // 是否启用周围一圈的 surround 位置搜索。
     public final FlagRef surround =
             builder(autoCity.add("surround"), Boolean.class).defaultValue(true).build();
+
+    public final FlagRef callPacketMine =
+            flagBuilder(autoCity.add("auto-packet-mine"), true).build();
+
     public final FlagRef doubleMineAll =
             flagBuilder(autoCity.add("double-mine-all")).build();
 
@@ -110,19 +114,21 @@ public class AutoCity extends BaseModule {
             if (PacketMine.INSTANCE.getRequestedBlock() != null || (!QueueMine.INSTANCE.isEmpty())) {
                 return;
             }
-            BlockPos currentMining = PacketMine.INSTANCE.getCurrentMiningPos();
-            if (currentMining != null
-                    && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), currentMining)
-                    && PacketMine.INSTANCE.isMineable(mc.world.getBlockState(currentMining))) {
-                tickPacketMine();
-                return;
-            }
-            refreshTarget();
             if (eatingAbort.get().isMultiTask(mc.player)) {
                 return;
             }
+            refreshTarget();
             if (targetEntity != null) {
+                BlockPos currentMining = PacketMine.INSTANCE.getCurrentMiningPos();
                 // consider cooldown
+                if (callPacketMine.get()
+                        && currentMining != null
+                        && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), currentMining)
+                        && PacketMine.INSTANCE.isMineable(mc.world.getBlockState(currentMining))) {
+                    tickPacketMine();
+                    return;
+                }
+
                 onMine();
             }
         }
