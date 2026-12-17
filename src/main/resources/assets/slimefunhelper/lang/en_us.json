@@ -3955,6 +3955,8 @@
 	"widget.click-gui.baritone.elytraChatSpam": "elytraChatSpam",
 	"widget.click-gui.baritone.elytraChatSpam.tooltips": "将更多鞘翅过程信息输出到聊天中",
 	"message.command.travel.travel.to.help": "<coord> 自动传送旅行",
+	"message.command.travel.travel.queue.help": "<coord> [更多coord] 依次飞往多个坐标, 到达最后一个时结束",
+	"message.command.travel.travel.rot.help": "<yaw> 沿固定的yaw方向持续飞行, 直到手动取消",
 	"message.command.travel.travel.auto.help": "执行可手动控制的定向飞行",
 	"message.command.travel.travel.cancel.help": "中断传送旅行",
 	"message.command.warp_command.warp.list.help": "显示世界的坐标点",

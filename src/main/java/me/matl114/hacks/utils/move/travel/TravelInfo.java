@@ -2,8 +2,8 @@ package me.matl114.hacks.utils.move.travel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
@@ -11,6 +11,7 @@ import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.utils.collections.MutableRecord;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 /**
@@ -22,7 +23,7 @@ public class TravelInfo {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
     private final Supplier<? extends TravelTask> taskFactory;
-    private final Optional<Vec3d> destination;
+    private final Destination destination;
     private boolean allowReplenish;
     private boolean log;
     private boolean outputStats = false;
@@ -41,18 +42,18 @@ public class TravelInfo {
      */
     public TravelInfo(
             Supplier<? extends TravelTask> taskFactory,
-            Optional<Vec3d> destination,
+            Destination destination,
             boolean allowReplenish,
             boolean log,
             MutableRecord params) {
         this.taskFactory = taskFactory;
-        this.destination = destination;
+        this.destination = Objects.requireNonNull(destination, "destination");
         this.allowReplenish = allowReplenish;
         this.log = log;
         this.params = params;
     }
 
-    public TravelInfo(Supplier<? extends TravelTask> taskFactory, Optional<Vec3d> destination) {
+    public TravelInfo(Supplier<? extends TravelTask> taskFactory, Destination destination) {
         this(taskFactory, destination, false, false, new MutableRecord(new ArrayList<>(), new HashMap<>()));
     }
 
@@ -61,7 +62,7 @@ public class TravelInfo {
         return taskFactory.get();
     }
 
-    public Optional<Vec3d> getDestination() {
+    public Destination getDestination() {
         return destination;
     }
 
@@ -170,15 +171,148 @@ public class TravelInfo {
         this.startPos = startPos;
     }
 
+    /** The point the travel flies towards now: {@link Destination#samplePos()} of its destination. */
     public Vec3d getCurrentFlyingTarget() {
-        return destination.orElseGet(() -> {
-            Vec3d playerPos = mc.player.getPos();
-            Vec3d horizontal = EntityUtils.pitchYawToRotation(0, mc.player.getYaw());
-            return playerPos.add(horizontal.multiply(10000)).withAxis(Direction.Axis.Y, playerPos.getY());
-        });
+        return destination.samplePos();
+    }
+
+    /** Whether the travel has arrived: {@link Destination#isFinished()} of its destination. */
+    public boolean isArrived() {
+        return destination.isFinished();
     }
 
     public boolean shouldNotRun() {
         return mc.player == null || stop;
+    }
+
+    /** Where a travel goes. Sampled every tick by the running task; both methods need {@code mc.player}. */
+    public interface Destination {
+        /** Horizontal distance to a point within which it counts as reached. */
+        double ARRIVAL_DISTANCE = 64;
+
+        /** The point to fly towards now. */
+        Vec3d samplePos();
+
+        /** Whether the travel has arrived and should finish. */
+        boolean isFinished();
+
+        /** No destination: flies ahead along the player's yaw and never finishes. */
+        static Destination none() {
+            return None.INSTANCE;
+        }
+
+        /** No destination: flies ahead along the fixed {@code yaw} and never finishes. */
+        static Destination rotation(float yaw) {
+            return new Rotation(yaw);
+        }
+
+        static Destination single(Vec3d pos) {
+            return new Single(pos);
+        }
+
+        /** Flies through {@code points} in order; finishes when the last is reached. */
+        static Destination queue(List<Vec3d> points) {
+            return new Queue(points);
+        }
+
+        /** Whether the player is within {@link #ARRIVAL_DISTANCE} of {@code pos} horizontally. */
+        static boolean isReached(Vec3d pos) {
+            return mc.player != null
+                    && mc.player.getPos().subtract(pos).horizontalLengthSquared() < ARRIVAL_DISTANCE * ARRIVAL_DISTANCE;
+        }
+    }
+
+    /** {@link Destination#none()}. */
+    public static final class None implements Destination {
+        private static final None INSTANCE = new None();
+
+        private None() {}
+
+        @Override
+        public Vec3d samplePos() {
+            Vec3d playerPos = mc.player.getPos();
+            Vec3d horizontal = EntityUtils.pitchYawToRotation(0, mc.player.getYaw());
+            return playerPos.add(horizontal.multiply(10000)).withAxis(Direction.Axis.Y, playerPos.getY());
+        }
+
+        @Override
+        public boolean isFinished() {
+            return false;
+        }
+    }
+
+    /** {@link Destination#rotation(float)}. */
+    public record Rotation(float yaw) implements Destination {
+        public Rotation {
+            yaw = MathHelper.wrapDegrees(yaw);
+        }
+
+        @Override
+        public Vec3d samplePos() {
+            Vec3d playerPos = mc.player.getPos();
+            Vec3d horizontal = EntityUtils.pitchYawToRotation(0, yaw);
+            return playerPos.add(horizontal.multiply(10000)).withAxis(Direction.Axis.Y, playerPos.getY());
+        }
+
+        @Override
+        public boolean isFinished() {
+            return false;
+        }
+    }
+
+    /** {@link Destination#single(Vec3d)}. */
+    public record Single(Vec3d pos) implements Destination {
+        public Single {
+            Objects.requireNonNull(pos, "pos");
+        }
+
+        @Override
+        public Vec3d samplePos() {
+            return pos;
+        }
+
+        @Override
+        public boolean isFinished() {
+            return Destination.isReached(pos);
+        }
+    }
+
+    /** {@link Destination#queue(List)}: moves on to the next point once the current one is reached. */
+    public static final class Queue implements Destination {
+        private final List<Vec3d> points;
+        private int index = 0;
+
+        public Queue(List<Vec3d> points) {
+            if (points.isEmpty()) throw new IllegalArgumentException("points is empty");
+            this.points = List.copyOf(points);
+        }
+
+        public List<Vec3d> getPoints() {
+            return points;
+        }
+
+        /** The index in {@link #getPoints()} of the point flown towards now. */
+        public int getIndex() {
+            return index;
+        }
+
+        // skips the reached points, never past the last
+        private void advance() {
+            while (index < points.size() - 1 && Destination.isReached(points.get(index))) {
+                index++;
+            }
+        }
+
+        @Override
+        public Vec3d samplePos() {
+            advance();
+            return points.get(index);
+        }
+
+        @Override
+        public boolean isFinished() {
+            advance();
+            return index == points.size() - 1 && Destination.isReached(points.get(index));
+        }
     }
 }
