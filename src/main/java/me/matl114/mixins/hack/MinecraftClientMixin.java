@@ -332,7 +332,7 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
                             target =
                                     "Lnet/minecraft/client/network/ClientPlayerEntity;swingHand(Lnet/minecraft/util/Hand;)V"))
     private boolean handleBlockBreakingNoSwing(ClientPlayerEntity instance, Hand hand) {
-        if (MineExtra.INSTANCE.noSwing.get()) {
+        if (MineExtra.INSTANCE.isVanillaBreakNoSwing()) {
             return false;
         }
         return true;
@@ -367,7 +367,7 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
     private boolean handleBlockAttackNoSwing(ClientPlayerEntity instance, Hand hand) {
         if (blockAttack) {
             blockAttack = false;
-            if (MineExtra.INSTANCE.noSwing.get()) {
+            if (MineExtra.INSTANCE.isVanillaBreakNoSwing()) {
                 return false;
             }
         }

@@ -8,26 +8,27 @@ import me.matl114.accessors.moonrise.MoonriseBlockStateBaseAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.events.impl.Render3D;
 import me.matl114.gui.WidgetUtils;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.WorldUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.EntrySet;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.*;
 import me.matl114.utils.collections.FlagEntry;
@@ -65,7 +66,9 @@ public class AutoSlab extends BaseModule {
             .defaultValue(LegalInteractMode.NONE)
             .build();
 
-    public final FlagRef airplace = flagBuilder(autoPlate.add("air-place")).build();
+    public final NBTRef<PlaceOption> placeOption = builder(autoPlate.add("air-place"), PlaceOption.class)
+            .defaultValue(new PlaceOption(false, false))
+            .build();
 
     public final IntRef delay = intBuilder(autoPlate.add("delay"))
             .defaultValue(5)
@@ -93,8 +96,8 @@ public class AutoSlab extends BaseModule {
     public final FlagRef returnBlock =
             flagBuilder(autoPlate.add("ghost-hand-swap-back")).build();
 
-    public final FlagRef swingHand = builder(autoPlate.add("swing-hand"), Boolean.class)
-            .defaultValue(true)
+    public final NBTRef<AnimationOption> swingHand = builder(autoPlate.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.place(true))
             .build();
 
     public final FlagRef render = flagBuilder(autoPlate.add("render")).build();
@@ -132,7 +135,6 @@ public class AutoSlab extends BaseModule {
         registerListener(Listener.getServerLeavePoint(), this::onServerLeave);
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvent);
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onModulePreset);
     }
 
     @Override
@@ -246,8 +248,8 @@ public class AutoSlab extends BaseModule {
             var entry = supplyItem();
             if (entry != null && entry.val().getItem() instanceof BlockItem bl) {
                 BlockState targetState = bl.getBlock().getDefaultState();
-                FlagEntry<BlockHitResult> hitResult = InteractionTasks.createSpecificStateHitResult(
-                        testPos, targetState, airplace.get(), !mode.get().isLegal());
+                FlagEntry<BlockHitResult> hitResult =
+                        InteractionTasks.createSpecificStateHitResult(testPos, targetState, placeOption.get());
                 if (InteractUtils.canInteractAndPlace(mc.player, hitResult)
                         && InteractExtra.INSTANCE.isWithinInteractRange(
                                 mc.player.getPos(), hitResult.val().getBlockPos())
@@ -257,10 +259,17 @@ public class AutoSlab extends BaseModule {
                     boolean completed = useBlockRotate.get()
                             ? BlockRotate.INSTANCE
                                     .handleYawDeceivePlace(
-                                            mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                                            mode.get(),
+                                            hitResult.val(),
+                                            Hand.MAIN_HAND,
+                                            targetState,
+                                            swingHand.get().swingHand())
                                     .isFinished()
                             : InteractionTasks.handlePlaceMode(
-                                            mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get())
+                                            mode.get(),
+                                            hitResult.val(),
+                                            Hand.MAIN_HAND,
+                                            swingHand.get().swingHand())
                                     .isFinished();
                     cnt += 1;
                     if (!completed || cnt >= multiply) {
@@ -276,14 +285,5 @@ public class AutoSlab extends BaseModule {
 
     public IndexEntry<ItemStack> supplyItem() {
         return InventoryUtils.findPlayerItem(s -> isAvailable(s.getItem()), false, false);
-    }
-
-    public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
-        if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
-        if (!preset.isOptionPreset()) {
-            airplace.set(!preset.hasAC());
-        }
     }
 }

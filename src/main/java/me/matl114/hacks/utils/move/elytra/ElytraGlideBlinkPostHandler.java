@@ -6,8 +6,11 @@ import me.matl114.events.Event;
 import me.matl114.hacks.modules.move.ElytraExtra;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.utils.PlayerInputUtils;
+import me.matl114.hacks.utils.entity.LegalMovementManager;
+import me.matl114.managers.Tasks;
 import me.matl114.versioned.api.VDataFlag;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.EquipmentSlot;
 
 /**
  * Second half of the elytra glide blink, see {@link ElytraGlideBlinkPreHandler}: runs after every other handler.
@@ -86,6 +89,47 @@ public class ElytraGlideBlinkPostHandler implements ElytraHandler {
             } else {
                 extra.flushImmediately();
             }
+        }
+    }
+
+    /**
+     * Ends the blink queue after {@code maxBlinkTicks}: sends the queue, then swaps an elytra in and waits for the
+     * server to resync the state; sends the queue when the player cannot glide on or stopped gliding.
+     */
+    @Override
+    public void onPostMove(Event<LegalMovementManager> event, boolean startFallFlyingThisTick) {
+        if (extra.elytraBlinkEnable.get() && mc.player.isFallFlying()) {
+            if (extra.canContinueArmorGliding()) {
+                int queueStartTick = extra.getElytraGlideBlinkQueueStartTick();
+                if (extra.isDuringElytraGlideBlinkTransaction() && queueStartTick > 0) {
+                    if (!extra.isElytraGlideWaitUntilStateResync()
+                            && Tasks.getTick() > queueStartTick + extra.maxBlinkTicks.get()) {
+                        extra.flushImmediately();
+                        boolean hasOtherArmorSwitchModule = extra.hasResetFallFlyingQueue()
+                                || extra.unbreakableElytraHandler.hasPendingUnbreakableStartFallFlying()
+                                || extra.armorGlideHandler.hasPendingArmorStartFallFlying();
+                        if (hasOtherArmorSwitchModule
+                                && !ElytraExtra.isValidElytra(mc.player.getEquippedStack(EquipmentSlot.CHEST))) {
+                            extra.setElytraGlideWaitUntilStateResync(true);
+                            return;
+                        }
+                        // current may face server resync, item may be resync to not elytra(the state before the
+                        // startQueue)
+                        int slot = extra.findEmptySlotForElytra();
+                        if (slot == -1) {
+                            extra.setDuringElytraGlideBlinkTransaction(false);
+                            extra.setElytraGlideWaitUntilStateResync(false);
+                            return;
+                        }
+                        extra.switchSlotToArmor(slot);
+                        extra.setElytraGlideWaitUntilStateResync(true);
+                    }
+                }
+            } else {
+                extra.flushImmediately();
+            }
+        } else {
+            extra.flushLazy();
         }
     }
 

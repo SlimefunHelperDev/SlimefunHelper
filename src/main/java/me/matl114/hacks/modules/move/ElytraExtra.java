@@ -4,7 +4,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import lombok.Getter;
 import me.matl114.accessors.access.PlayerInteractItemC2SPacketAccess;
 import me.matl114.accessors.events.ClientPlayerEntityAccess;
@@ -78,7 +77,6 @@ import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
 import net.minecraft.network.packet.c2s.play.TeleportConfirmC2SPacket;
 import net.minecraft.network.packet.s2c.common.CommonPingS2CPacket;
 import net.minecraft.network.packet.s2c.play.*;
-import net.minecraft.util.Hand;
 import net.minecraft.util.math.*;
 import org.apache.commons.lang3.mutable.MutableInt;
 import org.jetbrains.annotations.Nullable;
@@ -819,7 +817,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         if (hasPendingFallFlyingReset()) {
             submitDelay(ItemStack.EMPTY);
         } else {
-            sendUsePacket(pitch, yaw, this::canBeUsedAsFireworks);
+            FireworkExtra.INSTANCE.sendUsePacket(pitch, yaw, this::canBeUsedAsFireworks);
         }
         CombatTasks.getBlink().onFireworkUse();
     }
@@ -837,38 +835,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             }
         }
         return 1;
-    }
-
-    private void sendUsePacket(float pitch, float yaw, Predicate<ItemStack> predicate) {
-        ItemStack stack = mc.player.getStackInHand(Hand.MAIN_HAND);
-        if (predicate.test(stack)) {
-            FireworkExtra.INSTANCE.timerVanilla.fire();
-            sendFirework(Hand.MAIN_HAND, yaw, pitch);
-            onHasFirework();
-        } else {
-            stack = mc.player.getStackInHand(Hand.OFF_HAND);
-            if (predicate.test(stack)) {
-                FireworkExtra.INSTANCE.timerVanilla.fire();
-                sendFirework(Hand.OFF_HAND, yaw, pitch);
-                onHasFirework();
-            } else {
-                // check hotbars
-                var findResult = InventoryUtils.findPlayerBackpackItem(predicate, false, true);
-                if (findResult != null) {
-                    Runnable callback = FireworkExtra.INSTANCE.offHand.get()
-                            ? InvExtra.INSTANCE.swapInventorySlotToOffhand(findResult.index())
-                            : InvExtra.INSTANCE.swapInventorySlotToHand(findResult.index());
-                    if (callback != null) {
-                        FireworkExtra.INSTANCE.timerVanilla.fire();
-                        sendFirework(FireworkExtra.INSTANCE.offHand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, yaw, pitch);
-                        callback.run();
-                    }
-                    onHasFirework();
-                } else {
-                    onNoFireworks();
-                }
-            }
-        }
     }
 
     public void switchSlotToArmor(int idx) {
@@ -1034,12 +1000,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         setback = true;
     }
 
-    private void sendFirework(Hand hand, float lastYaw, float lastPitch) {
-        var packet = new PlayerInteractItemC2SPacket(hand, NetworkUtils.generateNextSequence(), lastYaw, lastPitch);
-        InteractUtils.simulateInteractItem(hand);
-        mc.getNetworkHandler().sendPacket(packet);
-    }
-
     public void flushRockets() {
         flushing = true;
         int selected = InventoryUtils.getSelectedSlot();
@@ -1049,10 +1009,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             while (!delayQueue.isEmpty()) {
                 var packetEntry = delayQueue.poll();
                 if (!packetEntry.isEmpty()) {
-                    sendUsePacket(
+                    FireworkExtra.INSTANCE.sendUsePacket(
                             lastYaw, lastPitch, (stack) -> ItemStack.areItemsAndComponentsEqual(stack, packetEntry));
                 } else {
-                    sendUsePacket(lastYaw, lastPitch, this::canBeUsedAsFireworks);
+                    FireworkExtra.INSTANCE.sendUsePacket(lastYaw, lastPitch, this::canBeUsedAsFireworks);
                 }
             }
         } finally {
@@ -1432,7 +1392,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         recordedWorldFireworkRockets.clear();
         lastOneFireworkRemovalTime = 0;
         lastFireworkSpawnTime = 0;
-        lastLaunchFindNoFireworks = -1;
         delayQueue.clear();
         flushing = false;
         FireworkExtra.INSTANCE.timerVanilla.lastTimeFire = 0;
@@ -1513,22 +1472,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         return (recordedWorldFireworkRockets.stream().anyMatch(EntityUtils::isEntityValid));
     }
 
-    int lastLaunchFindNoFireworks = -1;
-
-    public void onNoFireworks() {
-        // 10 s one mention
-        if (lastLaunchFindNoFireworks < Tasks.getTick() - 10 * 20) {
-            lastLaunchFindNoFireworks = Tasks.getTick();
-            if (FireworkExtra.INSTANCE.noEnoughFireworksNotify.get()) {
-                logI18NSub("Firework", "message.module.elytra-extra.firework-not-found");
-            }
-        }
-    }
-
-    public void onHasFirework() {
-        lastLaunchFindNoFireworks = -1;
-    }
-
     public boolean isCurrentWaitingFireworkLaunch() {
         return SequencedActionManager.INSTANCE.isWaitingItemResponse(this::canBeUsedAsFireworks)
                 || !FireworkExtra.INSTANCE.timerVanilla.canFire()
@@ -1538,7 +1481,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     public boolean checkFireworkUseCondition(boolean vanillaCd) {
         var rocket = findRocket();
         if (rocket != null) {
-            onHasFirework();
+            FireworkExtra.INSTANCE.onHasFirework();
             int level = getRocketLevel(rocket);
             FireworkExtra.FireworkTimer timer = FireworkExtra.INSTANCE.timerVanilla;
             boolean onFireworkDelay = currentDelayingLock != null;
@@ -1563,7 +1506,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 return false;
             }
         } else {
-            onNoFireworks();
+            FireworkExtra.INSTANCE.onNoFireworks();
         }
         return false;
     }
@@ -1828,6 +1771,18 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     boolean elytraGlideWaitUntilStateResync = false;
     boolean duringElytraGlideBlinkTransaction = false;
 
+    public int getElytraGlideBlinkQueueStartTick() {
+        return elytraGlideBlinkQueueStartTick;
+    }
+
+    public boolean isElytraGlideWaitUntilStateResync() {
+        return elytraGlideWaitUntilStateResync;
+    }
+
+    public boolean isDuringElytraGlideBlinkTransaction() {
+        return duringElytraGlideBlinkTransaction;
+    }
+
     public void setElytraGlideWaitUntilStateResync(boolean elytraGlideWaitUntilStateResync) {
         this.elytraGlideWaitUntilStateResync = elytraGlideWaitUntilStateResync;
     }
@@ -1854,7 +1809,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         });
     }
 
-    private void flushLazy() {
+    public void flushLazy() {
         if (elytraGlideBlinkQueueStartTick > 0) {
             flushImmediately();
         }
@@ -1920,51 +1875,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             switchSlotToArmor(idx);
             this.postTickSwapWithChestSlot = -1;
         }
-        // using elytra glide
-        if (this.manuallySwitchTick == Tasks.getTick()
-                && armorFly.get()
-                && !handControl.get()
-                && armorGlideHandler.armorGlideTransactionSlot == -1) {
-            startArmorFlyTransaction(-1);
-        }
-        if (isCurrentArmorGliding() && poseFix.get()) {
-            mc.player.setPose(EntityPose.STANDING);
-        }
-
-        //        if(canContinueArmorGliding()){
-        //            flushRockets();
-        //        }
-        if (elytraBlinkEnable.get() && mc.player.isFallFlying()) {
-            if (canContinueArmorGliding()) {
-                if (duringElytraGlideBlinkTransaction && this.elytraGlideBlinkQueueStartTick > 0) {
-                    if (!elytraGlideWaitUntilStateResync
-                            && Tasks.getTick() > this.elytraGlideBlinkQueueStartTick + this.maxBlinkTicks.get()) {
-                        flushImmediately();
-                        boolean hasOtherArmorSwitchModule = hasResetFallFlyingQueue()
-                                || unbreakableElytraHandler.hasPendingUnbreakableStartFallFlying()
-                                || armorGlideHandler.hasPendingArmorStartFallFlying();
-                        if (hasOtherArmorSwitchModule
-                                && !isValidElytra(mc.player.getEquippedStack(EquipmentSlot.CHEST))) {
-                            elytraGlideWaitUntilStateResync = true;
-                            return;
-                        }
-                        // current may face server resync, item may be resync to not elytra(the state before the
-                        // startQueue)
-                        int slot = findEmptySlotForElytra();
-                        if (slot == -1) {
-                            duringElytraGlideBlinkTransaction = false;
-                            elytraGlideWaitUntilStateResync = false;
-                            return;
-                        }
-                        switchSlotToArmor(slot);
-                        elytraGlideWaitUntilStateResync = true;
-                    }
-                }
-            } else {
-                flushImmediately();
-            }
-        } else {
-            flushLazy();
+        boolean startFallFlyingThisTick = this.manuallySwitchTick == Tasks.getTick();
+        // lowest priority first: armor glide, then the blink post handler
+        for (ElytraHandler handler : handlers) {
+            handler.onPostMove(movementManagerEvent, startFallFlyingThisTick);
         }
     }
 
@@ -2268,7 +2182,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     }
 
     public void onPresetLoad(Event<EventContainer<ModulePreset>> presetEvent) {
-        if (presetEvent.context().getValue().isOptionPreset()) return;
         switch (presetEvent.context.getValue()) {
             case AC_GRIM, AC_GRIM_LEGACY -> noKineticMode.set(
                     noKineticMode.get().withValue(new WrapEnum<>(NoKineticMode.POST_ROTATE)));

@@ -13,13 +13,11 @@ import me.matl114.events.Event;
 import me.matl114.events.channels.EventChannelDispatcher;
 import me.matl114.events.impl.BlockBreak;
 import me.matl114.events.impl.BlockUpdate;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.events.impl.Render3D;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.WorldTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
@@ -33,17 +31,21 @@ import me.matl114.hacks.utils.NetworkUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.WorldUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.NBTTypes;
 import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalMiningMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
+import me.matl114.managers.config.EnumRef;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ItemStackUtils;
@@ -108,15 +110,15 @@ public class MineExtra extends BaseModule {
             flagBuilder(mineTweaks.add("same-block-optimize")).build();
 
     public final FlagRef bypassSameBlock = flagBuilder(mineTweaks.add("bypass-same-block-mine-new-grim-strict"), true)
-            .show(() -> calculationMode.get().isIn(Mode.GRIM_NEW_STRICT))
+            .show(() -> getController().isGrimNewStrict())
             .build();
 
     public final FlagRef bypassSpeedMine = flagBuilder(mineTweaks.add("bypass-speed-mine-new-grim-strict"))
-            .show(() -> calculationMode.get().isIn(Mode.GRIM_NEW_STRICT))
+            .show(() -> getController().isGrimNewStrict())
             .build();
 
     public final FlagRef bypassCooldown = flagBuilder(mineTweaks.add("bypass-cooldown-new-grim-strict"))
-            .show(() -> calculationMode.get().isIn(Mode.GRIM_NEW_STRICT))
+            .show(() -> getController().isGrimNewStrict())
             .build();
 
     public final ModulePath ghostHand = fastbreak.add("ghost-hand-mine");
@@ -165,6 +167,9 @@ public class MineExtra extends BaseModule {
             .defaultValue(0)
             .validator(Configs.intRange(0, 5))
             .build();
+
+    public final FlagRef sendBreakNextTick =
+            flagBuilder(quickMineModule.add("send-break-next-tick")).build();
 
     public final ModulePath cooldownGroup = fastbreak.add("cooldown-manage");
     public final FlagRef cooldownOverride =
@@ -215,6 +220,9 @@ public class MineExtra extends BaseModule {
                     doubleBreakMine.add("vanilla-behavior-consider-cooldown"))
             .build();
 
+    public final FlagRef doubleBreakSendNextTick =
+            flagBuilder(doubleBreakMine.add("send-packet-next-tick")).build();
+
     public final FlagRef ghostHandFailBreak =
             flagBuilder(doubleBreakMine.add("ghost-hand")).build();
 
@@ -223,8 +231,10 @@ public class MineExtra extends BaseModule {
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
-    public final FlagRef ghostHandFailBreakEatingAbort =
-            flagBuilder(doubleBreakMine.add("eating-abort")).build();
+    public final EnumRef<MultiTaskMode> ghostHandFailBreakEatingAbort = builder(
+                    doubleBreakMine.add("eating-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
+            .build();
 
     public final NBTRef<OptionalPrimitive<Integer>> doubleBreakPredictDestroy = builder(
                     doubleBreakMine.add("predict-destroy"), OptionalPrimitive.INT_TYPE)
@@ -241,8 +251,16 @@ public class MineExtra extends BaseModule {
             .defaultValue(false)
             .build();
 
-    public final FlagRef noSwing =
-            flagBuilder(vanillaBreak.add("no-swing-for-vanilla-break")).build();
+    /** 原版挖掘是否挥手；为 false 时原版挖掘不挥手（原 no-swing-for-vanilla-break）。 */
+    public final NBTRef<AnimationOption> swingForVanillaBreak = builder(
+                    vanillaBreak.add("swing-for-vanilla-break"), AnimationOption.class)
+            .defaultValue(AnimationOption.mine(true))
+            .build();
+
+    /** 原版挖掘是否不挥手，即 {@link #swingForVanillaBreak} 关闭。 */
+    public boolean isVanillaBreakNoSwing() {
+        return !swingForVanillaBreak.get().swingHand();
+    }
 
     public final ModulePath rotations = fastbreak.add("rotation-fix");
 
@@ -287,8 +305,9 @@ public class MineExtra extends BaseModule {
         return getController().canUseDoubleBreak();
     }
 
+    /** Grim 冷却重置相关设置是否可用，由当前模式的控制器判定。 */
     public boolean canUseGrimCooldownReset() {
-        return calculationMode.get().isIn(Mode.GRIM_NEW_STRICT, Mode.BYPASS_GRIM_LEGIT, Mode.BYPASS_GRIM_BAD_PACKETS);
+        return getController().canUseGrimCooldownReset();
     }
 
     private IndexEntry<ItemStack> getBestMiningToFor(
@@ -425,24 +444,46 @@ public class MineExtra extends BaseModule {
     /**
      * 每种计算模式一个控制器。挖掘包事件会分发给所有控制器：各控制器始终记录自己的状态（切换模式后状态仍然连续），
      * 但只有当前模式的控制器（{@link Controller#isMode()}）才会更新下方的全局挖掘状态、发包或取消事件。
+     *
+     * <p>控制器以字符串 {@link Controller#getMode()} 为键，不与 {@link Mode} 枚举绑定：其他模组可以通过 mixin 调用
+     * {@link #registerController} 注册新的控制器，并修改 {@link #getMode()} 的返回值来选用它，无需 mixin 枚举。
      */
-    private final Map<Mode, Controller> mineControllers = createControllers();
+    private final Map<String, Controller> mineControllers = createControllers();
 
-    private Map<Mode, Controller> createControllers() {
-        Map<Mode, Controller> controllers = new EnumMap<>(Mode.class);
-        controllers.put(Mode.NO_BYPASS, new NoBypassImpl(this));
-        controllers.put(Mode.BYPASS_GRIM_LEGIT, new BypassGrimLegitImpl(this));
-        controllers.put(Mode.BYPASS_GRIM_BAD_PACKETS, new GrimBadPacketsImpl(this));
-        controllers.put(Mode.GRIM_NEW_STRICT, new GrimNewStrictImpl(this));
+    private Map<String, Controller> createControllers() {
+        Map<String, Controller> controllers = new LinkedHashMap<>();
+        for (Controller controller : List.of(
+                new NoBypassImpl(this),
+                new BypassGrimLegitImpl(this),
+                new GrimBadPacketsImpl(this),
+                new GrimNewStrictImpl(this))) {
+            controllers.put(controller.getMode(), controller);
+        }
         return controllers;
     }
 
+    /** 注册（或按相同的模式字符串替换）一个控制器。 */
+    public void registerController(Controller controller) {
+        mineControllers.put(controller.getMode(), controller);
+    }
+
+    public Map<String, Controller> getControllers() {
+        return Collections.unmodifiableMap(mineControllers);
+    }
+
+    /** 当前模式字符串，用于选取 {@link #getController()}。 */
+    public String getMode() {
+        return calculationMode.get().name();
+    }
+
+    /** 当前模式的控制器；模式字符串未注册时退回 {@link Mode#NO_BYPASS} 的控制器。 */
     public Controller getController() {
-        return mineControllers.get(calculationMode.get());
+        Controller controller = mineControllers.get(getMode());
+        return controller != null ? controller : mineControllers.get(Mode.NO_BYPASS.name());
     }
 
     private GrimNewStrictImpl grimNewStrict() {
-        return (GrimNewStrictImpl) mineControllers.get(Mode.GRIM_NEW_STRICT);
+        return (GrimNewStrictImpl) mineControllers.get(Mode.GRIM_NEW_STRICT.name());
     }
 
     @Override
@@ -452,7 +493,6 @@ public class MineExtra extends BaseModule {
                 Listener.getBlockUpdateListener(), event -> grimNewStrict().onBlockUpdate(event));
         registerListener(Listener.getPreTick(), this::onTickDoubleBreak, Integer.MIN_VALUE + 10);
         registerListener(RenderListener.getRender3DEvent(), this::onRender);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetLoad);
         registerListener(Listener.getGameJoinPoint(), this::resetStatistics);
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class), this::onMine, Integer.MAX_VALUE);
@@ -528,9 +568,9 @@ public class MineExtra extends BaseModule {
 
     // ---- 与模式无关的全局挖掘状态，只由当前模式的控制器更新 ----
     /** 当前主挖掘进度的起算 tick（START 当前挖掘方块时重置），0 表示还没有开始过挖掘。 */
-    int lastStartMineTick = 0;
+    public int lastStartMineTick = 0;
     /** 最近一次 STOP 的 tick，0 表示还没有挖完过方块。 */
-    int lastFinishBreakingTick;
+    public int lastFinishBreakingTick;
 
     int lastFinishBreakingCooldownTill;
     int lastOptimFinishBreakCooldownTill;
@@ -918,7 +958,7 @@ public class MineExtra extends BaseModule {
             }
             return;
         }
-        if (mc.player.isUsingItem() && ghostHandFailBreakEatingAbort.get()) {
+        if (ghostHandFailBreakEatingAbort.get().isMultiTask(mc.player)) {
             if (currentTickCallback != null) {
                 finishMineGhostHand(currentTickCallback);
             }
@@ -992,6 +1032,42 @@ public class MineExtra extends BaseModule {
         return getController().getMiningTime();
     }
 
+    /**
+     * 本 tick 能否按 {@code mode} 处理对 {@code pos} 的挖掘（仿照 {@code InteractionTasks.canHandleInteract}）：
+     * 服务端视角已能直接看到方块时可以；否则 NONE / LEGACY_SNAP 总是可以，DELAY_MOVEMENT 模拟提交本次转头请求：
+     * 与已有请求视角兼容（例如同视角）时也能成功。只做判定，不转头。
+     */
+    public boolean canHandleMineMode(BlockPos pos, LegalMiningMode mode) {
+        if (pos == null || mc.player == null) {
+            return false;
+        }
+        if (canDirectHitMine(pos)) {
+            return true;
+        }
+        return switch (mode) {
+            case NONE, LEGACY_SNAP -> true;
+            case DELAY_MOVEMENT -> {
+                RotationManager manager = RotationManager.INSTANCE;
+                yield manager != null && manager.canRequest(createMineRotationRequest(pos));
+            }
+        };
+    }
+
+    /** {@link #handleMineMode} 在 DELAY_MOVEMENT 下提交的转头请求。 */
+    private static RotationManager.RotationRequest createMineRotationRequest(BlockPos pos) {
+        return RotationManager.ofBlock(() -> pos).applyMoveFix(true);
+    }
+
+    /** 服务端最近一次的朝向是否已能直接射线命中 {@code pos}。 */
+    public boolean canDirectHitMine(BlockPos pos) {
+        return RaycastUtils.canRaycastHit(
+                mc.player,
+                PlayerStateManager.INSTANCE.lastPitch,
+                PlayerStateManager.INSTANCE.lastYaw,
+                pos,
+                InteractExtra.INSTANCE.getBlockReachDistance());
+    }
+
     public boolean handleMineMode(BlockPos pos, LegalMiningMode mode) {
         if (pos == null || mc.player == null) {
             return false;
@@ -999,12 +1075,7 @@ public class MineExtra extends BaseModule {
         if (mode == LegalMiningMode.NONE) {
             return true;
         }
-        boolean directlyHit = RaycastUtils.canRaycastHit(
-                mc.player,
-                PlayerStateManager.INSTANCE.lastPitch,
-                PlayerStateManager.INSTANCE.lastYaw,
-                pos,
-                InteractExtra.INSTANCE.getBlockReachDistance());
+        boolean directlyHit = canDirectHitMine(pos);
         return switch (mode) {
             case NONE -> true;
             case LEGACY_SNAP -> {
@@ -1020,7 +1091,7 @@ public class MineExtra extends BaseModule {
                 }
                 RotationManager manager = RotationManager.INSTANCE;
                 if (manager != null) {
-                    manager.request(RotationManager.ofBlock(() -> pos).applyMoveFix(true));
+                    manager.request(createMineRotationRequest(pos));
                 }
                 yield false;
             }
@@ -1192,46 +1263,36 @@ public class MineExtra extends BaseModule {
         }
     }
 
-    public void onPresetLoad(Event<EventContainer<ModulePreset>> presetEvent) {
-        ModulePreset preset = presetEvent.context.getValue();
-        if (preset.isSwingMinePreset()) {
-            if (preset.getSwingMine(false)) {
-                swingFix.set(true);
-                noSwing.set(false);
-            } else {
-                swingFix.set(false);
-                noSwing.set(true);
-            }
-        }
-        if (presetEvent.context().getValue().isOptionPreset()) return;
-        var modulePreset = presetEvent.context().getValue();
-        switch (modulePreset) {
-            case AC_GRIM, AC_GRIM_LEGACY -> {
-                calculationMode.set(Mode.BYPASS_GRIM_BAD_PACKETS);
-                vanillaFastBreakFix.set(true);
-            }
-            default -> {
-                calculationMode.set(Mode.NO_BYPASS);
-                vanillaFastBreakFix.set(false);
-            }
-        }
-    }
-
     /**
      * 挖掘模式控制器。{@link #onMine} 会把每个挖掘包分发给所有控制器：控制器自己的字段始终更新，
      * 但只有当前模式的控制器（{@link #isMode()}）才更新 MineExtra 的全局状态、发包或取消事件。
      */
     public abstract static class Controller {
         protected final MineExtra module;
-        protected final Mode mode;
+        protected final String mode;
 
-        public Controller(MineExtra mineExtra, Mode mode) {
+        public Controller(MineExtra mineExtra, String mode) {
             this.module = mineExtra;
             this.mode = mode;
         }
 
+        /** 该控制器对应的模式字符串，即 {@link MineExtra#getMode()} 选中它时的返回值。 */
+        public String getMode() {
+            return mode;
+        }
+
         public boolean isMode() {
-            return module.calculationMode.get() == this.mode;
+            return module.getController() == this;
+        }
+
+        /** 当前模式下 Grim 冷却重置相关设置是否可用。 */
+        public boolean canUseGrimCooldownReset() {
+            return false;
+        }
+
+        /** 当前模式下是否显示并使用 new grim strict 的绕过设置。 */
+        public boolean isGrimNewStrict() {
+            return false;
         }
 
         /**
@@ -1323,7 +1384,7 @@ public class MineExtra extends BaseModule {
 
     public static class NoBypassImpl extends Controller {
         public NoBypassImpl(MineExtra mineExtra) {
-            super(mineExtra, Mode.NO_BYPASS);
+            super(mineExtra, Mode.NO_BYPASS.name());
         }
 
         @Override
@@ -1334,8 +1395,13 @@ public class MineExtra extends BaseModule {
 
     /** Grim 系模式共用：冷却优势超标时强制 5 tick 冷却，并在 START 时补发 START 重置冷却。 */
     public abstract static class GrimController extends Controller {
-        public GrimController(MineExtra mineExtra, Mode mode) {
+        public GrimController(MineExtra mineExtra, String mode) {
             super(mineExtra, mode);
+        }
+
+        @Override
+        public boolean canUseGrimCooldownReset() {
+            return true;
         }
 
         /** 冷却优势超过该值时，不足 5 tick 的冷却强制按 5 tick 处理。 */
@@ -1351,6 +1417,29 @@ public class MineExtra extends BaseModule {
                 return 5;
             }
             return cooldownOverride;
+        }
+
+        // multi break fix: 本 tick 上一个挖掘包的坐标与方向
+        BlockPos lastServerPos;
+        Direction lastServerDirection;
+
+        /** 同一 tick 内重复的挖掘包（方向变化或同一方块），在发出后再补发一次。 */
+        protected void applyMultiBreakFix(PlayerActionC2SPacket packet) {
+            if (isMode()
+                    && module.multiBreakFix.get()
+                    && module.thisTickHasBroken
+                    && (packet.getDirection() != lastServerDirection
+                            || Objects.equals(lastServerPos, packet.getPos()))) {
+                PacketManager.schedulePostScheduleCallback(packet, () -> {
+                    Listener.sendPacketNoEvents(new PlayerActionC2SPacket(
+                            packet.getAction(),
+                            packet.getPos(),
+                            packet.getDirection(),
+                            NetworkUtils.generateNextSequence()));
+                });
+            }
+            lastServerDirection = packet.getDirection();
+            lastServerPos = packet.getPos();
         }
 
         @Override
@@ -1408,7 +1497,7 @@ public class MineExtra extends BaseModule {
 
     public static class BypassGrimLegitImpl extends GrimController {
         public BypassGrimLegitImpl(MineExtra mineExtra) {
-            super(mineExtra, Mode.BYPASS_GRIM_LEGIT);
+            super(mineExtra, Mode.BYPASS_GRIM_LEGIT.name());
         }
 
         /** legit 模式禁止 quickMine。 */
@@ -1431,12 +1520,8 @@ public class MineExtra extends BaseModule {
         /** 最近一次 START 是否为欺骗包。 */
         boolean lastMineProgressDeceive = false;
 
-        // multi break fix: 本 tick 上一个挖掘包的坐标与方向
-        BlockPos lastServerPos;
-        Direction lastServerDirection;
-
         public GrimBadPacketsImpl(MineExtra mineExtra) {
-            super(mineExtra, Mode.BYPASS_GRIM_BAD_PACKETS);
+            super(mineExtra, Mode.BYPASS_GRIM_BAD_PACKETS.name());
         }
 
         static boolean isDeceivePacket(PlayerActionC2SPacket packet) {
@@ -1477,25 +1562,6 @@ public class MineExtra extends BaseModule {
             currentMiningBlock = null;
             super.onStopMinePost(event);
             applyMultiBreakFix(event.context());
-        }
-
-        /** 同一 tick 内重复的挖掘包（方向变化或同一方块），在发出后再补发一次。 */
-        private void applyMultiBreakFix(PlayerActionC2SPacket packet) {
-            if (isMode()
-                    && module.multiBreakFix.get()
-                    && module.thisTickHasBroken
-                    && (packet.getDirection() != lastServerDirection
-                            || Objects.equals(lastServerPos, packet.getPos()))) {
-                PacketManager.schedulePostScheduleCallback(packet, () -> {
-                    Listener.sendPacketNoEvents(new PlayerActionC2SPacket(
-                            packet.getAction(),
-                            packet.getPos(),
-                            packet.getDirection(),
-                            NetworkUtils.generateNextSequence()));
-                });
-            }
-            lastServerDirection = packet.getDirection();
-            lastServerPos = packet.getPos();
         }
 
         @Override
@@ -1579,7 +1645,12 @@ public class MineExtra extends BaseModule {
         private EasyBreakTargets pendingEasyBreak;
 
         public GrimNewStrictImpl(MineExtra mineExtra) {
-            super(mineExtra, Mode.GRIM_NEW_STRICT);
+            super(mineExtra, Mode.GRIM_NEW_STRICT.name());
+        }
+
+        @Override
+        public boolean isGrimNewStrict() {
+            return true;
         }
 
         @Override
@@ -1610,6 +1681,7 @@ public class MineExtra extends BaseModule {
                 lastBreakNewTick = Tasks.getTick();
             }
             super.onStartMinePost(event);
+            applyMultiBreakFix(packet);
             if (isMode() && module.bypassSpeedMine.get() && damage < 1 && !isTargetInvalid()) {
                 PacketManager.schedulePostScheduleCallback(event.context, this::sendDeceiveIfPresent);
             }
@@ -1622,6 +1694,7 @@ public class MineExtra extends BaseModule {
                 lastFinishBreakTick = Tasks.getTick();
             }
             super.onStopMinePost(event);
+            applyMultiBreakFix(event.context);
             if (isMode() && module.bypassSameBlock.get() && !isTargetInvalid()) {
                 PacketManager.schedulePostScheduleCallback(event.context, () -> {
                     mc.interactionManager.sendSequencedPacket(mc.world, (seq) -> {
@@ -1671,8 +1744,11 @@ public class MineExtra extends BaseModule {
 
         private void sendDeceiveIfPresent() {
             if (easyBreak == null || isTargetInvalid()) return;
+            // 按当前是否在地面取对应集合，不在地面时几乎没有可秒挖的方块，避免空转
+            Set<BlockPos> targets = easyBreak.getTargets(mc.player.isOnGround());
+            if (targets.isEmpty()) return;
             Vec3d playerPos = mc.player.getPos();
-            for (BlockPos pos : easyBreak.getTargets()) {
+            for (BlockPos pos : targets) {
                 if (InteractionTasks.checkInHead(pos, playerPos)) continue;
                 BlockState state = mc.world.getBlockState(pos);
                 var fast = findMainInventoryTool(state, true);
@@ -1844,15 +1920,22 @@ public class MineExtra extends BaseModule {
             /** 挖掘位置距离玩家横向这么多格以内才开始搜索。 */
             static final int START_RANGE = 64;
 
+            /** 每个集合（地面 / 空中）各自的上限。 */
             static final int MAX_TARGETS = 64;
 
             final ClientWorld world;
             final MiningToolSet toolSet;
 
-            private final Set<BlockPos> targets = new LinkedHashSet<>();
+            /** onGround = true 时可利用的目标。 */
+            private final Set<BlockPos> groundTargets = new LinkedHashSet<>();
+            /** onGround = false 时可利用的目标（通常极少）。 */
+            private final Set<BlockPos> airTargets = new LinkedHashSet<>();
+
             private final Set<ChunkPos> scannedChunks = new HashSet<>();
 
             private boolean scanning;
+            /** 某个集合的目标全部失效，已清空区块表、等待全量重扫（扫描进行中时延后到扫描结束）。 */
+            private boolean rescanRequested;
             /** 首轮扫描已完成（结果已合并，或没有可扫区块），可以替换旧数据。 */
             private boolean ready;
 
@@ -1863,8 +1946,12 @@ public class MineExtra extends BaseModule {
                 toolSet.prepare();
             }
 
-            Set<BlockPos> getTargets() {
-                return Set.copyOf(targets);
+            Set<BlockPos> getTargets(boolean onGround) {
+                return Set.copyOf(targetsOf(onGround));
+            }
+
+            private Set<BlockPos> targetsOf(boolean onGround) {
+                return onGround ? groundTargets : airTargets;
             }
 
             boolean isReady() {
@@ -1874,34 +1961,48 @@ public class MineExtra extends BaseModule {
             /** @param allowScan 为 false 时只剔除失效目标，不发起新的扫描 */
             void tick(boolean allowScan) {
                 scannedChunks.removeIf(chunk -> !WorldUtils.isChunkLoaded(chunk.x, chunk.z));
-                boolean hadTargets = !targets.isEmpty();
-                targets.removeIf(pos -> !isValidTarget(pos));
-                if (targets.isEmpty()) {
-                    // 目标全部失效：清空区块表，全量重扫
-                    if (hadTargets) scannedChunks.clear();
-                    if (allowScan && !scanning) scanAsync();
+                boolean groundExhausted = removeInvalid(true);
+                boolean airExhausted = removeInvalid(false);
+                if (groundExhausted || airExhausted) {
+                    // 某个集合的目标全部失效：清空区块表，全量重扫
+                    scannedChunks.clear();
+                    rescanRequested = true;
                 }
+                // 空中集合常年为空，不以它为空作为扫描条件，只在它由非空变空时重扫
+                if ((groundTargets.isEmpty() || rescanRequested) && allowScan && !scanning) {
+                    rescanRequested = false;
+                    scanAsync();
+                }
+            }
+
+            /** 剔除失效目标，返回该集合是否由非空变为空。 */
+            private boolean removeInvalid(boolean onGround) {
+                Set<BlockPos> targets = targetsOf(onGround);
+                if (targets.isEmpty()) return false;
+                targets.removeIf(pos -> !isValidTarget(pos, onGround));
+                return targets.isEmpty();
             }
 
             void onBlockUpdate(BlockUpdate update) {
-                if (update.world() != world || isFull()) return;
-                if (scannedChunks.contains(new ChunkPos(update.pos())) && isEasyBreakState(update.newState())) {
-                    tryAddTarget(update.pos().toImmutable());
-                }
+                if (update.world() != world || (isFull(true) && isFull(false))) return;
+                if (!scannedChunks.contains(new ChunkPos(update.pos()))) return;
+                BlockPos pos = update.pos().toImmutable();
+                if (isEasyBreakState(update.newState(), true)) tryAddTarget(pos, true);
+                if (isEasyBreakState(update.newState(), false)) tryAddTarget(pos, false);
             }
 
-            private boolean isFull() {
-                return targets.size() >= MAX_TARGETS;
+            private boolean isFull(boolean onGround) {
+                return targetsOf(onGround).size() >= MAX_TARGETS;
             }
 
-            /** {@link #targets} 唯一的添加入口：已满 {@link #MAX_TARGETS} 时拒绝，保证任何路径都不会突破上限。 */
-            private boolean tryAddTarget(BlockPos pos) {
-                if (isFull()) return false;
-                return targets.add(pos);
+            /** 两个集合唯一的添加入口：已满 {@link #MAX_TARGETS} 时拒绝，保证任何路径都不会突破上限。 */
+            private boolean tryAddTarget(BlockPos pos, boolean onGround) {
+                if (isFull(onGround)) return false;
+                return targetsOf(onGround).add(pos);
             }
 
-            private boolean isValidTarget(BlockPos pos) {
-                return WorldUtils.isChunkLoaded(pos) && isEasyBreakState(world.getBlockState(pos));
+            private boolean isValidTarget(BlockPos pos, boolean onGround) {
+                return WorldUtils.isChunkLoaded(pos) && isEasyBreakState(world.getBlockState(pos), onGround);
             }
 
             /** 主线程收集未扫描的已加载区块，后台按由近到远扫描，结果回到主线程合并。 */
@@ -1932,57 +2033,76 @@ public class MineExtra extends BaseModule {
                 scanning = true;
                 WorldTasks.executeWorldScannTask(() -> {
                     List<ChunkPos> scanned = new ArrayList<>();
-                    List<BlockPos> found = new ArrayList<>();
+                    List<BlockPos> groundFound = new ArrayList<>();
+                    List<BlockPos> airFound = new ArrayList<>();
                     try {
                         for (WorldChunk chunk : chunks) {
-                            if (found.size() >= MAX_TARGETS) break;
-                            find(chunk, found);
+                            if (isScanSaturated(groundFound, airFound)) break;
+                            find(chunk, groundFound, airFound);
                             scanned.add(chunk.getPos());
                         }
                     } finally {
                         // 出错时也合并已扫完的部分，没扫到的区块留给下一次
-                        mc.execute(() -> apply(scanned, found));
+                        mc.execute(() -> apply(scanned, groundFound, airFound));
                     }
                 });
             }
 
-            private void apply(List<ChunkPos> scanned, List<BlockPos> found) {
+            /** 早停条件：任一集合达到 {@link #MAX_TARGETS}（空中能秒挖的方块极少，基本等价于地面集合满）。 */
+            private static boolean isScanSaturated(List<BlockPos> groundFound, List<BlockPos> airFound) {
+                return groundFound.size() >= MAX_TARGETS || airFound.size() >= MAX_TARGETS;
+            }
+
+            private void apply(List<ChunkPos> scanned, List<BlockPos> groundFound, List<BlockPos> airFound) {
                 scanning = false;
                 ready = true;
                 for (ChunkPos chunk : scanned) {
                     if (WorldUtils.isChunkLoaded(chunk.x, chunk.z)) scannedChunks.add(chunk);
                 }
+                merge(groundFound, true);
+                merge(airFound, false);
+            }
+
+            private void merge(List<BlockPos> found, boolean onGround) {
                 for (BlockPos pos : found) {
-                    if (isFull()) break;
+                    if (isFull(onGround)) break;
                     // 扫描期间方块可能已经变了
-                    if (isValidTarget(pos)) tryAddTarget(pos);
+                    if (isValidTarget(pos, onGround)) tryAddTarget(pos, onGround);
                 }
             }
 
-            /** 区块内找到的方块全部追加到 found，单区块不设上限；总数达到 {@link #MAX_TARGETS} 才停手。 */
-            private void find(WorldChunk chunk, List<BlockPos> found) {
+            /** 区块内找到的方块按地面 / 空中分别追加，单区块不设上限；任一集合达到 {@link #MAX_TARGETS} 才停手。 */
+            private void find(WorldChunk chunk, List<BlockPos> groundFound, List<BlockPos> airFound) {
                 ChunkSection[] sections = chunk.getSectionArray();
                 ChunkPos chunkPos = chunk.getPos();
                 for (int i = 0; i < sections.length; i++) {
                     ChunkSection section = sections[i];
-                    if (section.isEmpty() || !section.hasAny(this::isEasyBreakState)) continue;
+                    if (section.isEmpty()
+                            || !section.hasAny(
+                                    state -> isEasyBreakState(state, true) || isEasyBreakState(state, false))) {
+                        continue;
+                    }
                     int baseY = (world.getBottomSectionCoord() + i) << 4;
                     for (int y = 0; y < 16; y++) {
                         for (int z = 0; z < 16; z++) {
                             for (int x = 0; x < 16; x++) {
-                                if (isEasyBreakState(section.getBlockState(x, y, z))) {
-                                    found.add(new BlockPos(
-                                            chunkPos.getStartX() + x, baseY + y, chunkPos.getStartZ() + z));
-                                    if (found.size() >= MAX_TARGETS) return;
-                                }
+                                BlockState state = section.getBlockState(x, y, z);
+                                boolean ground = isEasyBreakState(state, true);
+                                boolean air = isEasyBreakState(state, false);
+                                if (!ground && !air) continue;
+                                BlockPos pos =
+                                        new BlockPos(chunkPos.getStartX() + x, baseY + y, chunkPos.getStartZ() + z);
+                                if (ground) groundFound.add(pos);
+                                if (air) airFound.add(pos);
+                                if (isScanSaturated(groundFound, airFound)) return;
                             }
                         }
                     }
                 }
             }
 
-            private boolean isEasyBreakState(BlockState state) {
-                return toolSet.isEasyBreak(state);
+            private boolean isEasyBreakState(BlockState state, boolean onGround) {
+                return toolSet.isEasyBreak(state, onGround);
             }
         }
 
@@ -1992,7 +2112,7 @@ public class MineExtra extends BaseModule {
             final PlayerEntity player;
             /** 背包里带 TOOL 组件的物品快照（仅含物品、TOOL、ATTRIBUTE_MODIFIERS 与效率附魔，按此去重）；背包有非工具格子时另含空手。 */
             final Set<ItemStackSample> tools;
-            /** 是否在水下（影响 SUBMERGED_MINING_SPEED）。计算时一律假定在地面上。 */
+            /** 是否在水下（影响 SUBMERGED_MINING_SPEED）。是否在地面由调用方传入，分别缓存。 */
             final boolean isWater;
 
             final OptionalInt hasteLevel;
@@ -2011,7 +2131,10 @@ public class MineExtra extends BaseModule {
             /** 与 {@link #sortedTools} 一一对应的属性快照（主手换成该工具）；由 {@link #prepare} 生成，不参与 equals。 */
             private List<AttributeContainer> sortedAttributes;
 
-            private final Map<BlockState, Boolean> cache = new ConcurrentHashMap<>();
+            /** onGround = true 的判定结果缓存。 */
+            private final Map<BlockState, Boolean> groundCache = new ConcurrentHashMap<>();
+            /** onGround = false 的判定结果缓存。 */
+            private final Map<BlockState, Boolean> airCache = new ConcurrentHashMap<>();
 
             private MiningToolSet(
                     PlayerEntity player,
@@ -2090,12 +2213,12 @@ public class MineExtra extends BaseModule {
                         submergedMiningSpeed);
             }
 
-            private float breakingDelta(BlockState state, int index) {
+            private float breakingDelta(BlockState state, int index, boolean onGround) {
                 float speed = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
                         sortedAttributes.get(index),
                         state,
                         sortedTools.get(index),
-                        true,
+                        onGround,
                         isWater,
                         hasteLevel,
                         miningFatigueLevel);
@@ -2140,11 +2263,13 @@ public class MineExtra extends BaseModule {
                 return tools;
             }
 
-            boolean isEasyBreak(BlockState state) {
-                return cache.computeIfAbsent(state, this::computeEasyBreak);
+            boolean isEasyBreak(BlockState state, boolean onGround) {
+                return onGround
+                        ? groundCache.computeIfAbsent(state, s -> computeEasyBreak(s, true))
+                        : airCache.computeIfAbsent(state, s -> computeEasyBreak(s, false));
             }
 
-            private boolean computeEasyBreak(BlockState state) {
+            private boolean computeEasyBreak(BlockState state, boolean onGround) {
                 if (state.isAir() || state.isLiquid() || state.getBlock().getHardness() < 0) return false;
                 // 效率高的工具在前，命中即返回
                 if (state.isAir() && state.getBlock().getHardness() <= 0) {
@@ -2154,7 +2279,7 @@ public class MineExtra extends BaseModule {
                 boolean hasYes = false;
                 int idx = 0;
                 for (; idx < sortedTools.size(); ++idx) {
-                    if (breakingDelta(state, idx) >= 1.0F) {
+                    if (breakingDelta(state, idx, onGround) >= 1.0F) {
                         hasYes = true;
                         break;
                     } else {
@@ -2166,7 +2291,7 @@ public class MineExtra extends BaseModule {
                 }
                 if (!hasNo) {
                     for (var ii = sortedTools.size() - 1; ii > idx; --ii) {
-                        if (breakingDelta(state, ii) < 1.0F) {
+                        if (breakingDelta(state, ii, onGround) < 1.0F) {
                             hasNo = true;
                             break;
                         }

@@ -14,6 +14,7 @@ import me.matl114.managers.Tasks;
 import me.matl114.versioned.api.VDataFlag;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.EntityPose;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 
@@ -304,6 +305,20 @@ public class ArmorGlideHandler implements ElytraHandler {
             EntityInternalAccess.of(mc.player).setDataFlag(VDataFlag.FALL_FLYING_FLAG_INDEX, false);
             onEndArmorFlyTransaction(false);
             skipArmorFlyProcessing = true;
+        }
+    }
+
+    @Override
+    public void onPostMove(Event<LegalMovementManager> movementManagerEvent, boolean startFallFlyingThisTick) {
+        // using elytra glide
+        if (startFallFlyingThisTick
+                && extra.armorFly.get()
+                && !extra.handControl.get()
+                && armorGlideTransactionSlot == -1) {
+            startArmorFlyTransaction(-1);
+        }
+        if (isCurrentArmorGliding() && extra.poseFix.get()) {
+            mc.player.setPose(EntityPose.STANDING);
         }
     }
 
