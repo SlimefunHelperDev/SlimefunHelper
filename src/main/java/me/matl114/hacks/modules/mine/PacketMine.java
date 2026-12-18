@@ -42,14 +42,11 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.c2s.play.HandSwingC2SPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
-import net.minecraft.util.Util;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 
 public class PacketMine extends BaseModule {
-    private static final long TICK_MINE_EVENT_WINDOW_MS = 50L;
-
     public static PacketMine INSTANCE;
 
     public PacketMine() {
@@ -129,7 +126,8 @@ public class PacketMine extends BaseModule {
     BlockPos lastMinePos;
     private BlockPos requestedBlock;
     private boolean delayMine;
-    private long lastTickTime;
+    // game tick of the last tickMine call, Integer.MIN_VALUE before the first one
+    private int lastTickMineTick = Integer.MIN_VALUE;
 
     @Override
     public void registerAll() {
@@ -164,8 +162,9 @@ public class PacketMine extends BaseModule {
         return requestedBlock;
     }
 
-    private boolean wasRecentlyTicked() {
-        return lastTickTime > 0L && Util.getMeasuringTimeMs() - lastTickTime <= TICK_MINE_EVENT_WINDOW_MS;
+    private boolean wasRecentlyMined() {
+        // tickMine ran this tick or the previous one
+        return lastTickMineTick != Integer.MIN_VALUE && Tasks.getTick() - lastTickMineTick <= 0;
     }
 
     private void onBlockUpdate(Event<BlockUpdate> event) {
@@ -249,7 +248,6 @@ public class PacketMine extends BaseModule {
      * @param ghostHandMode 自动工具搜索范围与切换工具使用的鬼手模式
      */
     public void tickMine(Optional<LegalMiningMode> legalMode, GhostHandMode ghostHandMode) {
-        lastTickTime = Util.getMeasuringTimeMs();
         if (mc.interactionManager != null && mc.player != null) {
             BlockPos pos = PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos();
             if (pos == null) return;
@@ -294,7 +292,7 @@ public class PacketMine extends BaseModule {
                             }
                             Runnable callback =
                                     InvExtra.INSTANCE.swapItemToHand(currentItemSlot.index(), false, ghostHandMode);
-
+                            lastTickMineTick = Tasks.getTick();
                             for (int i = 0; i < multiplePackets.get(); ++i) {
                                 if (swingHand.get().swingHand())
                                     mc.getNetworkHandler().sendPacket(new HandSwingC2SPacket(Hand.MAIN_HAND));
@@ -359,10 +357,9 @@ public class PacketMine extends BaseModule {
                 return;
             } else {
                 requestedBlock = pos;
-                getRequestedBlock();
             }
         }
-        if (!isActive() || !wasRecentlyTicked()) return;
+        if (!wasRecentlyMined()) return;
         if (event.context instanceof BlockHitResult hitResult) {
             BlockPos pos = hitResult.getBlockPos().toImmutable();
             // START：提前检查，放行（之后由原版发送）时再转头

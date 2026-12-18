@@ -62,6 +62,9 @@ public class AutoCity extends BaseModule {
     public final FlagRef surround =
             builder(autoCity.add("surround"), Boolean.class).defaultValue(true).build();
 
+    public final FlagRef manualPriority =
+            flagBuilder(autoCity.add("manual-priority"), true).build();
+
     public final FlagRef callPacketMine =
             flagBuilder(autoCity.add("auto-packet-mine"), true).build();
 
@@ -117,25 +120,22 @@ public class AutoCity extends BaseModule {
     public void onInputEvent() {
         if (enable.get()) {
             pendingSwitchPos = false;
-            if (PacketMine.INSTANCE.getRequestedBlock() != null || (!QueueMine.INSTANCE.isEmpty())) {
-                return;
-            }
-            if (eatingAbort.get().isMultiTask(mc.player)) {
+            if (manualPriority.get()
+                    && (PacketMine.INSTANCE.getRequestedBlock() != null || (!QueueMine.INSTANCE.isEmpty()))) {
                 return;
             }
             refreshTarget();
             if (targetEntity != null) {
+                if (eatingAbort.get().isMultiTask(mc.player)) {
+                    return;
+                }
                 BlockPos currentMining = PacketMine.INSTANCE.getCurrentMiningPos();
                 // consider cooldown
                 if (callPacketMine.get()
                         && PacketMine.INSTANCE.hasMiningTarget()
-                        && !PacketMine.INSTANCE.isMineOnceBlocked(currentMining)
                         && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), currentMining)
                         && PacketMine.INSTANCE.isMineable(mc.world.getBlockState(currentMining))) {
-                    // while PacketMine is on it ticks the current position itself; do not tick it twice in one tick
-                    if (!PacketMine.INSTANCE.isActive()) {
-                        tickPacketMine();
-                    }
+                    tickPacketMine();
                     return;
                 }
 
