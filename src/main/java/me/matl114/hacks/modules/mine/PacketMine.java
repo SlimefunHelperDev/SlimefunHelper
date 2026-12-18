@@ -175,6 +175,10 @@ public class PacketMine extends BaseModule {
         }
     }
 
+    public boolean isMineOnceBlocked(BlockPos pos) {
+        return mineOnce.get() && Objects.equals(pos, lastMinePos);
+    }
+
     public boolean hasMiningTarget() {
         return getCurrentMiningPos() != null;
     }
@@ -227,7 +231,7 @@ public class PacketMine extends BaseModule {
                 return;
             }
             BlockPos pos = PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos();
-            if (mineOnce.get() && Objects.equals(pos, lastMinePos)) {
+            if (isMineOnceBlocked(pos)) {
                 return;
             }
             tickMine();

@@ -17,6 +17,7 @@ import me.matl114.hacks.modules.mine.MineExtra;
 import me.matl114.hacks.modules.mine.PacketMine;
 import me.matl114.hacks.modules.mine.QueueMine;
 import me.matl114.hacks.utils.EntityUtils;
+import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalMiningMode;
 import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.managers.Configs;
@@ -60,6 +61,15 @@ public class AutoCity extends BaseModule {
     // 是否启用周围一圈的 surround 位置搜索。
     public final FlagRef surround =
             builder(autoCity.add("surround"), Boolean.class).defaultValue(true).build();
+
+    public final FlagRef callPacketMine =
+            flagBuilder(autoCity.add("auto-packet-mine"), true).build();
+
+    // 接管 PacketMine 当前挖掘时使用的鬼手模式（原来沿用 PacketMine 的设置）
+    public final EnumRef<GhostHandMode> ghostHand = builder(autoCity.add("ghost-hand-mode"), GhostHandMode.class)
+            .defaultValue(GhostHandMode.INV_SWAP)
+            .build();
+
     public final FlagRef doubleMineAll =
             flagBuilder(autoCity.add("double-mine-all")).build();
 
@@ -110,19 +120,25 @@ public class AutoCity extends BaseModule {
             if (PacketMine.INSTANCE.getRequestedBlock() != null || (!QueueMine.INSTANCE.isEmpty())) {
                 return;
             }
-            BlockPos currentMining = PacketMine.INSTANCE.getCurrentMiningPos();
-            if (currentMining != null
-                    && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), currentMining)
-                    && PacketMine.INSTANCE.isMineable(mc.world.getBlockState(currentMining))) {
-                tickPacketMine();
-                return;
-            }
-            refreshTarget();
             if (eatingAbort.get().isMultiTask(mc.player)) {
                 return;
             }
+            refreshTarget();
             if (targetEntity != null) {
+                BlockPos currentMining = PacketMine.INSTANCE.getCurrentMiningPos();
                 // consider cooldown
+                if (callPacketMine.get()
+                        && PacketMine.INSTANCE.hasMiningTarget()
+                        && !PacketMine.INSTANCE.isMineOnceBlocked(currentMining)
+                        && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), currentMining)
+                        && PacketMine.INSTANCE.isMineable(mc.world.getBlockState(currentMining))) {
+                    // while PacketMine is on it ticks the current position itself; do not tick it twice in one tick
+                    if (!PacketMine.INSTANCE.isActive()) {
+                        tickPacketMine();
+                    }
+                    return;
+                }
+
                 onMine();
             }
         }
@@ -138,9 +154,9 @@ public class AutoCity extends BaseModule {
         }
     }
 
-    // 以本模块的转头模式驱动 PacketMine，鬼手沿用 PacketMine 的设置
+    // 以本模块的转头模式和鬼手模式驱动 PacketMine
     private void tickPacketMine() {
-        PacketMine.INSTANCE.tickMine(Optional.of(legalMiningMode.get()), PacketMine.INSTANCE.ghostHand.get());
+        PacketMine.INSTANCE.tickMine(Optional.of(legalMiningMode.get()), ghostHand.get());
     }
 
     private void onMine() {
