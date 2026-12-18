@@ -94,7 +94,7 @@ public class BaritoneFix extends BaseModule {
             flagBuilder(fix.add("baritone-force-pause")).build();
 
     public final KeyBindRef togglePauseElytraProcess = toggleHotkey(
-                    fix.add("baritone-pause-hotkey"), new MultiKeyBind(), fix.add("baritone-force-pause"))
+                    fix.add("baritone-force-pause-hotkey"), new MultiKeyBind(), fix.add("baritone-force-pause"))
             .build();
 
     public final KeyBindRef pauseKey = builder(fix.add("baritone-pause-hotkey"), KeyBindRef.TYPE)

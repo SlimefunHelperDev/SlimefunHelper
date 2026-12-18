@@ -208,6 +208,10 @@ public class PacketMine extends BaseModule {
         if (isActive()) {
             BlockPos request = getRequestedBlock();
             if (checkNull()) return;
+            // check multitask before the delayed START as well; delayMine stays pending until it passes
+            if (eatingAbort.get().isMultiTask(mc.player)) {
+                return;
+            }
             if (delayMine) {
                 if (MineExtra.INSTANCE.getOptimMiningPacketCooldown(1) == 0) {
                     if (request != null) {
@@ -220,9 +224,6 @@ public class PacketMine extends BaseModule {
                     }
                     delayMine = false;
                 }
-                return;
-            }
-            if (eatingAbort.get().isMultiTask(mc.player)) {
                 return;
             }
             BlockPos pos = PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos();

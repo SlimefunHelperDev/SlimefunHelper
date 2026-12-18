@@ -401,7 +401,7 @@ public class MineBot extends BaseModule {
             int x = vec.getX();
             int y = vec.getY();
             int z = vec.getZ();
-            if (y >= lowest && y <= highest) {
+            if (y >= lowest && y < highest) {
                 BlockPos newPose = posCenter.add(x, y, z);
                 if (checkDistanceAndCondition(newPose)) {
                     return newPose;
@@ -493,7 +493,7 @@ public class MineBot extends BaseModule {
             int x = vec.getX();
             int y = vec.getY();
             int z = vec.getZ();
-            if (y >= lowest && y <= highest) {
+            if (y >= lowest && y < highest) {
                 BlockPos newPose = posCenter.add(x, y, z);
                 if (checkDistanceAndCondition(newPose)) {
                     availablePos.add(newPose);
