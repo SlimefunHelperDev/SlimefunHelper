@@ -76,10 +76,6 @@ public class BowEnhance extends BaseModule {
     public FlagRef enhanceTp = flagBuilder(bowAtt.add("tp-accelerate-exact-tp"))
             .show(enableTp::get)
             .build();
-    // todo: use onGround Packets to reduce low version problems
-    public FlagRef lowVersion =
-            flagBuilder(bowAtt.add("version-lower-than-121")).build();
-
     public FlagRef renderTarget = flagBuilder(bowAtt.add("render-target")).build();
 
     public boolean canTp() {

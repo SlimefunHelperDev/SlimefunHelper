@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
+import me.matl114.hacks.modules.move.TravelManager.ReplenishAction;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.utils.collections.MutableRecord;
 import net.minecraft.client.MinecraftClient;
@@ -15,7 +16,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * What a travel should do: the factory of the task that runs it, its destination, whether it may stop to replenish,
+ * What a travel should do: the factory of the task that runs it, its destination, what it does when it runs low,
  * whether it logs out when it arrives, and the mutable parameters of its mode. Also holds the runtime state {@link
  * me.matl114.hacks.modules.move.TravelManager} keeps for the run.
  */
@@ -24,7 +25,7 @@ public class TravelInfo {
 
     private final Supplier<? extends TravelTask> taskFactory;
     private final Destination destination;
-    private boolean allowReplenish;
+    private ReplenishAction replenishAction;
     private boolean log;
     private boolean outputStats = false;
     private final MutableRecord params;
@@ -43,18 +44,23 @@ public class TravelInfo {
     public TravelInfo(
             Supplier<? extends TravelTask> taskFactory,
             Destination destination,
-            boolean allowReplenish,
+            ReplenishAction replenishAction,
             boolean log,
             MutableRecord params) {
         this.taskFactory = taskFactory;
         this.destination = Objects.requireNonNull(destination, "destination");
-        this.allowReplenish = allowReplenish;
+        this.replenishAction = Objects.requireNonNull(replenishAction, "replenishAction");
         this.log = log;
         this.params = params;
     }
 
     public TravelInfo(Supplier<? extends TravelTask> taskFactory, Destination destination) {
-        this(taskFactory, destination, false, false, new MutableRecord(new ArrayList<>(), new HashMap<>()));
+        this(
+                taskFactory,
+                destination,
+                ReplenishAction.NONE,
+                false,
+                new MutableRecord(new ArrayList<>(), new HashMap<>()));
     }
 
     /** A new task to run this travel. */
@@ -66,13 +72,13 @@ public class TravelInfo {
         return destination;
     }
 
-    /** Whether the travel may land to replenish elytras, totems and fireworks. */
-    public boolean isAllowReplenish() {
-        return allowReplenish;
+    /** What the travel does when its elytras or fireworks run low: nothing, land to replenish, or log out. */
+    public ReplenishAction getReplenishAction() {
+        return replenishAction;
     }
 
-    public TravelInfo setAllowReplenish(boolean allowReplenish) {
-        this.allowReplenish = allowReplenish;
+    public TravelInfo setReplenishAction(ReplenishAction replenishAction) {
+        this.replenishAction = Objects.requireNonNull(replenishAction, "replenishAction");
         return this;
     }
 
