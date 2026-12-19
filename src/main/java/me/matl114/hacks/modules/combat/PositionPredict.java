@@ -16,6 +16,7 @@ import me.matl114.accessors.hacks.EntityInternalAccess;
 import me.matl114.events.*;
 import me.matl114.events.Event;
 import me.matl114.events.impl.Render3D;
+import me.matl114.events.packets.PacketQueueStatus;
 import me.matl114.events.packets.PacketStorage;
 import me.matl114.events.packets.PacketStorageRecvImpl;
 import me.matl114.gui.basic.*;
@@ -118,7 +119,8 @@ public class PositionPredict extends BaseModule {
     static final Int2ObjectMap<PredictorImpl> asyncLoadedPlayerPositionTrackers = new Int2ObjectOpenHashMap<>();
 
     public static void onInBoundPacket(Event<PacketStorage.Recv> event) {
-        if (event.<Boolean>getArgs(1) && event.context instanceof PacketStorageRecvImpl impl) {
+        if (event.context.getStatus() == PacketQueueStatus.FLUSH
+                && event.context instanceof PacketStorageRecvImpl impl) {
             onPacket(impl.packet());
         }
     }
