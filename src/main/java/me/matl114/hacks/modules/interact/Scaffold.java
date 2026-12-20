@@ -158,7 +158,7 @@ public class Scaffold extends BaseModule {
         if (mc.player.isOnGround()) {
             lastOnGroundY = mc.player.getBlockY();
         }
-        if (!enable.get()) {
+        if (!enable.get() || !checkInteract()) {
             delayTick = 0;
             return;
         }

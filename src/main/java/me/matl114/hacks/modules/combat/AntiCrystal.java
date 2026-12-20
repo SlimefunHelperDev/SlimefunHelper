@@ -259,7 +259,7 @@ public class AntiCrystal extends BaseModule {
                 }
             }
         }
-        if (enable.get()) {
+        if (enable.get() && checkInteract()) {
 
             if (eatingAbort.get().isMultiTask(mc.player)) return;
             Set<BlockPos> pendingMines = MiningProgressManager.INSTANCE.getBreakingMap().values().stream()

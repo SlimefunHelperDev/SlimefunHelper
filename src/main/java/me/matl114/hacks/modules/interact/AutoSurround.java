@@ -166,6 +166,11 @@ public class AutoSurround extends BaseModule {
     BlockPos lastCenter;
 
     public void onInput() {
+        if (!checkInteract()) {
+            needPlaceState.state(false);
+            lastCenter = null;
+            return;
+        }
         boolean triggerCenterFix = lastCenter != null;
         if (enable.get()) {
             boolean bl = mc.player.isSneaking();

@@ -150,7 +150,12 @@ public class SelfTrap extends BaseModule {
     BlockPos lastCenter;
 
     public void onInput() {
-        if (checkNull() || !enable.get()) {
+        if (!enable.get()) {
+            return;
+        }
+        if (!checkInteract()) {
+            needPlaceState.state(false);
+            lastCenter = null;
             return;
         }
         boolean triggerCenterFix = lastCenter != null;

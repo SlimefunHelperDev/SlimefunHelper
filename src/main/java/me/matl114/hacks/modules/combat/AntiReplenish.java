@@ -117,7 +117,7 @@ public class AntiReplenish extends BaseModule {
     TimerExecutor timerExecutor = new TimerExecutor();
 
     public void onPreHandleEvent() {
-        if (enable.get()) {
+        if (enable.get() && checkUse()) {
             cachedStolenPoses.removeIf(s -> !(mc.world.getBlockState(s).getBlock() instanceof ShulkerBoxBlock));
             if (onlyWhenEnemyNearby.get()
                     && TargetSelector.INSTANCE.getAttackableEntities(enemyDistance.get()).stream()

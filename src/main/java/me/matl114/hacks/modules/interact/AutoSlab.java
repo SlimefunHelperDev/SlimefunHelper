@@ -214,7 +214,7 @@ public class AutoSlab extends BaseModule {
     }
 
     public void onPreInputEvent() {
-        if (checkNull()) return;
+        if (!checkInteract()) return;
         boxCollector.clear();
         if (enable.get()) {
             refreshBlocks();

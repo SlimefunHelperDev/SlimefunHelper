@@ -1259,8 +1259,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                         rotation.y * 0.1 + (rotation.y * 1.5 - velocity.y) * 0.5,
                         rotation.z * 0.1 + (rotation.z * 1.5 - velocity.z) * 0.5);
             }
-            Vec3d nextVelocity =
-                    EntityUtils.calculateGlidingVelocity(player, velocity, rotation, !player.hasNoGravity());
+            Vec3d nextVelocity = EntityUtils.calculateGlidingVelocity(
+                    player, velocity, player.getPitch(), player.getYaw(), !player.hasNoGravity());
             Vec3d simulatedMovement = MovTasks.simulateMovement(player, position, nextVelocity, false);
             if (!MathHelper.approximatelyEquals(simulatedMovement.x, nextVelocity.x)) {
                 return Math.abs(nextVelocity.x) > 0.1;
@@ -2081,10 +2081,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             double maxVerticalVelocity = Double.NEGATIVE_INFINITY;
             for (int pitch = -90; pitch <= 0; pitch++) {
                 Vec3d velocity = EntityUtils.calculateGlidingVelocity(
-                        player,
-                        playerStatus.vec,
-                        EntityUtils.pitchYawToRotation(pitch, player.getYaw()),
-                        !player.hasNoGravity());
+                        player, playerStatus.vec, pitch, player.getYaw(), !player.hasNoGravity());
                 if (velocity.y > maxVerticalVelocity) {
                     maxVerticalVelocity = velocity.y;
                     bestPitch = pitch;
@@ -2128,8 +2125,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         player.setOnGround(playerStatus.onGround);
 
         while (true) {
-            Vec3d velocity = EntityUtils.calculateGlidingVelocity(
-                    player, playerStatus.vec, EntityUtils.pitchYawToRotation(pitch, yaw), !player.hasNoGravity());
+            Vec3d velocity =
+                    EntityUtils.calculateGlidingVelocity(player, playerStatus.vec, pitch, yaw, !player.hasNoGravity());
             Vec3d adjustedMovement = MovTasks.simulateMovement(player, playerStatus.pos, velocity, false);
             boolean wouldBeOnGround = velocity.y < 0.0 && adjustedMovement.y != velocity.y;
 

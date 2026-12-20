@@ -211,7 +211,7 @@ public class AutoThrow extends BaseModule {
     int timer = 0;
 
     public void onPreInputEvent() {
-        if (checkNull()) return;
+        if (!checkUse()) return;
         if (canThrow()) {
             if (eatingAbort.get().isMultiTask(mc.player)) return;
             if (++timer >= delay.get()) {
