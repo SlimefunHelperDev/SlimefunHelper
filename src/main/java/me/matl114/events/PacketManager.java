@@ -178,6 +178,10 @@ public class PacketManager {
     @Broadcast
     public static final EventChannel<LeaveWorld> worldShutdownEvent = new EventChannel<>();
 
+    public static EventChannel<LeaveWorld> getQueueShutdownEvent() {
+        return worldShutdownEvent;
+    }
+
     /** 在 event loop 上 flush 所有出站层并写出：同 {@link #flushAll(Runnable)}。每一层都会派发 flush 后事件。 */
     public static void flushAllQueues() {
         flushAll(() -> {});

@@ -41,6 +41,7 @@ import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.file.FileStorage;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.CollisionUtil;
+import me.matl114.utils.Debug;
 import me.matl114.utils.render.RenderCollector;
 import me.matl114.versioned.api.VDataFlag;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -134,7 +135,9 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     private static final int LANDING_HISTORY_SIZE = 32;
     private final Deque<Double> landingHeights = new ArrayDeque<>(LANDING_HISTORY_SIZE);
     private BlockPos pendingPlace;
-    private boolean nextWillOnGround;
+    // 本 tick 移动之后的 onGround，给 event loop 上的滑翔重置延迟判定读取。主线程写：本 tick 移动之前沿用上一刻 postModify
+    // 算出的预测值，移动之后（applyAfterTravelTick）改为真实值，postModify 再换成下一 tick 的预测值
+    private volatile boolean nextWillOnGround;
     private boolean delayingGlideReset;
     private int glideResetStartTick;
     private volatile Integer lastTransactionRecv = Integer.MIN_VALUE;
@@ -201,6 +204,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 Listener.getPacketPoint().getChannel(CommonPongC2SPacket.class),
                 this::onTransactionPong,
                 Integer.MIN_VALUE);
+        registerListener(Listener.getTeleportationConfirm(), this::onTeleportConfirm);
         registerListener(PacketManager.getWorldShutdownEvent(), this::onPacketFlush);
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvents);
@@ -228,6 +232,13 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         if (usePacketQueue.get()) {
             flushImmediately();
         }
+    }
+
+    // 被拉回、发出回应的移动包之前（TPACCEPT 已经发出）：立刻放行扣下的包并关闭扣包，下次起跳调用 startQueue 时再重新扣包。
+    // flush 和随后发出的移动包按调用顺序在 event loop 上执行，所以扣下的包（包括 TPACCEPT）按原顺序排在回应的移动包前面，
+    // 之前请求、还没生效的 startQueue 也随之作废。没在扣包时 stopQueue 什么都不做
+    private void onTeleportConfirm() {
+        flushImmediately();
     }
 
     // 扣包状态由 packetGate 自己在离开世界时复位
@@ -422,6 +433,32 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             climbingStep = false;
             clearRoadPath();
         }
+
+        var re = PlayerInputUtils.of(mc.player);
+        if (climbingStep && !mc.player.isFallFlying()) {
+            // do not start fallflying
+        } else if (workThisTick) {
+            if (!mc.player.isFallFlying()) {
+                // take off again; the elytra swapped in for it stays on the chest (the switch transaction is
+                // not kept)
+                if (!mc.player.isOnGround()) {
+                    ElytraExtra.INSTANCE.checkStartFallFlying(false);
+                } else {
+                    Debug.info("still onGround");
+                }
+            }
+        }
+        if (workThisTick && usePacketQueue.get()) {
+            if (mc.player.isOnGround()) {
+                flushImmediately();
+            }
+            if (re.jump()) {
+                startQueue();
+            }
+        } else {
+            flushImmediately();
+        }
+        lastFallFly = mc.player.isFallFlying();
     }
 
     private boolean hasForwardObstacle() {
@@ -678,7 +715,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 && enable.get()
                 && workThisTick
                 && glideResetMaxDelayTicks.get().isPresent()
-                && (nextWillOnGround || mc.player.isOnGround());
+                && nextWillOnGround;
     }
 
     @Override
@@ -689,6 +726,12 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             pendingPlace = null;
             landingHeights.clear();
             return;
+        }
+
+        // 这一 tick 的移动没有推进：放行扣下的包并停止扣包，本 tick 之前请求的 startQueue 也随之作废。扣包要到落地才放行，移动
+        // 被暂停时可能永远到不了地面；而暂停移动的操作往往在等服务端的回应，扣着包只会一直等到超时
+        if (isMovementPaused(movementManagerEvent.context)) {
+            flushImmediately();
         }
 
         if (player.isOnGround()) {
@@ -715,6 +758,20 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         if (pendingPlace != null) {
             nextWillOnGround = true;
         }
+    }
+
+    // postModify 时判断这一 tick 的移动是否被暂停：位置和 tick 开始时相同，即移动被取消（FloatingUtils 等取消了 travel），
+    // 或者被 resetPos 等复原回 tick 开始的位置
+    private static boolean isMovementPaused(LegalMovementManager movement) {
+        var start = movement.playerStatus;
+        return start != null && start.pos != null && mc.player.getPos().squaredDistanceTo(start.pos) < 1.0E-10D;
+    }
+
+    // 本 tick 的移动已经完成：判定改用真实的 onGround
+    @Override
+    public void applyAfterTravelTick(Event<LegalMovementManager> movementManagerEvent, Event<Vec3d> moveEvent) {
+        if (!enable.get() || checkNull()) return;
+        nextWillOnGround = mc.player.isOnGround();
     }
 
     private void updateGhostLanding(ClientPlayerEntity player, Vec3d nextMove) {
@@ -769,25 +826,8 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 re.jump(true).sprint(true).forward(true).sneak(sneak.get()).applyInput(mc.player);
                 mc.player.setSprinting(true);
             } else {
-                if (!mc.player.isFallFlying()) {
-                    // take off again; the elytra swapped in for it stays on the chest (the switch transaction is
-                    // not kept)
-                    ElytraExtra.INSTANCE.checkStartFallFlying(false);
-                }
                 re.sprint(true).jump(false).forward(true).sneak(sneak.get()).applyInput(mc.player);
             }
         }
-        if (workThisTick && usePacketQueue.get()) {
-            if (mc.player.isOnGround()) {
-                flushImmediately();
-            }
-            if (re.jump()) {
-                startQueue();
-            }
-        } else {
-            flushImmediately();
-            ;
-        }
-        lastFallFly = mc.player.isFallFlying();
     }
 }
