@@ -783,7 +783,8 @@ public class AnchorAura extends BaseModule {
         if (enable.get()
                 && packetMineBridge.get()
                 && !targetEntity.isEmpty()
-                && eventPostMine.context().stage() == BlockBreak.Stage.POST) {
+                && eventPostMine.context().stage() == BlockBreak.Stage.POST
+                && !eatingAbort.get().isMultiTask(mc.player)) {
             // bridge
             float floatValue = eventPostMine.context().progress();
             if (floatValue > 0.7f) {

@@ -9,6 +9,7 @@ import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
+import me.matl114.hacks.modules.move.TravelManager.ReplenishAction;
 import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.config.NBTTypes;
 import me.matl114.hacks.utils.config.OptionalPrimitive;
@@ -122,15 +123,12 @@ public class TravellingControl extends BaseModule {
             .show(() -> controlType.get().isIn(Type.ELYTRA_FIREWORK_GLIDE))
             .build();
 
-    public FlagRef autoExitWithoutFireworks = flagBuilder(fireworkGlide.add("auto-exit-without-fireworks"))
-            .defaultValue(true)
-            .show(() -> controlType.get().isIn(Type.ELYTRA_FIREWORK_GLIDE))
-            .build();
-
-    public FlagRef replenishWithoutFireworks = flagBuilder(fireworkGlide.add("replenish-without-fireworks"))
+    public EnumRef<ReplenishAction> replenishAction = builder(
+                    fireworkGlide.add("replenish-action"), ReplenishAction.class)
+            .defaultValue(ReplenishAction.NONE)
             .updateListener(value -> {
                 TravelInfo info = currentOwnInfo();
-                if (info != null) info.setAllowReplenish(value);
+                if (info != null) info.setReplenishAction(value);
             })
             .show(() -> controlType
                     .get()
@@ -296,7 +294,7 @@ public class TravellingControl extends BaseModule {
 
     private TravelInfo createTravelInfo(Type type, TravelInfo.Destination target) {
         return new TravelInfo(type::createTask, target)
-                .setAllowReplenish(replenishWithoutFireworks.get())
+                .setReplenishAction(replenishAction.get())
                 .setLog(pitch40SafeEnd.get())
                 .setOutputStats(log.get())
                 .liveParam(AbstractTravelTask.MIN_HEIGHT, minHeight::get)
