@@ -525,6 +525,20 @@ public abstract class MinecraftClientEvents {
         if (hotBar.isCancelled()) return;
         original.call(instance, (int) hotBar.context());
     }
+
+    @Inject(
+            method = "tick",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/world/ClientWorld;tickEntities()V",
+                            shift = At.Shift.BEFORE))
+    private void onPrePlayerUpdate(CallbackInfo ci) {
+        if (this.player != null) {
+            ClientPlayerEntityAccess.of(this.player).getLegalMovementManager().prePlayerUpdate(this.player);
+        }
+    }
+
     // inject after baritone
     @Inject(
             method = "tick",
