@@ -9,6 +9,8 @@ import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
 import me.matl114.events.RenderListener;
 import me.matl114.events.impl.Render3D;
+import me.matl114.events.packets.PacketGateOut;
+import me.matl114.events.packets.PacketQueueStatus;
 import me.matl114.events.packets.PacketStorage;
 import me.matl114.events.packets.PacketStorageRecvImpl;
 import me.matl114.gui.basic.DrawableWidget;
@@ -44,7 +46,6 @@ import me.matl114.versioned.api.VDataFlag;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.EntityStatuses;
 import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.PacketType;
 import net.minecraft.network.packet.c2s.common.CommonPongC2SPacket;
 import net.minecraft.network.packet.s2c.common.CommonPingS2CPacket;
 import net.minecraft.network.packet.s2c.play.BundleS2CPacket;
@@ -166,21 +167,12 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
 
     private void flushImmediately() {
         if (checkNull()) return;
-        PacketManager.schedule(() -> {
-            if (queueing) {
-                // check for fallflying
-                PacketManager.flushOutBound(() -> {
-                    queueing = false;
-                });
-            }
-        });
+        packetGate.stopQueue();
     }
 
     private void startQueue() {
         if (checkNull()) return;
-        PacketManager.schedule(() -> {
-            queueing = true;
-        });
+        packetGate.startQueue();
     }
 
     @Override
@@ -198,7 +190,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     public void registerAll() {
         super.registerAll();
         MovementManager.registerMovementPipeline(this);
-        registerListener(PacketManager.getPacketQueueOutEvent(), this::onPacketQueue);
+        packetGate.registerAll();
         // run after ElytraExtra#onArmorGlideDelay so an armor glide delay already in progress takes precedence
         registerListener(PacketManager.getPacketQueueInEvent(), this::onGlideResetDelay, 1);
         registerListener(
@@ -209,9 +201,15 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 Listener.getPacketPoint().getChannel(CommonPongC2SPacket.class),
                 this::onTransactionPong,
                 Integer.MIN_VALUE);
-        registerListener(PacketManager.getQueueShutdownEvent(), this::onPacketFlush);
+        registerListener(PacketManager.getWorldShutdownEvent(), this::onPacketFlush);
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvents);
+    }
+
+    @Override
+    public void unregisterAll() {
+        super.unregisterAll();
+        packetGate.unregisterAll();
     }
 
     private void onRender3D(Event<Render3D> event) {
@@ -232,24 +230,22 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         }
     }
 
+    // 扣包状态由 packetGate 自己在离开世界时复位
     public void onPacketFlush() {
-        queueing = false;
         delayingGlideReset = false;
         lastTransactionRecv = Integer.MIN_VALUE;
         delayingLastTransaction = null;
     }
 
-    boolean queueing = false;
+    // 这个模块的出站层优先级：模块级分段里按模块名取的固定值
+    private static final int PACKET_QUEUE_PRIORITY = PacketManager.pseudoRandom(
+            "ElytraJump", PacketManager.MODULE_LEVEL_QUEUE, PacketManager.GLOBAL_LEVEL_QUEUE);
 
-    public void onPacketQueue(Event<PacketStorage.Send> eventIn) {
-        if (queueing && usePacketQueue.get()) {
-            PacketType<?> packetType = eventIn.context.packetType();
-            if (PacketManager.isAsyncOrNotTransactionC2SPacket(packetType)) {
-                return;
-            }
-            eventIn.cancel();
-        }
-    }
+    // 自己出站层上的扣包开关。被外力关闭（层被别人 flush 或离开世界）时扣下的包已放行或清空，扣包随之停止；下次跳起时
+    // startQueue 重新开始，不需要额外处理
+    final PacketGateOut packetGate = new PacketGateOut(
+            PacketManager.getPacketQueue(PACKET_QUEUE_PRIORITY),
+            send -> usePacketQueue.get() && PacketGateOut.DEFAULT_QUEUE_PREDICATE.test(send));
 
     private List<BlockPos> checkForObstacles(Vec3d horizontalDirection, double min, double max, int baseY, int height) {
         Vec3d center = mc.player.getPos().withAxis(Direction.Axis.Y, baseY);
@@ -625,15 +621,18 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             event.cancel();
         }
         // only capture fresh packets, so a packet released by this module is not captured again
-        if (event.<Boolean>getArgs(1)
+        if (event.context.getStatus() == PacketQueueStatus.FLUSH
                 && event.context instanceof PacketStorageRecvImpl impl
                 && Boolean.FALSE.equals(readGlideFlag(impl.packet(), mc.player.getId()))) {
             delayingGlideReset = true;
             glideResetStartTick = Tasks.getTick();
             Integer lastTransaction = lastTransactionRecv;
             if (lastTransaction != null) {
-                PacketManager.handleQueueIn(new PacketStorageRecvImpl(
-                        new CommonPingS2CPacket(lastTransaction), event.context.timestampMS(), impl.connection()));
+                PacketManager.addToQueueIn(new PacketStorageRecvImpl(
+                        new CommonPingS2CPacket(lastTransaction),
+                        event.context.timestampMS(),
+                        impl.connection(),
+                        impl.callback()));
                 delayingLastTransaction = lastTransaction;
             }
             event.cancel();
