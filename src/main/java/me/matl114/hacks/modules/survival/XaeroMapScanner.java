@@ -10,8 +10,8 @@ import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hooks.BaritoneHooks;
 import me.matl114.hooks.XaeroHooks;
-import me.matl114.hooks.impl.xaeroplus.IMapDrawFeature;
-import me.matl114.hooks.impl.xaeroplus.wrapper.LineWrapper;
+import me.matl114.hooks.interfaces.xaeroplus.IMapDrawFeature;
+import me.matl114.hooks.interfaces.xaeroplus.wrapper.LineWrapper;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
@@ -76,7 +76,7 @@ public class XaeroMapScanner extends BaseModule {
     @Override
     public void registerAll() {
         super.registerAll();
-        registerListener(Listener.getPostGameTick(), this::onTickPost);
+        registerListener(Listener.getPostTick(), this::onTickPost);
         registerListener(Listener.getWorldSwitchPoint(), this::reset);
         currentGoals = new HashMap<>();
         currentGoals.put(Mode.LIQUID, newInstance(() -> new GoalLiquidImpl(this)));
@@ -145,6 +145,7 @@ public class XaeroMapScanner extends BaseModule {
     Map<Mode, Goal> currentGoals;
 
     public void onTickPost() {
+        if (checkNull()) return;
         if (enable.get()) {
             if (!XaeroHooks.getInstance().isXaeroWorldMapEnable()
                     || !XaeroHooks.getInstance().isXaeroPlusEnable()

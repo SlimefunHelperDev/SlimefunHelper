@@ -1,12 +1,10 @@
 package me.matl114.hacks.modules.move;
 
 import java.util.Objects;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
-import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.api.ModulePreset;
@@ -45,6 +43,9 @@ public class Velocity extends BaseModule {
     public final EnumRef<Mode> mode =
             builder(antiKb.add("mode"), Mode.class).defaultValue(Mode.NONE).build();
 
+    public final FlagRef onlyAfterHurt =
+            flagBuilder(antiKb.add("only-after-hurt"), true).build();
+
     public final FlagRef explosions =
             flagBuilder(antiKb.add("bypass-explosions")).build();
 
@@ -75,19 +76,11 @@ public class Velocity extends BaseModule {
             .show(() -> mode.get().isNotIn(Mode.NONE))
             .build();
 
-    public final FlagRef inFirework = builder(antiKb.add("execute-during-fireworks"), Boolean.class)
-            .defaultValue(true)
-            .build();
-
     public final FlagRef inWall = builder(antiKb.add("execute-in-wall"), Boolean.class)
             .defaultValue(true)
             .build();
 
     private final ModulePath velocityControl = antiKb.add("client-velocity-control");
-
-    {
-        portConfigs(antiKb.add("no-block-push"), velocityControl.add("no-block-push"));
-    }
 
     public final FlagRef noBlock =
             flagBuilder(velocityControl.add("no-block-push")).build();
@@ -184,26 +177,29 @@ public class Velocity extends BaseModule {
 
     public void onPlayerVelocity(Event<Vec3d> event) {
         if (enable.get() && mc.player != null) {
-            if (inFirework.get()
-                    && mc.player.isFallFlying()
-                    && MovTasks.getElytraExtra().canFireworkControlMotion()) {
-                markForCancelVelocity();
-                event.cancel();
+            boolean shouldApply = canCancel > 0 || !onlyAfterHurt.get();
+            if (event.isCancelled()) {
+                canCancel = Math.max(canCancel - 1, 0);
                 return;
             }
-            // todo: make this inside wall
-            if (inWall.get() && mc.player.isInsideWall()) {
-                // handle In
+            if (mc.player.isFallFlying()
+                    && ElytraExtra.INSTANCE.canFireworkControlMotion()
+                    && FireworkExtra.INSTANCE.canFireworkCancelVelocity(shouldApply)) {
                 markForCancelVelocity();
                 event.cancel();
+                canCancel = Math.max(canCancel - 1, 0);
                 return;
             }
-            boolean shouldApply = canCancel > 0;
             if (shouldApply) {
                 canCancel = Math.max(canCancel - 1, 0);
-                if (event.isCancelled()) {
+                // todo: make this inside wall
+                if (inWall.get() && mc.player.isInsideWall()) {
+                    // handle In
+                    markForCancelVelocity();
+                    event.cancel();
                     return;
                 }
+
                 if (mode.get() == Mode.NONE) {
                     markForCancelVelocity();
                     event.cancel();
@@ -306,8 +302,9 @@ public class Velocity extends BaseModule {
                     FloatingUtils.INSTANCE.setGrimFloatingTick(true);
                     FloatingUtils.INSTANCE.setSendPacketIgnoreRotation(true);
                     mc.player.setOnGround(true);
+                    PlayerInputManager.INSTANCE.addSprintModifier(0, false, 0);
                 } else {
-                    ClientPlayerAccess.of(mc.player).resyncPos();
+                    ClientPlayerEntityAccess.of(mc.player).resyncPos();
                     mc.player.setOnGround(true);
                 }
                 // FloatingUtils.INSTANCE.setGrimFloatingTick(true);
@@ -345,7 +342,6 @@ public class Velocity extends BaseModule {
     //    }
 
     public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        if (event.context().getValue().isOptionPreset()) return;
         switch (event.context.getValue()) {
             case AC_GRIM_LEGACY, AC_GRIM -> mode.set(Mode.GRIM_LEGACY_GROUND);
             case AC_MATRIX -> mode.set(Mode.GRIM_NEW_GROUND);

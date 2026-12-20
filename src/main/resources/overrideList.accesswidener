@@ -1,5 +1,11 @@
 accessWidener	v1	named
 
+accessible field net/minecraft/client/sound/SoundManager soundResources Ljava/util/Map;
+accessible field net/minecraft/client/sound/SoundManager soundSystem Lnet/minecraft/client/sound/SoundSystem;
+accessible field net/minecraft/client/sound/SoundSystem soundLoader Lnet/minecraft/client/sound/SoundLoader;
+accessible field net/minecraft/client/sound/SoundSystem sources Ljava/util/Map;
+accessible field net/minecraft/client/sound/SoundSystem soundStartTicks Ljava/util/Map;
+
 accessible field net/minecraft/client/font/TextRenderer fonts Lnet/minecraft/client/font/TextRenderer$GlyphsProvider;
 
 accessible method net/minecraft/client/world/ClientWorld getPendingUpdateManager ()Lnet/minecraft/client/network/PendingUpdateManager;
@@ -30,8 +36,13 @@ accessible method net/minecraft/component/ComponentChanges <init> (Lit/unimi/dsi
 accessible field net/minecraft/client/render/GameRenderer buffers Lnet/minecraft/client/render/BufferBuilderStorage;
 accessible field net/minecraft/client/MinecraftClient disconnecting Z
 accessible field net/minecraft/entity/LivingEntity LIVING_FLAGS Lnet/minecraft/entity/data/TrackedData;
+accessible class net/minecraft/entity/PositionInterpolator$Data
+accessible field net/minecraft/entity/PositionInterpolator data Lnet/minecraft/entity/PositionInterpolator$Data;
+accessible field net/minecraft/entity/PositionInterpolator lastPos Lnet/minecraft/util/math/Vec3d;
+accessible field net/minecraft/entity/PositionInterpolator$Data step I
 accessible method net/minecraft/entity/Entity adjustMovementForCollisions (Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;
 accessible method net/minecraft/entity/Entity adjustMovementForSneaking (Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/entity/MovementType;)Lnet/minecraft/util/math/Vec3d;
+accessible method net/minecraft/entity/player/PlayerEntity adjustMovementForSneaking (Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/entity/MovementType;)Lnet/minecraft/util/math/Vec3d;
 accessible method net/minecraft/entity/Entity findCollisionsForMovement (Lnet/minecraft/entity/Entity;Lnet/minecraft/world/World;Ljava/util/List;Lnet/minecraft/util/math/Box;)Ljava/util/List;
 accessible method net/minecraft/entity/Entity adjustMovementForCollisions (Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Box;Ljava/util/List;)Lnet/minecraft/util/math/Vec3d;
 accessible method net/minecraft/block/AbstractBlock getCollisionShape (Lnet/minecraft/block/BlockState;Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/ShapeContext;)Lnet/minecraft/util/shape/VoxelShape;
@@ -125,6 +136,7 @@ accessible field net/minecraft/network/packet/s2c/play/EntityS2CPacket id I
 accessible class net/minecraft/client/network/PendingUpdateManager$PendingUpdate
 accessible field net/minecraft/client/network/PendingUpdateManager$PendingUpdate blockState Lnet/minecraft/block/BlockState;
 accessible field net/minecraft/client/network/PendingUpdateManager$PendingUpdate sequence I
+accessible method net/minecraft/client/network/PendingUpdateManager$PendingUpdate <init> (ILnet/minecraft/block/BlockState;Lnet/minecraft/util/math/Vec3d;)V
 accessible field net/minecraft/client/render/RenderSetup textures Ljava/util/Map;
 accessible method net/minecraft/client/render/RenderSetup$TextureSpec location ()Lnet/minecraft/util/Identifier;
 accessible method net/minecraft/network/ClientConnection sendInternal (Lnet/minecraft/network/packet/Packet;Lio/netty/channel/ChannelFutureListener;Z)V

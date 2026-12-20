@@ -15,10 +15,10 @@ import me.matl114.hacks.modules.extra.EventNotify;
 import me.matl114.hacks.modules.extra.SoundNotify;
 import me.matl114.hacks.modules.task.ServerStorage;
 import me.matl114.hacks.utils.WorldUtils;
+import me.matl114.hacks.utils.config.AssetPath;
 import me.matl114.hacks.utils.config.EntrySet;
-import me.matl114.hacks.utils.config.Holder;
 import me.matl114.hacks.utils.world.ChunkStorage;
-import me.matl114.hooks.impl.xaerowaypoints.IXWaypoint;
+import me.matl114.hooks.interfaces.xaerowaypoints.IXWaypoint;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
@@ -39,7 +39,6 @@ import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.BiomeTags;
-import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -125,11 +124,8 @@ public class SearchLabel extends BaseModule {
     public final FlagRef notifySound =
             flagBuilder(searchControl.add("sound-when-update-label")).build();
 
-    public final NBTRef<Holder<SoundEvent>> searchLabelSound = builder(
-                    searchControl.add("sound"), Holder.<SoundEvent>parameter())
-            .defaultValue(Holder.of(
-                    Registries.SOUND_EVENT,
-                    SoundNotify.SEARCH_LABEL_SOUND.map(RegistryEntry::value).orElse(null)))
+    public final NBTRef<AssetPath> searchLabelSound = builder(searchControl.add("sound"), AssetPath.class)
+            .defaultValue(AssetPath.of("sounds/event/search-label.ogg"))
             .build();
 
     public final FlagRef log =
@@ -246,11 +242,10 @@ public class SearchLabel extends BaseModule {
                 addTo(pos, createWaypoint(pos, record));
             }
             if (notify.get()) {
-                EventNotify.INSTANCE.notify("[SlimefunHelper]自动标点", createLabel(record));
+                EventNotify.INSTANCE.notify("[SlimefunHelper]鑷姩鏍囩偣", createLabel(record));
             }
             if (notifySound.get()) {
-                SoundNotify.INSTANCE.playSound(
-                        Optional.ofNullable(this.searchLabelSound.get().entry()).map(Registries.SOUND_EVENT::getEntry));
+                SoundNotify.INSTANCE.playSound(searchLabelSound.get());
             }
             if (log.get()) {
                 logI18N("message.module.search-label.label-update", createLabel(record));
@@ -284,7 +279,7 @@ public class SearchLabel extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(XaeroHelper.getWorldSwitchPoint(), this::onWorldSwitch);
-        registerListener(Listener.getPostGameTick(), this::onPostTick);
+        registerListener(Listener.getPostTick(), this::onPostTick);
         registerListener(Listener.getServerEntitySpawnListener(), this::onEntitySpawn);
         registerListener(Listener.getChunkUpdateListener(), this::onChunkPostLoad);
         registerListener(
@@ -320,6 +315,7 @@ public class SearchLabel extends BaseModule {
     }
 
     public void onPostTick() {
+        if (checkNull()) return;
         if (enable.get() && labelInWorldMap.get() && !Objects.equals(loadedWorld, mc.world.getRegistryKey())) {
             loadCurrentData();
         }
@@ -450,7 +446,7 @@ public class SearchLabel extends BaseModule {
                                     {
                                         if (allStates == null) {
                                             allStates = WorldUtils.scannChunk(
-                                                    mc.world.getChunk(chunkPos.x, chunkPos.z), (bp, bs) -> !bs.isAir());
+                                                    mc.world.getChunk(chunkPos.x, chunkPos.z), bs -> !bs.isAir());
                                         }
                                         Map<BlockPos, BlockState> filtered = new HashMap<>();
                                         for (var re : allStates.entrySet()) {

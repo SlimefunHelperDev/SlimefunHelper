@@ -8,12 +8,10 @@ import me.matl114.accessors.access.ClientAccess;
 import me.matl114.accessors.access.KeyBindAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.events.impl.UseItem;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.combat.TargetSelector;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.move.ElytraExtra;
@@ -25,6 +23,7 @@ import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.tasks.TimerExecutor;
+import me.matl114.hooks.BaritoneHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
@@ -84,6 +83,15 @@ public class AutoEat extends BaseModule {
     public final FlagRef autoFireworks = builder(autoEat.add("auto-fireworks"), Boolean.class)
             .defaultValue(false)
             .build();
+
+    public final FlagRef pauseBaritone = builder(autoEat.add("pause-baritone"), Boolean.class)
+            .defaultValue(false)
+            .build();
+
+    /** Longest Baritone pause for one eating; the pause ends by itself even if stopEating is never reached. */
+    private static final int BARITONE_PAUSE_MAX_TICKS = 100;
+
+    private boolean pausedBaritone;
 
     public final FlagRef pauseWhenSurround = builder(autoEat.add("pause-when-surround"), Boolean.class)
             .defaultValue(false)
@@ -203,12 +211,6 @@ public class AutoEat extends BaseModule {
                 this::onInteractPacket,
                 114514,
                 true);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onModulePreset);
-    }
-
-    public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        ghostHand.set(preset.getGhostHandMode(ghostHand.get()));
     }
 
     @Override
@@ -309,6 +311,10 @@ public class AutoEat extends BaseModule {
                 mc.options.useKey.setPressed(true);
                 eating = true;
                 manualEating = manual;
+                if (pauseBaritone.get()) {
+                    BaritoneHooks.getInstance().setPausing(BARITONE_PAUSE_MAX_TICKS);
+                    pausedBaritone = true;
+                }
                 if (nextTick != null) {
                     restoreCallback = () -> {
                         cbb.run();
@@ -333,6 +339,10 @@ public class AutoEat extends BaseModule {
                 nextTickCallback = restoreCallback;
             }
         }
+        if (pausedBaritone) {
+            BaritoneHooks.getInstance().resetPausing();
+            pausedBaritone = false;
+        }
         restoreCallback = null;
         eating = false;
         manualEating = false;
@@ -344,7 +354,7 @@ public class AutoEat extends BaseModule {
 
     public void onTickPre() {
         ClientPlayerEntity player = mc.player;
-        if (checkNull()) {
+        if (!checkUse()) {
             if (eating) {
                 stopEating();
             }
@@ -386,7 +396,7 @@ public class AutoEat extends BaseModule {
             return;
         }
         ClientPlayerEntity player = mc.player;
-        if (enable.get()) {
+        if (enable.get() && checkUse()) {
             if (!eating) {
                 boolean canStartEat = false;
                 boolean useInv = inv.get();
@@ -477,6 +487,7 @@ public class AutoEat extends BaseModule {
     public void onRightClick(Event<UseItem> event) {
         Hand hand = event.context.hand();
         if (enable.get()
+                && checkUse()
                 && forceEatLeftClick.get()
                 && mc.options.useKey.isPressed()
                 && !eating

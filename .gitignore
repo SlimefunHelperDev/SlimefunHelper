@@ -46,7 +46,11 @@ scripts/
 
 .cursor/
 
-.codex/skills/
+.codex/
+.claude/
+.gemini/
+progress/
 
 lang_scripts/
 log_analysis/
+mappings.tiny

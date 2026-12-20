@@ -14,11 +14,9 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.*;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.*;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.*;
-import org.jetbrains.annotations.ApiStatus;
 
 public class CombatTasks {
     public static void init() {}
@@ -51,14 +49,8 @@ public class CombatTasks {
                 || (VItem.getInstance().isNotAttackingTool(item));
     }
 
-    @ApiMethod
     public static List<Entity> getBowAimableEntitiesForPlayer() {
         return getTargetSelector().getAimableEntities(true);
-    }
-
-    @ApiMethod
-    public static boolean attackEntity(PlayerEntity player, Entity target) {
-        return attack.attackEntity(target);
     }
 
     // todo add Auto crystal
@@ -189,7 +181,6 @@ public class CombatTasks {
     // 道具锁人 使用弓箭相同的配置
 
     // todo: 自动搭路
-    @ApiMethod
     @Getter
     public static final ModuleGroup moduleManager = new ModuleGroup("Combat");
 
@@ -275,9 +266,6 @@ public class CombatTasks {
     @Getter
     private static ElytraBot elytraBot;
 
-    @ApiStatus.Experimental
-    @Getter
-    private static TransactionBlocker transactionBlocker;
     // todo: 带矛冲锋
 
     // todo antikb
@@ -319,7 +307,6 @@ public class CombatTasks {
         antiReplenish = new AntiReplenish().register(m);
         antiCrystal = new AntiCrystal().register(m);
         elytraBot = new ElytraBot().register(m);
-        // transactionBlocker = new TransactionBlocker().register(m);
     }
 
     static {

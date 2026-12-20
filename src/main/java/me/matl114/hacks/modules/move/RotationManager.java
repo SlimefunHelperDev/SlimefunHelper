@@ -8,7 +8,7 @@ import lombok.experimental.Accessors;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
-import me.matl114.events.packets.PacketStorage;
+import me.matl114.events.packets.PacketGateOut;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.modules.combat.TargetSelector;
 import me.matl114.hacks.modules.interact.InteractExtra;
@@ -18,11 +18,11 @@ import me.matl114.hacks.utils.RayCastCalculator;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.managers.Tasks;
-import me.matl114.utils.ApiMethod;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.*;
 import org.jetbrains.annotations.MustBeInvokedByOverriders;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public class RotationManager extends BaseModule implements LegalMovementManager.MovementModifier {
@@ -32,21 +32,44 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
     private final List<RotationRequest> currentTickActiveRequests = new ArrayList<>();
     private final Set<RotationRequest> currentTickRunningRequests = new HashSet<>();
     private Rotation currentTickRotation = Rotation.EMPTY;
-    private int queueTick = 0;
-    private boolean currentInQueue = false;
+    // 主线程和 event loop 都会写
+    private volatile int queueTick = 0;
+    // 这个模块的出站层优先级：tick 级分段里按模块名取的固定值
+    private static final int PACKET_QUEUE_PRIORITY = PacketManager.pseudoRandom(
+            "RotationManager", PacketManager.TICK_LEVEL_QUEUE, PacketManager.MODULE_LEVEL_QUEUE);
+
+    // 自己出站层上的扣包开关：扣下全部包，超过 5 tick 自动停止扣包并放行。被外力关闭（层被别人 flush 或离开世界）时扣下的包
+    // 已放行或清空，只需清掉开始的 tick
+    private final PacketGateOut queueGate = new PacketGateOut(
+                    PacketManager.getPacketQueue(PACKET_QUEUE_PRIORITY), send -> {
+                        if (queueTick < Tasks.getTick() - 5) {
+                            // 超过 5 tick：停止扣包并放行已扣下的包（已在 event loop 上，同步执行，这些包排在当前包前面）
+                            this.queueGate.stopQueue();
+                            queueTick = 0;
+                            return false;
+                        }
+                        return true;
+                    })
+            .onForceClose(() -> queueTick = 0);
     static LegalMovementManager.DelegateMovementModifier instance;
 
     public RotationManager() {
         super("RotationManager");
         INSTANCE = this;
-        MovementManager.registerMovementPipeline(this);
     }
 
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getServerLeavePoint(), this::clearRequests);
-        registerListener(PacketManager.getPacketQueueOutEvent(), this::onQueuePacket);
+        queueGate.registerAll();
+    }
+
+    @Override
+    public void unregisterAll() {
+        super.unregisterAll();
+        queueGate.unregisterAll();
     }
 
     @Override
@@ -60,7 +83,6 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
      * INT_MIN 优先级的请求建议通过此方法提交：后续请求会检查与已接纳请求的角度冲突，
      * 因而提交时通过的请求不会彼此冲突。
      */
-    @ApiMethod
     public boolean request(RotationRequest request) {
         Objects.requireNonNull(request, "request");
         if (!canRequest(request)) {
@@ -116,7 +138,9 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         List<RotationRequest> prioritized = new ArrayList<>(requests);
         prioritized.sort(Comparator.comparingInt(RotationRequest::priority));
         for (RotationRequest request : prioritized) {
-            Rotation candidate = mergeRotation(rotation, request.peekRotation(rotation, player));
+            // 防御外部实现违反非 null 约定
+            Rotation peeked = Objects.requireNonNullElse(request.peekRotation(rotation, player), Rotation.EMPTY);
+            Rotation candidate = mergeRotation(rotation, peeked);
             if (request != EMPTY
                     && (!request.canUseRotation(pos, player, candidate)
                             || !acceptsRotation(accepted, pos, player, candidate))) continue;
@@ -130,29 +154,19 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         return currentTickRequests.stream().anyMatch(request -> request.priority() == Integer.MIN_VALUE);
     }
 
-    private void onQueuePacket(Event<PacketStorage.Send> event) {
-        if (queueTick < Tasks.getTick() - 5) {
-            currentInQueue = false;
-        }
-        if (currentInQueue) {
-            event.cancel();
-        }
-    }
-
     public void startQueuePacket() {
-        queueTick = Tasks.getTick();
-        PacketManager.schedule(() -> {
-            queueTick = Tasks.getTick();
-            currentInQueue = true;
-        });
+        int tick = Tasks.getTick();
+        // 主线程上先写，让同一 tick 里随后的 flushQueuePackets 能看到
+        queueTick = tick;
+        queueGate.startQueue();
+        // 在 event loop 上排在 startQueue 之后再写一次：同一 tick 里先 flushQueuePackets 再 startQueuePacket 时，stop 的回调
+        // （queueTick = 0）在 event loop 上晚于主线程的写入执行，会把新一次扣包的 tick 清掉，导致下一个包就被判定超时放行
+        PacketManager.schedule(() -> queueTick = tick);
     }
 
     public void flushQueuePackets() {
-        if (queueTick != 0 || currentInQueue) {
-            PacketManager.flushOutBound(() -> {
-                queueTick = 0;
-                currentInQueue = false;
-            });
+        if (queueTick != 0 || queueGate.isQueueingUnsafe()) {
+            queueGate.stopQueue(() -> queueTick = 0);
         }
     }
 
@@ -214,7 +228,11 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
             return Integer.MIN_VALUE;
         }
 
-        default Rotation peekRotation(Rotation currentModification, ClientPlayerEntity player) {
+        /**
+         * 在已确定的 currentModification 基础上给出本请求建议的旋转。
+         * 必须返回非 null 值；无解或不关心角度时返回 {@link Rotation#EMPTY}。
+         */
+        default @NotNull Rotation peekRotation(Rotation currentModification, ClientPlayerEntity player) {
             return Rotation.EMPTY;
         }
 
@@ -278,10 +296,10 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
             return this;
         }
 
+        /** 子类通过 {@link #calculateRotationPre} 返回 null 表示无解，此处统一转换为 {@link Rotation#EMPTY}。 */
         @Override
-        public Rotation peekRotation(Rotation currentModification, ClientPlayerEntity player) {
-            Rotation rotation = calculateRotationPre(player, currentModification);
-            return rotation == null ? Rotation.EMPTY : rotation;
+        public final @NotNull Rotation peekRotation(Rotation currentModification, ClientPlayerEntity player) {
+            return Objects.requireNonNullElse(calculateRotationPre(player, currentModification), Rotation.EMPTY);
         }
 
         protected abstract @Nullable Rotation calculateRotationPre(
@@ -293,10 +311,28 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
     public static class BoxRaycastRequest<T> extends RotationRequestImpl<T> {
         private final RayCastCalculator<T> calculator;
         private final Supplier<T> targetSupplier;
+        private Function<ClientPlayerEntity, Vec3d> raycastPosition;
+        private int lastPositionUpdate = Integer.MIN_VALUE;
+        private Vec3d cachedRaycastPosition;
 
         public BoxRaycastRequest(RayCastCalculator<T> calculator, Supplier<T> targetSupplier) {
             this.calculator = Objects.requireNonNull(calculator, "calculator");
             this.targetSupplier = Objects.requireNonNull(targetSupplier, "targetSupplier");
+        }
+
+        public BoxRaycastRequest<T> raycastPosition(Function<ClientPlayerEntity, Vec3d> position) {
+            this.raycastPosition = Objects.requireNonNull(position, "position");
+            return this;
+        }
+
+        private Vec3d getRaycastPosition(ClientPlayerEntity player, Vec3d fallback) {
+            if (raycastPosition == null) return fallback;
+            int tick = Tasks.getTick();
+            if (cachedRaycastPosition == null || lastPositionUpdate != tick) {
+                lastPositionUpdate = tick;
+                cachedRaycastPosition = raycastPosition.apply(player);
+            }
+            return cachedRaycastPosition;
         }
 
         @MustBeInvokedByOverriders
@@ -304,28 +340,8 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         protected @Nullable Rotation calculateRotationPre(ClientPlayerEntity player, Rotation currentModification) {
             T target = targetSupplier.get();
             if (target == null) return null;
-            Vec3d pos = player.getPos();
-            if (!currentModification.hasRotate()) {
-                Vec3d direction = calculator.getRaycast(pos, target);
-                return direction == null ? null : Rotation.from(direction.normalize());
-            }
-            float pitch = currentModification.getPitch(player.getPitch());
-            float yaw = currentModification.getYaw(player.getYaw());
-            if (calculator.canRayCast(pos, target, pitch, yaw)) return Rotation.from(pitch, yaw);
-            if (currentModification.hasPitch() && currentModification.hasYaw()) return null;
-            float base = currentModification.hasPitch() ? yaw : pitch;
-            int steps = currentModification.hasPitch() ? 720 : 360;
-            for (int i = 1; i <= steps; i++) {
-                float offset = i * 0.25F;
-                for (int sign : new int[] {-1, 1}) {
-                    float adjusted = base + sign * offset;
-                    float candidatePitch = currentModification.hasPitch() ? pitch : adjusted;
-                    float candidateYaw = currentModification.hasPitch() ? adjusted : yaw;
-                    if (calculator.canRayCast(pos, target, candidatePitch, candidateYaw))
-                        return Rotation.from(candidatePitch, candidateYaw);
-                }
-            }
-            return null;
+            Vec3d pos = getRaycastPosition(player, player.getPos());
+            return calculator.findRotation(pos, target, currentModification, player.getPitch(), player.getYaw());
         }
 
         @Override
@@ -333,7 +349,10 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
             T target = targetSupplier.get();
             return target != null
                     && calculator.canRayCast(
-                            pos, target, rotation.getPitch(player.getPitch()), rotation.getYaw(player.getYaw()));
+                            getRaycastPosition(player, pos),
+                            target,
+                            rotation.getPitch(player.getPitch()),
+                            rotation.getYaw(player.getYaw()));
         }
     }
 
@@ -443,6 +462,40 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
 
     public static BoxRaycastRequest<Entity> ofEntity(Supplier<Entity> entitySupplier) {
         return new BoxRaycastRequest<>(TargetSelector.INSTANCE, entitySupplier);
+    }
+
+    public static BoxRaycastRequest<Entity> ofEntity(Supplier<Entity> entitySupplier, int ticksLater) {
+        int initialTick = Tasks.getTick();
+        Entity initialTarget = entitySupplier.get();
+        Box initialBox =
+                initialTarget == null ? null : TargetSelector.INSTANCE.getEffectiveBox(initialTarget, ticksLater);
+        RayCastCalculator<Entity> calculator = new RayCastCalculator<>() {
+            private int lastUpdate = initialTick;
+            private Entity cachedTarget = initialTarget;
+            private Box cachedBox = initialBox;
+
+            @Override
+            public Box getEffectiveBox(Entity target) {
+                int tick = Tasks.getTick();
+                if (cachedBox == null || lastUpdate != tick || cachedTarget != target) {
+                    lastUpdate = tick;
+                    cachedTarget = target;
+                    cachedBox = TargetSelector.INSTANCE.getEffectiveBox(target, ticksLater);
+                }
+                return cachedBox;
+            }
+
+            @Override
+            public double getReachDistance(Entity target) {
+                return TargetSelector.INSTANCE.getReachDistance(target);
+            }
+
+            @Override
+            public java.util.stream.Stream<Vec3d> getPotentialEyeHeights(Vec3d pos) {
+                return TargetSelector.INSTANCE.getPotentialEyeHeights(pos);
+            }
+        };
+        return new BoxRaycastRequest<>(calculator, entitySupplier);
     }
 
     private static boolean lastAdd;

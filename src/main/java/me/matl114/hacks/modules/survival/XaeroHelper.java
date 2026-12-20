@@ -17,16 +17,17 @@ import me.matl114.hacks.ChatTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.chat.InGuiChatBox;
-import me.matl114.hacks.modules.move.TravellingControl;
+import me.matl114.hacks.modules.move.TravelManager;
 import me.matl114.hacks.utils.CommonUtils;
 import me.matl114.hacks.utils.config.*;
+import me.matl114.hacks.utils.move.travel.TravelInfo;
 import me.matl114.hooks.XaeroHooks;
-import me.matl114.hooks.impl.xaeroplus.IMapDrawFeature;
-import me.matl114.hooks.impl.xaeroplus.wrapper.LineWrapper;
-import me.matl114.hooks.impl.xaerowaypoints.IXWaypoint;
-import me.matl114.hooks.impl.xaerowaypoints.IXWaypointAccess;
-import me.matl114.hooks.impl.xaerowaypoints.IXWaypointFactory;
-import me.matl114.hooks.impl.xaeroworldmap.MapClickContext;
+import me.matl114.hooks.interfaces.xaeroplus.IMapDrawFeature;
+import me.matl114.hooks.interfaces.xaeroplus.wrapper.LineWrapper;
+import me.matl114.hooks.interfaces.xaerowaypoints.IXWaypoint;
+import me.matl114.hooks.interfaces.xaerowaypoints.IXWaypointAccess;
+import me.matl114.hooks.interfaces.xaerowaypoints.IXWaypointFactory;
+import me.matl114.hooks.interfaces.xaeroworldmap.MapClickContext;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.NBTRef;
@@ -99,14 +100,14 @@ public class XaeroHelper extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getWorldSwitchPoint(), this::onWorldSwitch, Integer.MIN_VALUE);
-        registerListener(Listener.getPostGameTick(), this::onTickMapRender);
+        registerListener(Listener.getPostTick(), this::onTickMapRender);
         registerListener(XaeroHooks.getWorldMapRightClickOption(), this::onXaeroWorldMapClick);
-        registerListener(Listener.getPostGameTick(), this::onXaeroTempWaypointSync);
+        registerListener(Listener.getPostTick(), this::onXaeroTempWaypointSync);
         registerListener(Listener.getPostInitializeScreen(), this::onGuiSetup);
     }
 
     @Override
-    public <W> void unregisterAll() {
+    public void unregisterAll() {
         super.unregisterAll();
         toggleLoadedChunk(false);
         clearWaypoints();
@@ -194,6 +195,7 @@ public class XaeroHelper extends BaseModule {
     }
 
     public void onTickMapRender() {
+        if (checkNull()) return;
         if (loadedChunkRender.get() && loadedChunkFeature != null) {
             Set<ChunkPos> chunkPoses = new HashSet<>(100);
             for (var chunk : CommonUtils.chunks(false)) {
@@ -419,11 +421,12 @@ public class XaeroHelper extends BaseModule {
         }
         syncWaypointAccess();
         if (travelGoalSync.get()) {
-            if (TravellingControl.travelTask == null) {
+            TravelInfo travelInfo = TravelManager.INSTANCE.getCurrentInfo();
+            if (travelInfo == null) {
                 removeWaypoint(travelPoint);
                 travelPoint = null;
             } else {
-                Vec3d target = TravellingControl.travelTask.getCurrentFlyingTarget();
+                Vec3d target = travelInfo.getCurrentFlyingTarget();
                 BlockPos pos = new BlockPos((int) target.x, (int) Math.clamp(target.y, -512, 512), (int) target.z);
                 if (travelPoint == null) {
                     travelPoint = submitWaypoint(

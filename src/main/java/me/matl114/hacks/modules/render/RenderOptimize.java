@@ -35,7 +35,6 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.particle.ParticleType;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.*;
@@ -45,9 +44,11 @@ import org.apache.commons.lang3.function.BooleanConsumer;
 
 public class RenderOptimize extends BaseModule {
     public final ModulePath renderOptimize = makePath(Configs.RENDER_CONFIG, "render-optimize");
+    public static RenderOptimize INSTANCE;
 
     public RenderOptimize() {
         super("Optimize");
+        INSTANCE = this;
     }
 
     public final FlagRef enableItemTickOpt =
@@ -102,11 +103,6 @@ public class RenderOptimize extends BaseModule {
                     new Regex("^((.*sign)|barrel|skull|(.*chest)|enchanting_table)$"), Registries.BLOCK_ENTITY_TYPE))
             .build();
 
-    public final NBTRef<EntrySet<ParticleType<?>>> cullingTypes3 = builder(
-                    renderOptimize.add("optimize-culling-block-entity-types"), EntrySet.<ParticleType<?>>parameter())
-            .defaultValue(new EntrySet<>(new Regex("^(.*)$"), Registries.PARTICLE_TYPE))
-            .build();
-
     public final DoubleRef cullingRadius = builder(renderOptimize.add("optimize-culling-radius"), DoubleRef.TYPE)
             .defaultValue(64.0D)
             .validator(Configs.doubleRange(0.0D, 360.0D))
@@ -122,7 +118,7 @@ public class RenderOptimize extends BaseModule {
         registerListener(Listener.getEntityPreTickListener(), this::onEntityCullingTick);
         registerListener(Listener.getEntityPreTickListener(), this::onEntityLabelShowTick);
         registerListener(Listener.getBlockEntityTickListener(), this::onBlockEntityTick);
-        registerListener(Listener.getPostGameTick(), this::onCacheClean);
+        registerListener(Listener.getPostTick(), this::onCacheClean);
         registerListener(Listener.getPreGameTick(), this::onBlockEntityCullingTick);
 
         registerListener(RenderListener.getEntityRenderListener(), this::onEntityRender);
@@ -134,7 +130,8 @@ public class RenderOptimize extends BaseModule {
     @Override
     public void onCreate() {
         super.onCreate();
-        parallelRaycastExecutor = Executors.newFixedThreadPool(4);
+        parallelRaycastExecutor =
+                Executors.newFixedThreadPool(4, Thread.ofPlatform().daemon().factory());
     }
 
     @Override
@@ -449,6 +446,10 @@ public class RenderOptimize extends BaseModule {
     private int tickCounter = 0;
 
     public void onCacheClean() {
+        if (checkNull()) {
+            cache.clear();
+            return;
+        }
         if (cullingUseRaycast.get()) {
             tickCounter += 1;
             if (tickCounter > 1) {

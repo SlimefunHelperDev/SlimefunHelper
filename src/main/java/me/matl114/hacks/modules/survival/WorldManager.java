@@ -17,6 +17,7 @@ import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.BlockUpdate;
 import me.matl114.events.impl.MetadataUpdate;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
@@ -86,7 +87,7 @@ public class WorldManager extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(ServerStorage.getServerStorageLoad(), this::onLoad);
-        registerListener(Listener.getPostGameTick(), this::onGameTick);
+        registerListener(Listener.getPostTick(), this::onGameTick);
         registerListener(Listener.getEntityRemoveListener(), this::onEntityDeath);
         registerListener(
                 Listener.getEntityTrackDataUpdate().getChannel(EntityType.VILLAGER), this::onVillagerProfessionUpdate);
@@ -181,8 +182,9 @@ public class WorldManager extends BaseModule {
     }
 
     public void onVillagerTradeUpdate(Event<SetTradeOffersS2CPacket> eventSetTrade) {
-        if (eventSetTrade.context.getSyncId() == mc.player.currentScreenHandler.syncId) {
-            if (mc.player.currentScreenHandler instanceof EntityInventory<?> inventory
+        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        if (eventSetTrade.context.getSyncId() == handler.syncId) {
+            if (handler instanceof EntityInventory<?> inventory
                     && inventory.getOwner() instanceof VillagerEntity villager) {
                 asyncExecutor.execute(() -> {
                     var offers = eventSetTrade.context.getOffers();
@@ -331,15 +333,31 @@ public class WorldManager extends BaseModule {
 
     public void onThrownOwnerDataUpdate(Event<Entity> data) {
         if (data.context instanceof ProjectileEntity thrown) {
-            getStatus(thrown, true).setUpdateCallback((lv) -> {
-                if (lv instanceof ProjectileEntity thrown2
-                        && EntityAccess.of(thrown2).getLivingTicks() > 250
-                        && thrown2.getOwner() instanceof PlayerEntity pl) {
-                    var bc = getStatus(lv, true);
-                    var sub = NBTUtils.ensurePath(bc.getDataContainer(), KEY_PEARL_INFO);
-                    sub.put(KEY_PEARL_NAME, NbtString.of(pl.getNameForScoreboard()));
-                    NBTUtils.putValue(sub, KEY_PEARL_UUID, pl.getUuid(), Uuids.CODEC);
-                    bc.markDirty();
+            EntityStatus status = getStatus(thrown, true);
+            status.pearlStorageReady = false;
+            status.bubbleColumnStartTick = -1;
+            status.setUpdateCallback((entity) -> {
+                if (entity instanceof ProjectileEntity pearl) {
+                    if (pearl.getOwner() instanceof PlayerEntity player
+                            && NBTUtils.resolve(status.getDataContainer(), KEY_PEARL_INFO, KEY_PEARL_UUID) == null) {
+                        var sub = NBTUtils.ensurePath(status.getDataContainer(), KEY_PEARL_INFO);
+                        sub.put(KEY_PEARL_NAME, NbtString.of(player.getNameForScoreboard()));
+                        NBTUtils.putValue(sub, KEY_PEARL_UUID, player.getUuid(), Uuids.CODEC);
+                        status.markDirty();
+                    }
+                    BlockPos pos = pearl.getBlockPos();
+                    boolean inBubbleColumn = mc.world.getBlockState(pos).isOf(Blocks.BUBBLE_COLUMN)
+                            || mc.world.getBlockState(pos.down()).isOf(Blocks.BUBBLE_COLUMN);
+                    if (inBubbleColumn) {
+                        long tick = EntityAccess.of(pearl).getLivingTicks();
+                        if (status.bubbleColumnStartTick < 0) {
+                            status.bubbleColumnStartTick = tick;
+                        } else if (tick - status.bubbleColumnStartTick >= 100) {
+                            status.pearlStorageReady = true;
+                        }
+                    } else {
+                        status.bubbleColumnStartTick = -1;
+                    }
                 }
             });
         }
@@ -505,7 +523,7 @@ public class WorldManager extends BaseModule {
         if (enableEntityPersistentStorage.getValue()) {
             for (var entry : currentEntities.entrySet()) {
                 EntityStatus status = entry.getValue();
-                if (status.isDirty()) {
+                if (status.isDirty() && (status.updateCallback == null || status.pearlStorageReady)) {
 
                     if (!status.isEmpty()) {
                         EntityStorage storage = meta.getEntityStorage(entry.getKey(), true);
@@ -546,6 +564,8 @@ public class WorldManager extends BaseModule {
         long lastUpdatedMs;
         NbtCompound dataContainer = new NbtCompound();
         boolean dirty = false;
+        long bubbleColumnStartTick = -1;
+        boolean pearlStorageReady = true;
         public static final Codec<EntityStatus> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                         Codec.LONG.optionalFieldOf("timestamp", 0L).forGetter(EntityStatus::getLastUpdatedMs),
                         NbtCompound.CODEC

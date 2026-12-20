@@ -5,8 +5,10 @@ import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import me.matl114.accessors.access.ClientAccess;
+import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.InvTasks;
+import me.matl114.hacks.ResourceTasks;
 import me.matl114.hacks.modules.combat.CombatExtra;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.inv.InvExtra;
@@ -24,6 +26,7 @@ import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.Window;
 import net.minecraft.item.ItemStack;
+import net.minecraft.resource.ResourcePackProvider;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.HitResult;
@@ -35,11 +38,24 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.*;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Environment(EnvType.CLIENT)
 @Mixin(MinecraftClient.class)
 public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
+
+    @ModifyArg(
+            method = "<init>",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/resource/ResourcePackManager;<init>([Lnet/minecraft/resource/ResourcePackProvider;)V"),
+            index = 0)
+    private ResourcePackProvider[] addLocalAssetsProvider(ResourcePackProvider[] providers) {
+        return ResourceTasks.addLocalAssetsProvider(providers, ((MinecraftClient) (Object) this).runDirectory.toPath());
+    }
 
     @Shadow
     @Nullable
@@ -55,9 +71,6 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
 
     @Shadow
     private int itemUseCooldown;
-
-    @Shadow
-    static MinecraftClient instance;
 
     @Final
     @Shadow
@@ -124,6 +137,29 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
         return original.call(instance, pos, direction);
     }
 
+    @Inject(
+            method = "handleBlockBreaking",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/client/network/ClientPlayerInteractionManager;updateBlockBreakingProgress(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/util/math/Direction;)Z",
+                            shift = At.Shift.BEFORE))
+    private void onPreHandleBlockBreaking(boolean breaking, CallbackInfo ci) {
+        if (MineExtra.INSTANCE.fasterVanillaBreak.get()) {
+            PlayerInteractionAccess.of(this.interactionManager)
+                    .setMiningCooldown(MineExtra.INSTANCE.getMiningPacketCooldown(1));
+        } else if (MineExtra.INSTANCE.vanillaFastBreakFix.get()) {
+            int miningCooldown =
+                    PlayerInteractionAccess.of(this.interactionManager).getMiningCooldown();
+            if (miningCooldown < MineExtra.INSTANCE.getMiningPacketCooldown(1)) {
+                PlayerInteractionAccess.of(this.interactionManager)
+                        .setMiningCooldown(MineExtra.INSTANCE.getMiningPacketCooldown(1));
+            }
+        }
+    }
+
+    @Unique
     boolean lastUse = false;
 
     @WrapOperation(
@@ -249,6 +285,13 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
         }
     }
 
+    @Inject(method = "getTargetMillisPerTick", at = @At("RETURN"), cancellable = true)
+    private void onTimerMillisPerTick(float millis, CallbackInfoReturnable<Float> cir) {
+        if (me.matl114.hacks.modules.extra.Timer.INSTANCE != null) {
+            cir.setReturnValue(me.matl114.hacks.modules.extra.Timer.INSTANCE.modifyMillisPerTick(cir.getReturnValue()));
+        }
+    }
+
     @Inject(method = "hasReducedDebugInfo", at = @At("HEAD"), cancellable = true)
     private void onEnhanceDebug(CallbackInfoReturnable<Boolean> cir) {
         if (RenderExtra.INSTANCE.enhancedDebugHud.get()) {
@@ -290,7 +333,7 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
                             target =
                                     "Lnet/minecraft/client/network/ClientPlayerEntity;swingHand(Lnet/minecraft/util/Hand;)V"))
     private boolean handleBlockBreakingNoSwing(ClientPlayerEntity instance, Hand hand) {
-        if (MineExtra.INSTANCE.noSwing.get()) {
+        if (MineExtra.INSTANCE.isVanillaBreakNoSwing()) {
             return false;
         }
         return true;
@@ -325,7 +368,7 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
     private boolean handleBlockAttackNoSwing(ClientPlayerEntity instance, Hand hand) {
         if (blockAttack) {
             blockAttack = false;
-            if (MineExtra.INSTANCE.noSwing.get()) {
+            if (MineExtra.INSTANCE.isVanillaBreakNoSwing()) {
                 return false;
             }
         }

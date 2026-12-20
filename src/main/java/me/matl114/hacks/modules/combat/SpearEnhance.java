@@ -117,7 +117,7 @@ public class SpearEnhance extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPreGameTick(), this::onPreTick);
-        registerListener(Listener.getPostGameTick(), this::updateKineticPlayerCollector);
+        registerListener(Listener.getPostTick(), this::updateKineticPlayerCollector);
         registerListener(RenderListener.getRender3DEvent(), this::onRender);
         registerListener(RenderListener.getCustomModelOverride(), this::onReplaceSpearModel);
         registerListener(Listener.getClientPlayerPostSendMovementPoint(), this::onPostTick);
@@ -333,7 +333,7 @@ public class SpearEnhance extends BaseModule {
                     }
                 }
                 // reset speed and rotation
-                LegacySnapRotManager.INSTANCE.snapAt(look, true);
+                LegacySnapRotManager.INSTANCE.requestPostRotate(look);
             }
         }
     }

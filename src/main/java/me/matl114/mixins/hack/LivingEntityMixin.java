@@ -4,10 +4,11 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.move.ElytraExtra;
+import me.matl114.hacks.modules.move.FireworkExtra;
 import me.matl114.hacks.modules.move.Sprint;
 import me.matl114.hacks.modules.move.Velocity;
 import me.matl114.hacks.modules.render.HandView;
@@ -24,8 +25,6 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -34,12 +33,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Environment(EnvType.CLIENT)
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin extends Entity implements LivingEntityAccess {
-
-    @Shadow
-    protected int glidingTicks;
-
-    @Accessor("jumpingCooldown")
-    public abstract void setJumpingCooldown(int cooldown);
 
     @Shadow
     public abstract float getYaw(float tickDelta);
@@ -62,9 +55,6 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
     }
 
     @Shadow
-    protected abstract float getJumpVelocity(float st);
-
-    @Shadow
     public abstract boolean isFallFlying();
 
     @Shadow
@@ -84,12 +74,6 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
 
     @Shadow
     public abstract boolean isUsingItem();
-
-    @Unique
-    @Override
-    public float getJumpUpwardSpeed(float strength) {
-        return getJumpVelocity(1.0f);
-    }
 
     //    @Inject(method = "tick", at = @At(value = "INVOKE", target =
     // "Lnet/minecraft/entity/LivingEntity;isFallFlying()Z", shift = At.Shift.BEFORE))
@@ -155,7 +139,11 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
                     this.setVelocity(overriding);
                 } else {
                     this.setVelocity(EntityUtils.calculateGlidingVelocity(
-                            (ClientPlayerEntity) (Entity) this, vec3d, this.getRotationVector(), !this.hasNoGravity()));
+                            (ClientPlayerEntity) (Entity) this,
+                            vec3d,
+                            this.getPitch(),
+                            this.getYaw(),
+                            !this.hasNoGravity()));
                 }
                 ;
                 this.move(MovementType.SELF, this.getVelocity());
@@ -176,7 +164,7 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
             if (velocity == null) {
                 velocity = original.call(instance, oldVelocity);
             }
-            velocity = ElytraExtra.INSTANCE.clampFireworkSpeedInWeb(velocity);
+            velocity = FireworkExtra.INSTANCE.clampFireworkSpeedInWeb(velocity);
             return velocity;
         }
         return original.call(instance, oldVelocity);

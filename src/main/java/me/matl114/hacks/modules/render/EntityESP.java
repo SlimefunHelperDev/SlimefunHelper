@@ -40,10 +40,7 @@ public class EntityESP extends BaseModule {
     public final FlagRef enable = flagBuilder(entityEsp.add("enable")).build();
 
     public final KeyBindRef hotkeyToggle = toggleHotkey(
-                    Configs.RENDER_CONFIG,
-                    entityEsp.add("hotkey").toPath(),
-                    new MultiKeyBind(),
-                    entityEsp.add("enable").toPath())
+                    entityEsp.add("hotkey"), new MultiKeyBind(), entityEsp.add("enable"))
             .build();
 
     public final EnumRef<RenderMode> renderMode = builder(entityEsp.add("render-mode"), RenderMode.class)
@@ -51,8 +48,7 @@ public class EntityESP extends BaseModule {
             .build();
 
     public final NBTRef<EntrySet<EntityType<?>>> whiteList = builder(
-                    Configs.RENDER_CONFIG, EntrySet.<EntityType<?>>parameter())
-            .path(entityEsp.add("whitelist").toPath())
+                    entityEsp.add("whitelist"), EntrySet.<EntityType<?>>parameter())
             .defaultValue(new EntrySet<>(new Regex("player,wither"), Registries.ENTITY_TYPE))
             .build();
 
@@ -118,7 +114,7 @@ public class EntityESP extends BaseModule {
 
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
         registerListener(RenderListener.getRender2DEvent(), this::onRender2D);
-        registerListener(Listener.getPostGameTick(), this::onTick);
+        registerListener(Listener.getPostTick(), this::onTick);
     }
 
     private final RenderCollector<Entity> renderOutline = RenderCollectors.createEntityBoxCollector(true, false, false);
@@ -131,6 +127,7 @@ public class EntityESP extends BaseModule {
         renderFace.clear();
         renderBoundary.clear();
         entityTracer.clear();
+        if (checkNull()) return;
 
         boolean enable = this.enable.get();
         if (enable) {

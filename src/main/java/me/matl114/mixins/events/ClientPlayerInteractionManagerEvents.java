@@ -1,5 +1,6 @@
 package me.matl114.mixins.events;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -7,8 +8,11 @@ import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import java.util.ArrayDeque;
 import java.util.Optional;
 import me.matl114.accessors.access.PlayerInteractBlockC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerInteractionManagerAccess;
+import me.matl114.accessors.events.PlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.RecipeClickableImpl;
 import me.matl114.events.impl.SlotClickAction;
 import me.matl114.events.impl.UseItem;
 import me.matl114.events.impl.UseItemOnBlock;
@@ -24,7 +28,9 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.Packet;
 import net.minecraft.recipe.NetworkRecipeId;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.stat.StatHandler;
 import net.minecraft.util.ActionResult;
@@ -45,15 +51,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Environment(EnvType.CLIENT)
 @Mixin(ClientPlayerInteractionManager.class)
-public abstract class ClientPlayerInteractionManagerEvents {
+public abstract class ClientPlayerInteractionManagerEvents implements ClientPlayerInteractionManagerAccess {
 
     @Shadow
     @Final
     private MinecraftClient client;
 
+    @Shadow
+    public abstract ActionResult interactBlockInternal(ClientPlayerEntity player, Hand hand, BlockHitResult hitResult);
+
+    @Shadow
+    protected abstract Packet method_41929(Hand par1, PlayerEntity par2, MutableObject par3, int par4);
+
     @Inject(method = "clickRecipe", at = @At("HEAD"))
     public void onClickRecipe(int syncId, NetworkRecipeId recipeId, boolean craftAll, CallbackInfo ci) {
-        Listener.getClickCraftingRecipe().broadcast(recipeId);
+        Listener.getClickCraftingRecipe().broadcast(new RecipeClickableImpl(recipeId));
     }
 
     @Inject(
@@ -66,7 +78,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
             cancellable = true)
     private void onCancelSend(PlayerEntity player, Hand hand, CallbackInfoReturnable<ActionResult> cir) {
         Event<UseItem> handEvent =
-                new Event<>(new UseItem(ActionResult.PASS, hand, player.getStackInHand(hand)), true, true);
+                new Event<>(new UseItem(ActionResult.PASS, hand, player.getStackInHand(hand)), true, false);
         Listener.getPrePlayerUseItem().handleValue(handEvent);
         if (handEvent.isCancelled()) {
             cir.setReturnValue(handEvent.context.actionResult());
@@ -91,7 +103,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
         original.call(instance, world, (SequencedPacketCreator) (seq) -> {
             var packet = packetCreator.predict(seq);
             ActionResult acc = mutableObject.getValue();
-            Event<UseItem> eventResult = new Event<>(new UseItem(acc, hand, stackCopy), false, true);
+            Event<UseItem> eventResult = new Event<>(new UseItem(acc, hand, stackCopy), false, false);
             Listener.getPostPlayerUseItem().handleValue(eventResult);
             mutableObject.setValue(eventResult.context.actionResult());
             return packet;
@@ -107,7 +119,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
             @Local(argsOnly = true) LocalRef<BlockHitResult> hand2) {
         ItemStack currentStack = player.getStackInHand(hand);
         Event<UseItemOnBlock> blockHitResultEvent = new Event<>(
-                new UseItemOnBlock(hitResult, ActionResult.SUCCESS, Optional.empty(), hand, currentStack), true, true);
+                new UseItemOnBlock(hitResult, ActionResult.SUCCESS, Optional.empty(), hand, currentStack), true, false);
         Listener.getPrePlayerUseItemAtBlock().handleValue(blockHitResultEvent);
         if (blockHitResultEvent.isCancelled()) {
             cir.setReturnValue(blockHitResultEvent.context.actionResult());
@@ -177,7 +189,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
                         hand,
                         stackCopy),
                 false,
-                true);
+                false);
         Listener.getPostPlayerUseItemOnBlock().handleValue(eventResult);
         actionResult.setValue(eventResult.context.actionResult());
     }
@@ -196,23 +208,41 @@ public abstract class ClientPlayerInteractionManagerEvents {
             re.setValue(true);
         }
     }
-
-    @Inject(method = "clickSlot", at = @At("HEAD"), cancellable = true)
-    public void onClickSlot(
-            int syncId, int slotId, int button, SlotActionType actionType, PlayerEntity player, CallbackInfo ci) {
-        Event<SlotClickAction> eventClickSlot =
-                new Event<>(new SlotClickAction(actionType, syncId, slotId, button), true, false);
-        Listener.getPreClickSlot().handleValue(eventClickSlot);
-        if (eventClickSlot.isCancelled()) {
-            ci.cancel();
-            return;
+    // inject using wrapper to adapt CurrentServerHandler interface, and adapt viafabric
+    @WrapMethod(method = "clickSlot")
+    private void onClickSlotWrapper(
+            int syncId,
+            int slotId,
+            int button,
+            SlotActionType actionType,
+            PlayerEntity player,
+            Operation<Void> original) {
+        ScreenHandler handler = player.currentScreenHandler;
+        ScreenHandler realHandler = PlayerEntityAccess.of(player).getCurrentServerHandler();
+        if (realHandler != handler && handler.syncId != syncId) {
+            // fix with the right syncId
+            // only fix mismatched, because outer might change currentScreenHandler to match the syncId
+            player.currentScreenHandler = realHandler;
+        } else {
+            handler = null;
         }
-    }
-
-    @Inject(method = "clickSlot", at = @At("RETURN"))
-    public void onClickSlotPost(
-            int syncId, int slotId, int button, SlotActionType actionType, PlayerEntity player, CallbackInfo ci) {
-        Listener.getPostClickSlot().broadcast(new SlotClickAction(actionType, syncId, slotId, button));
+        try {
+            Event<SlotClickAction> eventClickSlot =
+                    new Event<>(new SlotClickAction(actionType, syncId, slotId, button), true, false);
+            Listener.getPreClickSlot().handleValue(eventClickSlot);
+            if (eventClickSlot.isCancelled()) {
+                return;
+            }
+            try {
+                original.call(syncId, slotId, button, actionType, player);
+            } finally {
+                Listener.getPostClickSlot().broadcast(new SlotClickAction(actionType, syncId, slotId, button));
+            }
+        } finally {
+            if (handler != null) {
+                player.currentScreenHandler = handler;
+            }
+        }
     }
 
     @Inject(
@@ -228,5 +258,15 @@ public abstract class ClientPlayerInteractionManagerEvents {
             CallbackInfoReturnable<ClientPlayerEntity> cir) {
         ClientPlayerEntity player = cir.getReturnValue();
         Listener.getPlayerInitConfiguration().broadcast(player);
+    }
+
+    public ActionResult simulateInteractBlock(Hand hand, BlockHitResult hitResult) {
+        return this.interactBlockInternal(client.player, hand, hitResult);
+    }
+
+    public ActionResult simulateInteractItem(Hand hand) {
+        MutableObject<ActionResult> resultMutableObject = new MutableObject<>(ActionResult.PASS);
+        this.method_41929(hand, client.player, resultMutableObject, 0);
+        return resultMutableObject.getValue();
     }
 }

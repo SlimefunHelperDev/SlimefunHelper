@@ -25,6 +25,7 @@ import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.config.*;
 import me.matl114.hacks.utils.render.RenderCollectors;
+import me.matl114.hooks.MeteorHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.FileManager;
 import me.matl114.managers.command.MainCommand;
@@ -48,6 +49,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.PositionInterpolator;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.mob.Angerable;
 import net.minecraft.entity.mob.EndermanEntity;
@@ -194,7 +196,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
 
     private void updateRenderCollector() {
         fakePlayerLineCollector.clear();
-        if (mc.world == null) {
+        if (checkNull()) {
             clearFakePlayerTracking();
             return;
         }
@@ -259,17 +261,16 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
     public final FlagRef grimInterpolateBox =
             flagBuilder(attack.add("use-grim-interpolation-box")).build();
 
-    public final DoubleRef realMaxExtraDistance = doubleBuilder(attack.add("max-extra-distance-ignore-expanding"))
-            .defaultValue(3.6D)
-            .validator(Configs.doubleRange(1.0D, 10.0D))
-            .build();
-
     public final NBTRef<EntityTypeEntrySet> whiteListTypes = builder(attack.add("whitelist"), EntityTypeEntrySet.class)
             .defaultValue(new EntityTypeEntrySet(new Regex("^(monster|!endermite|player)$")))
             .build();
 
-    public final NBTRef<Regex> friendNameRegex = builder(attack.add("friends"), Regex.class)
-            .defaultValue(new Regex("^(.*NPC.*)$"))
+    public final NBTRef<Regex> friendPlayersRegex = builder(attack.add("friends-players"), Regex.class)
+            .defaultValue(new Regex("^()$"))
+            .build();
+
+    public final NBTRef<Regex> friendMobsRegex = builder(attack.add("friends-mobs"), Regex.class)
+            .defaultValue(new Regex("^()$"))
             .build();
 
     public final KeyBindRef addFriend = hotkey(attack.add("add-friend-hotkey"))
@@ -282,6 +283,9 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             .defaultValue(new OptionalPrimitive<>(
                     false, NBTTypes.STRING_TYPE, "/msg %s I have just added you to my friends list!"))
             .build();
+
+    public final FlagRef loadMeteorFriends =
+            flagBuilder(attack.add("load-meteor-client-friends")).build();
 
     public final FlagRef attackFriend =
             builder(attack.add("att-friend"), FlagRef.TYPE).defaultValue(true).build();
@@ -334,7 +338,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         registerListener(Listener.getOtherPlayerExitPoint(), this::onPlayerListExit);
         registerListener(
                 Listener.getPacketPostHandlePoint().getChannel(EntitySpawnS2CPacket.class), this::onPlayerSpawn);
-        registerListener(Listener.getPostGameTick(), this::updateRenderCollector);
+        registerListener(Listener.getPostTick(), this::updateRenderCollector);
         registerListener(RenderListener.getRender3DEvent(), this::onRenderFakePlayers);
     }
 
@@ -385,10 +389,45 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
 
     @Override
     public Box getEffectiveBox(Entity entity) {
-        if (grimInterpolateBox.get() && entity instanceof OtherClientPlayerEntity) {
+        if (entity instanceof PlayerEntity && !(entity instanceof OtherClientPlayerEntity)) {
+            return entity.getBoundingBox();
+        }
+        if (grimInterpolateBox.get() && entity instanceof LivingEntity) {
             return CombatExtra.INSTANCE.getTracker(entity).getInteractBox(entity);
         }
         return entity.getBoundingBox();
+    }
+
+    public Box getEffectiveBox(Entity entity, int ticksLater) {
+        if (ticksLater <= 0 || entity instanceof PlayerEntity && !(entity instanceof OtherClientPlayerEntity)) {
+            return getEffectiveBox(entity);
+        }
+        if (grimInterpolateBox.get() && entity instanceof LivingEntity) {
+            return CombatExtra.INSTANCE
+                    .getTracker(entity)
+                    .getNextInterpolatedBox(entity, ticksLater, CombatExtra.INSTANCE.maySkipInterpolationTick());
+        }
+        return grimInterpolateBox.get() ? entity.getBoundingBox() : getVanillaInterpolatedBox(entity, ticksLater);
+    }
+
+    private Box getVanillaInterpolatedBox(Entity entity, int ticksLater) {
+        PositionInterpolator interpolator = entity.getInterpolator();
+        if (interpolator == null || !interpolator.isInterpolating()) return entity.getBoundingBox();
+
+        int remaining = interpolator.data.step;
+        Vec3d pos = entity.getPos();
+        Vec3d target = interpolator.getLerpedPos();
+        Vec3d lastPos = interpolator.lastPos;
+        if (lastPos != null) {
+            Vec3d delta = pos.subtract(lastPos);
+            if (entity.getEntityWorld().isSpaceEmpty(entity, entity.dimensions.getBoxAt(target.add(delta)))) {
+                target = target.add(delta);
+            }
+        }
+        for (int i = 0; i < ticksLater && remaining > 0; i++, remaining--) {
+            pos = pos.add(target.subtract(pos).multiply(1.0 / remaining));
+        }
+        return entity.getBoundingBox().offset(pos.subtract(entity.getPos()));
     }
 
     public Stream<Vec3d> getPotentialEyeHeights(Vec3d pos) {
@@ -400,7 +439,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         Vec3d syncPos = PositionPredict.INSTANCE.getPredictor(entity).getCurrentSyncedPos();
         Box syncBox = entity.dimensions.getBoxAt(syncPos);
         if (syncBox.squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                >= MathUtils.s2(CombatExtra.INSTANCE.getAttackRangeAttribute() + realMaxExtraDistance.get())) {
+                >= MathUtils.s2(CombatExtra.INSTANCE.getMaxedServerAttackRange())) {
             return false;
         }
         return isWithinAttackRange(pos, getEffectiveBox(entity), CombatExtra.INSTANCE.getAttackAtTargetRange(entity));
@@ -409,7 +448,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
     public boolean isWithinAttackRange(Vec3d pos, Entity entity, double range) {
         if (pos.squaredDistanceTo(entity.getPos())
                 > MathUtils.s2(range
-                        + realMaxExtraDistance.get()
+                        + CombatExtra.INSTANCE.realMaxExtraDistance.get()
                         + Math.max(entity.dimensions.height(), entity.dimensions.width()))) {
             return false;
         }
@@ -417,7 +456,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             Vec3d syncPos = PositionPredict.INSTANCE.getPredictor(entity).getCurrentSyncedPos();
             Box syncBox = entity.dimensions.getBoxAt(syncPos);
             if (syncBox.squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                    >= MathUtils.s2(range + realMaxExtraDistance.get())) {
+                    >= MathUtils.s2(range + CombatExtra.INSTANCE.realMaxExtraDistance.get())) {
                 return false;
             }
         }
@@ -430,7 +469,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
 
     public boolean isWithinAttackRange(Vec3d pos, Box box, double range) {
         if (box.squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                >= MathUtils.s2(range + realMaxExtraDistance.get())) {
+                >= MathUtils.s2(range + CombatExtra.INSTANCE.realMaxExtraDistance.get())) {
             // filter all outofrange
             // optimize calculation
             return false;
@@ -576,7 +615,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             // if it is not friendly to us, and attackHostile is enabled, then we can still attack them
         }
 
-        if (!isNotFriend(target)) {
+        if (!isNotFriendly(target)) {
             return false;
         }
 
@@ -598,17 +637,23 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             return false;
         }
         FriendListStorage list = playerList;
-        return (list != null && list.contains(playerName));
+        if (list != null && list.contains(playerName)) {
+            return true;
+        }
+        if (loadMeteorFriends.get() && MeteorHooks.getInstance().isFriend(playerName)) {
+            return true;
+        }
+        return false;
     }
 
     public boolean isInFriendList(PlayerEntity e) {
         return isFriend(e.getNameForScoreboard());
     }
 
-    public boolean isNotFriend(Entity e) {
+    public boolean isNotFriendly(Entity e) {
         if (e instanceof PlayerEntity pl) {
             String name = pl.getNameForScoreboard();
-            Regex regex = friendNameRegex.get();
+            Regex regex = friendPlayersRegex.get();
             if (regex != null && regex.test(name)) {
                 // friend
                 return false;
@@ -621,15 +666,14 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
             return true;
         } else {
             if (e.hasCustomName()) {
-                if (attackNamedEntity.get()) {
-                    Regex regex = friendNameRegex.get();
-                    if (regex != null && regex.test(ChatUtils.textToString(e.getCustomName()))) {
-                        return false;
-                    }
-                    return true;
-                } else {
+                if (!attackNamedEntity.get()) {
                     return false;
                 }
+                Regex regex = friendMobsRegex.get();
+                if (regex != null && regex.test(ChatUtils.textToString(e.getCustomName()))) {
+                    return false;
+                }
+                return true;
             } else {
                 return true;
             }
@@ -678,15 +722,11 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         if (!invulnerable.get()) {
             if (e instanceof PlayerEntity pl) {
                 // login players are invulnerable
-                if (pl.getAttributeValue(EntityAttributes.MOVEMENT_SPEED) < 1e-6) {
+                if (pl.getAttributeValue(EntityAttributes.MOVEMENT_SPEED) < 1e-6 && !pl.isFallFlying()) {
                     return false;
                 }
                 // creative players are invulnerable
                 if (pl.isCreative()) {
-                    return false;
-                }
-                // wtf
-                if (pl.isInvulnerable()) {
                     return false;
                 }
             }
@@ -716,13 +756,14 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         return getAttackableEntities(nearbyOverride, 0, this::canAttack);
     }
 
-    public List<Entity> getAttackableEntities(double nearbyOverride, int ticks, Predicate<Entity> predicate) {
-        if (mc.world == null) {
+    public List<Entity> getAttackableEntities(double nearbyOverride, int ticksLater, Predicate<Entity> predicate) {
+        if (mc.world == null || mc.player == null) {
             return List.of();
         }
         List<Entity> entities = new ArrayList<>();
         for (var re : mc.world.getEntities()) {
-            if (isTargetInRange(re, nearbyOverride, ticks) && predicate.test(re)) {
+            double range = Math.max(nearbyOverride, CombatExtra.INSTANCE.getAttackAtTargetRange(re));
+            if (isWithinAttackRange(mc.player.getPos(), getEffectiveBox(re, ticksLater), range) && predicate.test(re)) {
                 entities.add(re);
             }
         }
@@ -749,12 +790,10 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         return entities;
     }
 
-    public boolean isTargetInRange(Entity e, double nearby, int ticks) {
+    public boolean isTargetInRange(Entity e, double nearby) {
         if (mc.player == null) return false;
         nearby = Math.max(nearby, CombatExtra.INSTANCE.getAttackAtTargetRange(e));
-        Vec3d predictedPlayerPos =
-                mc.player.getPos().add(mc.player.getVelocity().multiply(mc.player.isFallFlying() ? ticks : 0));
-        return isWithinAttackRange(predictedPlayerPos, e, nearby);
+        return isWithinAttackRange(mc.player.getPos(), e, nearby);
     }
 
     public Entity searchAttackEntity(double nearby, boolean autoSelect) {

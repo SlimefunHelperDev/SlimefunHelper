@@ -13,23 +13,23 @@ import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.Interact;
+import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.interact.InteractRequest;
 import me.matl114.hacks.utils.interact.InteractionQueue;
 import me.matl114.hacks.utils.interact.TaskAction;
-import me.matl114.hacks.utils.tasks.TimerExecutor;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.collections.FlagEntry;
 import net.minecraft.block.BlockWithEntity;
@@ -40,8 +40,6 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -49,6 +47,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.EmptyBlockView;
 
 public class GrimIdiots extends BaseModule {
     public GrimIdiots() {
@@ -107,18 +106,36 @@ public class GrimIdiots extends BaseModule {
     }
 
     private final InteractionQueue placementQueue = new InteractionQueue(
-            64, Hand.MAIN_HAND, GhostHandMode.INV_SWAP, false, LegalInteractMode.LEGACY_SLIENT_ROT, true);
+            64,
+            Hand.MAIN_HAND,
+            GhostHandMode.INV_SWAP,
+            new PlaceOption(false, false),
+            LegalInteractMode.LEGACY_SLIENT_ROT,
+            true);
 
     private Double scoreItem(ItemStack stack) {
         if (stack.getItem() instanceof BlockItem bi) {
+            // 1. 优先黑曜石
             if (bi == Items.OBSIDIAN) {
                 return 1E8;
             }
-            return bi.getBlock() instanceof BlockWithEntity
-                    ? -333
-                    : (double) bi.getBlock().getHardness();
+            if (bi.getBlock() instanceof BlockWithEntity) {
+                return -333.0;
+            }
+            double hardness = bi.getBlock().getHardness();
+            // 2. 其次优先 default state 为完整方块的方块，再按硬度排序
+            return isDefaultFullCube(bi) ? 1E4 + hardness : hardness;
         }
         return null;
+    }
+
+    private static boolean isDefaultFullCube(BlockItem bi) {
+        try {
+            return bi.getBlock().getDefaultState().isFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        } catch (Throwable e) {
+            // 部分方块的形状计算依赖真实世界，空 BlockView 下可能抛异常，视为非完整方块
+            return false;
+        }
     }
 
     private void markDick() {
@@ -179,7 +196,7 @@ public class GrimIdiots extends BaseModule {
         String missing = !grimDisabler && !dupRot
                 ? "Disabler 当前不是 GRIM，且 ViaFabricPlus 不支持 DupRot"
                 : !grimDisabler ? "Disabler 当前不是 GRIM" : "ViaFabricPlus 不支持 DupRot";
-        Debug.chat(Text.literal("[GrimIdiots] " + missing + "；仍继续执行").formatted(Formatting.YELLOW));
+        logI18N("message.module.grim-idiots.missing-dependencies-continue", missing);
     }
 
     private void enqueueAirTStructure(
@@ -262,8 +279,8 @@ public class GrimIdiots extends BaseModule {
                 (queue, matched) -> {
                     interacted[0] = false;
                     if (!matched) return queue.abort();
-                    FlagEntry<BlockHitResult> supporting = InteractionTasks.getPlaceSupportingResult(
-                            pos, queue.enableAirPlace(), queue.enablePositionPlace());
+                    FlagEntry<BlockHitResult> supporting =
+                            InteractionTasks.getPlaceSupportingResult(pos, queue.placeOption());
                     if (!InteractUtils.canInteractAndPlace(mc.player, supporting)) return queue.success();
                     interacted[0] = true;
                     return queue.success(supporting.val());
@@ -302,8 +319,7 @@ public class GrimIdiots extends BaseModule {
 
     private boolean canPlaceBlock(InteractionQueue queue, BlockPos pos) {
         return InteractUtils.canInteractAndPlace(
-                mc.player,
-                InteractionTasks.getPlaceSupportingResult(pos, queue.enableAirPlace(), queue.enablePositionPlace()));
+                mc.player, InteractionTasks.getPlaceSupportingResult(pos, queue.placeOption()));
     }
 
     private boolean isAutoPlaceTimedOut(int[] startTick) {
@@ -435,11 +451,7 @@ public class GrimIdiots extends BaseModule {
                     if (!matched) return queue.abort();
                     BlockPos armPos = pos.up().offset(turn);
                     var supporting = InteractionTasks.getPlaceSupportingResult(
-                            mc.player.getPos(),
-                            armPos,
-                            turn.getOpposite(),
-                            queue.enableAirPlace(),
-                            queue.enablePositionPlace());
+                            mc.player.getPos(), armPos, turn.getOpposite(), queue.placeOption());
                     if (supporting != null
                             && supporting.val().getBlockPos().equals(pos.up())
                             && supporting.val().getSide() == turn
@@ -498,28 +510,27 @@ public class GrimIdiots extends BaseModule {
                 && InventoryUtils.findPlayerItem(ItemStack::isEmpty, false, true) != null;
     }
 
-    TimerExecutor executor = new TimerExecutor();
-
     private void tickAutoNameWither() {
         if (autoName.get()) {
-            if (executor.canRun(2)) {
-                for (var re : mc.world.getEntitiesByType(
-                        EntityType.WITHER,
-                        mc.player.getBoundingBox().expand(8, 8, 8),
-                        entity -> !entity.hasCustomName())) {
-                    if (!re.hasCustomName()) {
-                        var entry = InventoryUtils.findPlayerItem(
-                                stack -> stack.isOf(Items.NAME_TAG) && stack.contains(DataComponentTypes.CUSTOM_NAME),
-                                false,
-                                false);
-                        if (entry != null) {
-                            var val = InvExtra.INSTANCE.swapItemToHand(entry.index(), false, GhostHandMode.INV_SWAP);
-                            if (val != null) {
-                                Interact.INSTANCE.interactEntity(re);
-                                val.run();
-                                executor.mark();
-                                return;
-                            }
+            for (var re : mc.world.getEntitiesByType(
+                    EntityType.WITHER, mc.player.getBoundingBox().expand(8, 8, 8), entity -> !entity.hasCustomName())) {
+                if (SequencedActionManager.INSTANCE.getEntityInteractTracker().isWaitingResponse(re)) {
+                    continue;
+                }
+                if (!re.hasCustomName()) {
+                    var entry = InventoryUtils.findPlayerItem(
+                            stack -> stack.isOf(Items.NAME_TAG) && stack.contains(DataComponentTypes.CUSTOM_NAME),
+                            false,
+                            false);
+                    if (entry != null) {
+                        var val = InvExtra.INSTANCE.swapItemToHand(entry.index(), false, GhostHandMode.INV_SWAP);
+                        if (val != null) {
+                            Interact.INSTANCE.interactEntity(re);
+                            SequencedActionManager.INSTANCE
+                                    .getEntityInteractTracker()
+                                    .postInteract(re);
+                            val.run();
+                            return;
                         }
                     }
                 }
@@ -560,8 +571,8 @@ public class GrimIdiots extends BaseModule {
                             return queue.pause();
                         }
                         if (Tasks.getTick() < startTick[0] + 1) return queue.pause();
-                        FlagEntry<BlockHitResult> supporting = InteractionTasks.getPlaceSupportingResult(
-                                top, queue.enableAirPlace(), queue.enablePositionPlace());
+                        FlagEntry<BlockHitResult> supporting =
+                                InteractionTasks.getPlaceSupportingResult(top, queue.placeOption());
                         return queue.success(supporting.val());
                     },
                     null));

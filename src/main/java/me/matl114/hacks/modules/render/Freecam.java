@@ -36,16 +36,12 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
     public Freecam() {
         super("Freecam");
         bindFlag(enable);
-        MovementManager.registerMovementPipeline(this);
     }
 
     public final FlagRef enable = flagBuilder(freecam.add("enable")).build();
 
     public final KeyBindRef keyBind = moduleEntry(
-                    Configs.RENDER_CONFIG,
-                    freecam.add("enable-hotkey").toPath(),
-                    new MultiKeyBind(KeyCode.KEY_U),
-                    freecam.add("enable").toPath())
+                    freecam.add("enable-hotkey"), new MultiKeyBind(KeyCode.KEY_U), freecam.add("enable"))
             .build();
 
     public final DoubleRef speed = builder(freecam.add("speed"), DoubleRef.TYPE)
@@ -62,9 +58,10 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getPlayerRespawnPoint(), this::onWorldSwitch);
         registerListener(Listener.getTeleportationConfirm(), this::onPosResync);
-        registerListener(Listener.getPostGameTick(), this::onTick);
+        registerListener(Listener.getPostTick(), this::onTick);
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerInteractEntityC2SPacket.class),
                 this::onStopInteractWithSelf);
@@ -127,7 +124,7 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
     }
 
     public void onTick() {
-        if (camera == null || mc.world == null) return;
+        if (checkNull() || camera == null) return;
         // nop
         // mc.world.tickEntity(camera);
     }

@@ -3,7 +3,7 @@ package me.matl114.hacks.modules.move;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -213,7 +213,7 @@ public class AutoResync extends BaseModule {
             EntityUtils.setEntityPitchSafe(mc.player, restoreRot.x);
             PlayerStateManager.setPlayerYawSafe(mc.player, restoreRot.y);
             // fucking very important. shit
-            ClientPlayerAccess.of(mc.player).resyncRot();
+            ClientPlayerEntityAccess.of(mc.player).resyncRot();
             restoreRot = null;
         }
     }
@@ -248,7 +248,6 @@ public class AutoResync extends BaseModule {
     }
 
     public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        if (event.context().getValue().isOptionPreset()) return;
         switch (event.context.getValue()) {
             case HACKING, VANILLA, AC_VULCAN -> {
                 if (autoResyncPosDistance.get() < 0) {

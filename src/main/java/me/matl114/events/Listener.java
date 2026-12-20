@@ -18,13 +18,11 @@ import me.matl114.events.channels.EventChannel;
 import me.matl114.events.channels.EventChannelDispatcher;
 import me.matl114.events.channels.PacketEventChannel;
 import me.matl114.events.impl.*;
-import me.matl114.managers.Tasks;
+import me.matl114.hacks.utils.world.BlockScanner;
 import me.matl114.managers.input.IHotKey;
 import me.matl114.managers.input.IInputManager;
 import me.matl114.utils.collections.FPoint;
 import me.matl114.utils.collections.Point;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.hud.ChatHudLine;
 import net.minecraft.client.gui.hud.MessageIndicator;
@@ -44,7 +42,6 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.network.ClientConnection;
 import net.minecraft.network.NetworkSide;
 import net.minecraft.network.OffThreadException;
-import net.minecraft.network.listener.ClientCookieRequestPacketListener;
 import net.minecraft.network.listener.ClientPlayPacketListener;
 import net.minecraft.network.listener.PacketListener;
 import net.minecraft.network.message.MessageSignatureData;
@@ -58,7 +55,6 @@ import net.minecraft.network.packet.s2c.play.ChunkSentS2CPacket;
 import net.minecraft.network.packet.s2c.play.StartChunkSendS2CPacket;
 import net.minecraft.network.packet.s2c.query.PingResultS2CPacket;
 import net.minecraft.particle.ParticleEffect;
-import net.minecraft.recipe.NetworkRecipeId;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.TagKey;
@@ -67,7 +63,6 @@ import net.minecraft.util.*;
 import net.minecraft.util.crash.CrashException;
 import net.minecraft.util.crash.CrashReport;
 import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -133,10 +128,6 @@ public class Listener {
         return (s2c ? s2cPacketTypes : c2sPacketTypes).get(id);
     }
 
-    public static <T extends Packet<?>> EventChannel<T> getPacketListenerPoint(Class<T> clazz) {
-        return packetPoint.getChannel(clazz);
-    }
-    //    private static final Map<Class<?>, CatcherPoint<Event<Packet<?>>>> packetCatcher = new ConcurrentHashMap<>();
     private static final Map<Class<? extends Packet<?>>, Class<? extends Packet<?>>> mappedPacketClass =
             new ConcurrentHashMap<>();
 
@@ -153,78 +144,9 @@ public class Listener {
         return (Class<W>) clazz1;
     }
 
-    protected static <T extends Packet<?>> Consumer<Event<T>> wrapListener(Predicate<T> w) {
-        return (packetEvent -> {
-            if (packetEvent.isCancelled()) {
-                return;
-            }
-            boolean how = w.test(packetEvent.context());
-            if (!how) {
-                packetEvent.cancel();
-            }
-        });
-    }
-
-    protected static <T extends Packet<?>> Consumer<Event<T>> wrapListener(BiPredicate<ClientConnection, T> w) {
-        return (packetEvent -> {
-            if (packetEvent.isCancelled()) {
-                return;
-            }
-            boolean how = w.test(packetEvent.getArgs(0), packetEvent.context());
-            if (!how) {
-                packetEvent.cancel();
-            }
-        });
-    }
-
-    protected static <T> Consumer<Event<T>> wrapListener(Consumer<T> w) {
-        return (packetEvent -> {
-            if (packetEvent.isCancelled()) {
-                return;
-            }
-            w.accept(packetEvent.context());
-        });
-    }
-
-    public static void registerPacketListener(Consumer<Packet<?>> packetListener, boolean isS2C) {
-        if (isS2C) {
-            getPacketAcceptPoint().registerHandler(wrapListener(packetListener));
-        } else {
-            getPacketSendPoint().registerHandler(wrapListener(packetListener));
-        }
-    }
-
-    public static void registerPacketListener(Predicate<Packet<?>> packetListener, boolean isS2C) {
-        if (isS2C) {
-            getPacketAcceptPoint().registerHandler(wrapListener(packetListener));
-        } else {
-            getPacketSendPoint().registerHandler(wrapListener(packetListener));
-        }
-    }
-
-    public static void registerPacketListener(BiPredicate<ClientConnection, Packet<?>> packetListener, boolean isS2C) {
-        if (isS2C) {
-            getPacketAcceptPoint().registerHandler(wrapListener(packetListener));
-        } else {
-            getPacketSendPoint().registerHandler(wrapListener(packetListener));
-        }
-    }
-
-    public static <T extends Packet<?>> void registerSinglePacketListener(Class<T> clazz, Consumer<T> predicate) {
-        getPacketListenerPoint(clazz).registerHandler(wrapListener(predicate));
-    }
-
-    public static <T extends Packet<?>> void registerSinglePacketListener(Class<T> clazz, Predicate<T> predicate) {
-        getPacketListenerPoint(clazz).registerHandler(wrapListener(predicate));
-    }
-
-    public static <T extends Packet<?>> void registerSinglePacketListener(
-            Class<T> clazz, BiPredicate<ClientConnection, T> predicate) {
-        getPacketListenerPoint(clazz).registerHandler(wrapListener(predicate));
-    }
-
+    // 最近建立的客户端连接；连接关闭后清空。netty 线程也会读取，所以是 volatile
     @Getter
-    public static ClientConnection clientConnection;
+    public static volatile ClientConnection clientConnection;
 
     public static ClientConnectionAccess getConnectionAccess() {
         return ClientConnectionAccess.of(clientConnection);
@@ -302,6 +224,10 @@ public class Listener {
     @Getter
     @Broadcast
     private static final EventChannel<World> worldSwitchPoint = new EventChannel<>();
+    // 离开当前世界（断线、进入 reconfiguration、切换维度），在主线程上派发，先于 worldSwitchPoint、serverLeavePoint 和玩家重置
+    @Getter
+    @Broadcast
+    private static final EventChannel<LeaveWorld> worldLeavePoint = new EventChannel<>();
     // disconnect or enter reconfiguration
     @Getter
     @Broadcast
@@ -423,6 +349,10 @@ public class Listener {
     private static final EventChannel<HandledScreen<?>> postOpenHandledScreen = new EventChannel<>();
 
     @Getter
+    @Broadcast
+    private static final EventChannel<SlotUpdate> slotUpdatePoint = new EventChannel<>();
+
+    @Getter
     @Broadcast //  note: this is called when a screen open for the first time, or change its size. most screen clear
     // their children after change, but not all of them
     private static final EventChannelDispatcher<Screen> postInitializeScreen = new EventChannelDispatcher<>(
@@ -444,7 +374,7 @@ public class Listener {
 
     @Getter
     @Broadcast
-    private static final EventChannel<NetworkRecipeId> clickCraftingRecipe = new EventChannel<>();
+    private static final EventChannel<RecipeClickable> clickCraftingRecipe = new EventChannel<>();
 
     // packet events
     @Cancelable
@@ -560,11 +490,6 @@ public class Listener {
 
     @Getter
     @Modifiable
-    @Cancelable
-    private static final EventChannel<Integer> playerFallFlyingTick = new EventChannel<>();
-
-    @Getter
-    @Modifiable
     @Cancelable // records whether a Elytra flying should be started, every condition is considered, you can use this
     // event to also stop fallFlying
     @ExtraArgs(
@@ -667,21 +592,21 @@ public class Listener {
     @Broadcast
     private static final EventChannel<Void> resetWorldScannListener = new EventChannel<>();
 
-    @Getter
-    @Broadcast
-    private static final EventChannel<List<BiPredicate<BlockPos, BlockState>>> worldScannChunkBlockFilterList =
-            new EventChannel<>();
-
-    @Getter
-    @Broadcast
-    @ExtraArgs({BlockPos.class, ChunkPos.class})
-    private static final EventChannelDispatcher<BlockState> worldScannBlockResult =
-            new EventChannelDispatcher<>(AbstractBlock.AbstractBlockState::getBlock);
-
+    /**
+     * 区块即将被异步扫描：监听者往列表里加入自己的 {@link BlockScanner}，扫描命中时调用其回调。
+     * 监听者与回调都在该区块的扫描任务链（WorldTasks.scheduleChunkTask）上执行：同一区块内与
+     * {@link #worldAsyncScannBlock} 串行有序，不同区块可能并发，共享数据需线程安全。
+     */
     @Getter
     @Broadcast
     @ExtraArgs({ChunkPos.class})
-    private static final EventChannel<Map<BlockPos, BlockState>> worldScannChunkResult = new EventChannel<>();
+    private static final EventChannel<List<BlockScanner>> worldAsyncScannChunk = new EventChannel<>();
+
+    /** 已扫描区块内的单个方块变化（newState 为执行时读取的当前状态），在该区块的扫描任务链上发布。按 newState 的方块分发。 */
+    @Getter
+    @Broadcast
+    private static final EventChannelDispatcher<BlockUpdate> worldAsyncScannBlock =
+            new EventChannelDispatcher<>(s -> s.newState().getBlock());
 
     // client interactions and attacks
     @Getter // handle player uses and attacks
@@ -695,10 +620,6 @@ public class Listener {
     @Getter
     @Cancelable
     private static final EventChannel<Boolean> playerDropSelectedItem = new EventChannel<>();
-
-    @Getter
-    @Cancelable
-    private static final EventChannel<Void> playerCloseHandledScreen = new EventChannel<>();
 
     @Getter
     @Cancelable
@@ -793,10 +714,10 @@ public class Listener {
     @ExtraArgs({NetworkSide.class, Boolean.class})
     private static final EventChannel<ChannelPipeline> connectionChannelInitialize = new EventChannel<>();
 
+    // 客户端发起连接（发出握手）时广播，包括服务器列表 ping，用 ConnectionEstablish#intent 区分
     @Getter
     @Broadcast
-    @ExtraArgs({NetworkSide.class, PacketListener.class})
-    private static final EventChannel<ClientConnection> connectionEstablish = new EventChannel<>();
+    private static final EventChannel<ConnectionEstablish> connectionEstablish = new EventChannel<>();
 
     // misc
 
@@ -945,42 +866,30 @@ public class Listener {
         });
     }
 
-    public static void onClientConnectionEstablish(Event<ClientConnection> event) {
-        if (event.getArgs(0) == NetworkSide.CLIENTBOUND
-                && event.getArgs(1) instanceof ClientCookieRequestPacketListener) {
-            clientConnection = event.context;
-            Tasks.scheduleRepeated(
-                    () -> {
-                        // after the connection
-                        if (clientConnection != null
-                                && clientConnection.isChannelAbsent()
-                                && !clientConnection.isOpen()) {
-                            clientConnection = null;
-                            return true;
-                        }
-                        return false;
-                    },
-                    20,
-                    20);
-        }
+    public static void onClientConnectionEstablish(Event<ConnectionEstablish> event) {
+        // 服务器列表 ping 不记录
+        if (!event.context.isJoiningGame()) return;
+        ClientConnection established = event.context.connection();
+        clientConnection = established;
+        // 握手 lambda 只在 channel 已赋值（channelActive 之后）且打开时执行，所以这里 channel 一定存在。channel 已经关闭时监听
+        // 会立刻回调。只有字段仍是这个连接时才清空，已被新连接替换则不动
+        established.channel.closeFuture().addListener(future -> {
+            if (clientConnection == established) clientConnection = null;
+        });
     }
 
     static {
         Listener.getPacketPreHandlePoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev));
         Listener.getPacketSendPoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev));
 
         Listener.getPacketPostHandlePoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev));
         Listener.getPacketPostScheduleSendPoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev));
         Listener.getConnectionEstablish()
-                .registerHandler((Consumer<Event<ClientConnection>>) Listener::onClientConnectionEstablish);
+                .registerHandler((Consumer<Event<ConnectionEstablish>>) Listener::onClientConnectionEstablish);
     }
 
     public static boolean handleException(Throwable e, ExceptionType type, Object... objects) {

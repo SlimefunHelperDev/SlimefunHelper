@@ -14,7 +14,8 @@ import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.With;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -73,17 +74,14 @@ public class MovTasks {
     // todo more optimize
 
     // teleport module
-    @ApiMethod(deprecate = true)
     public static void farawayMoveTo(Vec3d vec3d, boolean updatePlayer) {
         farawayMoveFromTo(mc.player.getPos(), vec3d, null, updatePlayer);
     }
 
-    @ApiMethod(deprecate = true)
     public static void farawayMove(Vec3d vec3d, boolean updatePlayer) {
         farawayMoveFromTo(mc.player.getPos(), mc.player.getPos().add(vec3d), null, updatePlayer);
     }
 
-    @ApiMethod(deprecate = true)
     public static void farawayMoveFromTo(Vec3d from, Vec3d to, Boolean onGroundOverride, boolean updatePlayer) {
         Vec3d vec3d = to.subtract(from);
         double len = vec3d.length();
@@ -198,42 +196,34 @@ public class MovTasks {
         }
     }
 
-    @ApiMethod
     public static MovingContext createMovContext(double a1, double b1, double c1) {
         return MovingContext.create(new Vec3d(a1, b1, c1));
     }
 
-    @ApiMethod
     public static MovingContext createMovContext(Vec3d vec3d) {
         return MovingContext.create(vec3d);
     }
 
-    @ApiMethod
     public static MovingContext createPlayerMovContext() {
         return MovingContext.create(mc.player.getPos());
     }
 
-    @ApiMethod
     public static MovInfo createNotOnGround(Vec3d vec3) {
         return MovInfo.createNotOnGround(vec3);
     }
 
-    @ApiMethod
     public static MovInfo createMovInfo(Vec3d to) {
         return MovInfo.create(to);
     }
 
-    @ApiMethod
     public static MovInfo createMovInfo(Vec3d to, Boolean onGround, boolean updatePlayerPos, Vec2f rotationOverride) {
         return new MovInfo(to, onGround, updatePlayerPos, rotationOverride);
     }
 
-    @ApiMethod
     public static List<MovInfo> createMovInfoList(List<Vec3d> vec3ds) {
         return vec3ds.stream().map(MovTasks::createMovInfo).collect(Collectors.toCollection(ArrayList::new));
     }
 
-    @ApiMethod
     public static List<MovInfo> createMovInfoList(
             List<Vec3d> vec3ds, boolean onGround, boolean updateplayerpos, Vec2f rotation) {
         return vec3ds.stream()
@@ -241,7 +231,6 @@ public class MovTasks {
                 .collect(Collectors.toCollection(ArrayList::new));
     }
 
-    @ApiMethod
     public static List<MovInfo> createNotOnGroundList(List<Vec3d> vec3ds) {
         return vec3ds.stream().map(MovTasks::createNotOnGround).collect(Collectors.toCollection(ArrayList::new));
     }
@@ -252,7 +241,6 @@ public class MovTasks {
         scheduleFarawayMoveInternal(deltaMovements, allowNextTick, MovingContext.create(from), considerNoFall);
     }
 
-    @ApiMethod
     public static void scheduleMoveSequence(
             MovingContext context, List<MovInfo> deltaMovements, boolean allowNextTick, boolean noFall) {
         scheduleFarawayMoveInternal(deltaMovements, allowNextTick, context, noFall);
@@ -326,7 +314,6 @@ public class MovTasks {
 
     // todo reconstruct the fucking project
     // return a N + 1 size of StepActionBundle
-    @ApiMethod
     public static List<StepActionBundle> createMovingPacketsForMovSequence(
             MovingContext context, List<MovInfo> deltaMovements, boolean allowFailure, boolean considerNoFall) {
         //        boolean shouldCheckSpeed = ! mc.player.isFallFlying() || (!
@@ -480,7 +467,7 @@ public class MovTasks {
                             // FORCE_RESET_DISTANCE;
                             // in case that resync packet cause OnGround falldamage
                             packets.get(i - 1 + emptyMoveCnt).addPost(() -> {
-                                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
                                 mc.player.setOnGround(false);
                             });
                             // }
@@ -543,7 +530,7 @@ public class MovTasks {
         if (considerNoFall) {
             // if (Math.abs(maxY - minY) > mc.player.getAttributeValue(EntityAttributes.SAFE_FALL_DISTANCE) - 1) {
             packets.get(packets.size() - 1).add(() -> {
-                ClientPlayerAccess.of(mc.player).setForceNoFall(true); // = MovTasks. FORCE_RESET_DISTANCE;
+                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true); // = MovTasks. FORCE_RESET_DISTANCE;
                 // in case that resync packet cause OnGround falldamage
                 mc.player.setOnGround(false);
             });
@@ -644,7 +631,6 @@ public class MovTasks {
         }
     }
 
-    @ApiMethod
     public static boolean isCollidingWithEnvironment(Entity entity) {
         final List<Box> collisionsBB = new java.util.ArrayList<>();
         final List<VoxelShape> collisionsVoxel = new java.util.ArrayList<>();
@@ -661,7 +647,6 @@ public class MovTasks {
                 true);
     }
 
-    @ApiMethod
     public static boolean isCollidingWithEnvironment(Entity entity, Box box) {
         final List<Box> collisionsBB = new java.util.ArrayList<>();
         final List<VoxelShape> collisionsVoxel = new java.util.ArrayList<>();
@@ -678,7 +663,6 @@ public class MovTasks {
                 true);
     }
 
-    @ApiMethod
     private static boolean checkEnvironmentCollision(
             Entity entity, Vec3d pos, boolean checkLiquid, boolean ignoreChunkBorder) {
         // should also consider entity collision, shit shulker
@@ -740,7 +724,6 @@ public class MovTasks {
     public static Vec3d LAST_TP_REQUEST;
     public static Vec3d LAST_TP_FROM;
 
-    @ApiMethod
     public static void executeTp(Vec3d target, double farawayTp, boolean command, boolean considerNoFall) {
         if (mc.player == null) return;
         LAST_TP_FROM = mc.player.getPos();
@@ -749,12 +732,10 @@ public class MovTasks {
     }
     // TODO: add height limit: based on world height limit: some world do not want player to reach lower than height
     // limit-or higher than bedrock or sth
-    @ApiMethod
     public static List<Vec3d> generateTpSequence(MovingContext context, Vec3d target, boolean considerEnvironment) {
         return generateTpSequence(context.from().getValue(), target, false, 200, considerEnvironment);
     }
 
-    @ApiMethod
     public static List<Vec3d> generateTpSequence(
             Vec3d current, Vec3d target, boolean command, double farawayTp, boolean considerEnvironment) {
         return ENGIN.generateTpSequence(current, target, command, farawayTp, considerEnvironment);
@@ -765,7 +746,7 @@ public class MovTasks {
         boolean collideAtTarget = checkEnvironmentCollision(mc.player, target, false, true);
         if (collideAtTarget) {
             if (command) {
-                Debug.chat("目标位置存在方块碰撞冲突, 无法执行tp");
+                Debug.chat(Text.translatable("message.command.tpa.tp.target-collision"));
             }
             return List.of();
         }
@@ -910,11 +891,11 @@ public class MovTasks {
                 horizontalY = currentY;
             }
         } else {
-            if (command) Debug.chat("水平差距过大,当前tp模式无法完成");
+            if (command) Debug.chat(Text.translatable("message.command.tpa.tp.horizontal-distance-too-large"));
             return List.of();
         }
         if (Math.abs(horizontalY - currentY) > maxYDelta || Math.abs(horizontalY - targetY) > maxYDelta) {
-            if (command) Debug.chat("y 差距过大,当前tp模式无法完成");
+            if (command) Debug.chat(Text.translatable("message.command.tpa.tp.vertical-distance-too-large"));
             return List.of();
         }
         Vec3d vec3d1 = current;
@@ -924,7 +905,6 @@ public class MovTasks {
         return List.of(vec3d1, vec3d2, vec3d3, vec3d4);
     }
 
-    @ApiMethod
     public static void scheduleTpInternal(
             MovingContext context,
             Vec3d target,
@@ -933,7 +913,10 @@ public class MovTasks {
             boolean fastMode,
             boolean considerNoFall) {
         if (mc.player == null) return;
-        if (command) Debug.chat("正在向", ChatUtils.getDisplayedLocationDouble(target), "执行tp行为");
+        if (command) {
+            Debug.chat(Text.translatable(
+                    "message.command.tpa.tp.executing", ChatUtils.getDisplayedLocationDouble(target)));
+        }
         Vec3d current = context.from.getValue();
         // simulate direct move
         Vec3d movement0 = target.subtract(current);
@@ -949,11 +932,11 @@ public class MovTasks {
             // direct tp should also consider about setBack falldistance, passing considerNoFall arguments to do that
             scheduleFarawayMoveInternal(movements, true, context, considerNoFall);
             if (considerNoFall) {
-                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
             }
         } else if (vc3d0.size() == 4) {
             if (command) {
-                Debug.chat("执行TP序列");
+                Debug.chat(Text.translatable("message.command.tpa.tp.executing-sequence"));
             }
             Vec3d vec3d1 = vc3d0.get(0);
             Vec3d vec3d2 = vc3d0.get(1);
@@ -1004,7 +987,7 @@ public class MovTasks {
                                     false);
                             // reset fall distance after scheduleTpInternal
                             if (considerNoFall && downWard0 && mc.player != null) {
-                                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
                                 mc.player.setOnGround(false);
                             }
                             //                    farawayMoveFromTo(vec3d3, vec3d4,  downWard0? Boolean.FALSE: null,
@@ -1021,7 +1004,7 @@ public class MovTasks {
             return;
         }
 
-        if (command) Debug.chat("tp行为已经执行, 若出现回弹或者位置不变,则目标位置不可达");
+        if (command) Debug.chat(Text.translatable("message.command.tpa.tp.completed"));
 
         //        if(currentY > world.getBottomY() + 64){
         //            //most likely
@@ -1029,12 +1012,11 @@ public class MovTasks {
         //        }
     }
 
-    private static boolean doIntercepteMovingPacketsWhileTp(PlayerMoveC2SPacket packet) {
+    private static void doIntercepteMovingPacketsWhileTp(Event<PlayerMoveC2SPacket> packet) {
         if (doingTp) {
             // capture no-tp packets
-            return false;
+            packet.cancel();
         }
-        return true;
     }
 
     private static boolean doIntercepteMoveVehiclePacketsWhileTp(VehicleMoveC2SPacket packet) {
@@ -1054,7 +1036,7 @@ public class MovTasks {
     private static void configureTpMaskPlayer(Event<ClientPlayerEntity> plaayer) {
         doingTp = false;
         // remove tick Movement packets when doing tp
-        ClientPlayerAccess.of(plaayer.context)
+        ClientPlayerEntityAccess.of(plaayer.context)
                 .getLegalMovementManager()
                 .addMovementModifier(new LegalMovementManager.MovementModifier() {
                     boolean resetThisTick;
@@ -1309,7 +1291,6 @@ public class MovTasks {
         return useStepheight;
     }
 
-    @ApiMethod
     public static Vec3d simulateMovement(Entity entity, Vec3d from, Vec3d vec3d, boolean serverMode) {
         // var simu = startSimulation();
         Entity rootEnity = entity.getRootVehicle();
@@ -1670,12 +1651,10 @@ public class MovTasks {
                 && noBlocksAround(mc.player);
     }
 
-    @ApiMethod
     public static void setupAutoResync(Vec3d pos) {
         getAutoResync().setAutoResyncSchedule(Optional.of(pos));
     }
 
-    @ApiMethod
     public static void setupAutoResync() {
         getAutoResync().setAutoResyncSchedule(Optional.empty());
     }
@@ -1741,6 +1720,9 @@ public class MovTasks {
     private static ElytraExtra elytraExtra;
 
     @Getter
+    private static FireworkExtra fireworkExtra;
+
+    @Getter
     private static ElytraFlight elytraFlight;
 
     //    @Getter
@@ -1768,6 +1750,9 @@ public class MovTasks {
     private static TargetCommand targetCommand;
 
     @Getter
+    private static TravelManager travelManager;
+
+    @Getter
     private static TravellingControl travellingControl;
 
     private static void initModules(ModuleManager m) {
@@ -1792,6 +1777,7 @@ public class MovTasks {
         moveTimer = new MoveTimer().register(m);
         stepHeight = new StepHeight().register(m);
         elytraExtra = new ElytraExtra().register(m);
+        fireworkExtra = new FireworkExtra().register(m);
         elytraFlight = new ElytraFlight().register(m);
         elytraGrimAccelerate = new ElytraGrimAccelerate().register(m);
         elytraJump = new ElytraJump().register(m);
@@ -1801,6 +1787,7 @@ public class MovTasks {
         floatingUtils = new FloatingUtils().register(m);
         tpaCommand = new TpaCommand().register(m);
         targetCommand = new TargetCommand().register(m);
+        travelManager = new TravelManager().register(m);
         travellingControl = new TravellingControl().register(m);
     }
 
@@ -1834,7 +1821,9 @@ public class MovTasks {
 
         //        Listener.registerSinglePacketListener(PlayerPositionLookS2CPacket.class,
         // MovTasks::listenPositionResync);
-        Listener.registerSinglePacketListener(PlayerMoveC2SPacket.class, MovTasks::doIntercepteMovingPacketsWhileTp);
+        Listener.getPacketPoint()
+                .getChannel(PlayerMoveC2SPacket.class)
+                .registerHandler(MovTasks::doIntercepteMovingPacketsWhileTp);
         Listener.getClientPlayerSendMovementPoint().registerHandler(MovTasks::doStopPlayerSendMovementPackets);
 
         moduleManager.registerFactories(MovTasks::initModules);
@@ -1936,7 +1925,8 @@ public class MovTasks {
                                     resolver.resolvePosition(reader, event.player.getExecutor(), eventResolver.errMsg));
                         } else {
                             eventResolver.errMsg.accept(
-                                    Text.literal("不存在这样的特殊位置: " + type).formatted(Formatting.RED));
+                                    Text.translatable("message.command.tpa.special-position.not-found", type)
+                                            .formatted(Formatting.RED));
                             eventResolver.resolve = Optional.empty();
                         }
                     }
@@ -2015,48 +2005,52 @@ public class MovTasks {
                     .findFirst()
                     .orElse(null);
             if (player == null) {
-                errMsg.accept(Text.literal("附近没有其他玩家!").formatted(Formatting.RED));
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.no-nearby-player")
+                        .formatted(Formatting.RED));
                 return null;
             } else {
-                errMsg.accept(Text.literal("找到附近的玩家: " + player.getName()).formatted(Formatting.GREEN));
+                errMsg.accept(
+                        Text.translatable("message.command.tpa.special-position.nearby-player-found", player.getName())
+                                .formatted(Formatting.GREEN));
             }
             return player.getPos();
         });
         specialPositionRegistry.put("mark", (re, var1, errMsg) -> {
             if (MovTasks.MARK != null) {
                 Vec3d pos = Vec3d.ZERO.add(MovTasks.MARK);
-                errMsg.accept(Text.literal("使用记录坐标： ").append(ChatUtils.getDisplayedLocationDouble(pos)));
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.using-mark")
+                        .append(ChatUtils.getDisplayedLocationDouble(pos)));
                 return pos;
             } else {
-                errMsg.accept(Text.literal("暂未记录坐标!"));
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.mark-not-set"));
                 return null;
             }
         });
         specialPositionRegistry.put("back", (re, var1, errMsg) -> {
             if (MovTasks.LAST_TP_FROM != null) {
-                errMsg.accept(
-                        Text.literal("使用上一个位置: ").append(ChatUtils.getDisplayedLocationDouble(MovTasks.LAST_TP_FROM)));
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.using-previous-position")
+                        .append(ChatUtils.getDisplayedLocationDouble(MovTasks.LAST_TP_FROM)));
                 return MovTasks.LAST_TP_FROM;
             }
-            errMsg.accept(Text.literal("找不到上一个位置"));
+            errMsg.accept(Text.translatable("message.command.tpa.special-position.previous-position-not-found"));
             return null;
         });
         specialPositionRegistry.put("desync", (re, var1, errMsg) -> {
             if (MovTasks.setBackLog.lastDesyncPos != null) {
-                errMsg.accept(Text.literal("使用上次客户端同步之前的位置")
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.using-desynced-position")
                         .append(ChatUtils.getDisplayedLocationDouble(MovTasks.setBackLog.lastDesyncPos)));
                 return MovTasks.setBackLog.lastDesyncPos;
             }
-            errMsg.accept(Text.literal("找不到上一次的客户端同步记录"));
+            errMsg.accept(Text.translatable("message.command.tpa.special-position.desynced-position-not-found"));
             return null;
         });
         specialPositionRegistry.put("lasttp", (re, var1, errMsg) -> {
             if (MovTasks.LAST_TP_REQUEST != null) {
-                errMsg.accept(Text.literal("使用上一个TP请求: ")
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.using-previous-tp-request")
                         .append(ChatUtils.getDisplayedLocationDouble(MovTasks.LAST_TP_REQUEST)));
                 return MovTasks.LAST_TP_REQUEST;
             }
-            errMsg.accept(Text.literal("找不到上一个TP请求"));
+            errMsg.accept(Text.translatable("message.command.tpa.special-position.previous-tp-request-not-found"));
             return null;
         });
         specialPositionRegistry.put("death", (re, var1, errMsg) -> {
@@ -2065,10 +2059,11 @@ public class MovTasks {
                 if (Objects.equals(b0.get().dimension(), mc.world.getRegistryKey())) {
                     return b0.get().pos().toBottomCenterPos();
                 } else {
-                    errMsg.accept(Text.literal("上次死亡位置不在该世界"));
+                    errMsg.accept(
+                            Text.translatable("message.command.tpa.special-position.death-position-in-other-world"));
                 }
             } else {
-                errMsg.accept(Text.literal("暂未死亡历史记录"));
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.no-death-history"));
             }
             return null;
         });
@@ -2085,7 +2080,8 @@ public class MovTasks {
                 SpecialPositionResolver resolver = specialPositionRegistry.get(val);
                 return resolver.resolvePosition(reader, var1, errMsg);
             } else {
-                errMsg.accept(Text.literal("不存在这样的特殊位置: " + type).formatted(Formatting.RED));
+                errMsg.accept(Text.translatable("message.command.tpa.special-position.not-found", type)
+                        .formatted(Formatting.RED));
             }
         }
         return null;

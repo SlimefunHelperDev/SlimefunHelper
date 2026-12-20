@@ -1,5 +1,6 @@
 package me.matl114.hacks.modules.extra;
 
+import java.lang.ref.WeakReference;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.hacks.CombatTasks;
@@ -12,7 +13,6 @@ import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.InventoryUtils;
-import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityStatuses;
 import net.minecraft.entity.EntityType;
@@ -77,30 +77,44 @@ public class AutoLogout extends BaseModule {
     @Override
     public void registerAll() {
         super.registerAll();
-        registerListener(Listener.getPostGameTick(), this::onTick);
+        registerListener(Listener.getPostTick(), this::onTick);
         registerListener(Listener.getPacketPoint().getChannel(EntityStatusS2CPacket.class), this::onPacketTotem);
         registerListener(
                 Listener.getPacketPostHandlePoint().getChannel(EntitySpawnS2CPacket.class), this::onPlayerSpawn);
     }
 
-    public void onTick(Event<ClientPlayerEntity> event) {
+    // the world a disconnect was queued for: conditions may stay true for many ticks,
+    // queue only one disconnect per world
+    private WeakReference<Object> logoutScheduledWorld = new WeakReference<>(null);
+
+    private void scheduleLogout() {
+        if (mc.world != null && mc.world == logoutScheduledWorld.get()) return;
+        logoutScheduledWorld = new WeakReference<>(mc.world);
+        MainTasks.scheduleDisconnect();
+    }
+
+    public void onTick() {
+        if (checkNull()) return;
         if (enable.get()) {
-            ClientPlayerEntity player = event.context;
+            var player = mc.player;
             if (healthEnable.get() && player.getHealth() <= healthThreshold.get()) {
-                MainTasks.scheduleDisconnect();
+                // turn off after triggering, like min-height, so AutoReconnect does not loop
+                healthEnable.set(false);
+                scheduleLogout();
                 return;
             }
             if (totemLeftEnable.get()) {
                 double cnt = InventoryUtils.computePlayerInventory(
                         (v) -> v.getItem() == Items.TOTEM_OF_UNDYING ? (double) v.getCount() : null, false);
                 if (cnt <= totemLeftThreshold.get()) {
-                    MainTasks.scheduleDisconnect();
+                    totemLeftEnable.set(false);
+                    scheduleLogout();
                     return;
                 }
             }
             if (minHeightEnable.get() && player.getY() < minHeightThreshold.get()) {
                 minHeightEnable.set(false);
-                MainTasks.scheduleDisconnect();
+                scheduleLogout();
                 return;
             }
         }
@@ -121,7 +135,7 @@ public class AutoLogout extends BaseModule {
                                 (v) -> v.getItem() == Items.TOTEM_OF_UNDYING ? (double) v.getCount() : null, false)
                         - 1;
                 if (cnt <= leftTotem) {
-                    MainTasks.scheduleDisconnect();
+                    scheduleLogout();
                     return;
                 }
             }
@@ -133,8 +147,8 @@ public class AutoLogout extends BaseModule {
             EntitySpawnS2CPacket spawn = event.context();
             if (spawn.getEntityType() == EntityType.PLAYER && spawn.getEntityId() != mc.player.getId()) {
                 Entity entity = mc.world.getEntityById(spawn.getEntityId());
-                if (entity != null && CombatTasks.getTargetSelector().isNotFriend(entity)) {
-                    MainTasks.scheduleDisconnect();
+                if (entity != null && CombatTasks.getTargetSelector().isNotFriendly(entity)) {
+                    scheduleLogout();
                     strangerPlayerEnable.set(false);
                 }
             }

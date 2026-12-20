@@ -1,0 +1,301 @@
+package me.matl114.hacks.modules.move;
+
+import java.util.function.Predicate;
+import me.matl114.events.Listener;
+import me.matl114.hacks.api.BaseModule;
+import me.matl114.hacks.api.ModulePath;
+import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.utils.HotKeyUtils;
+import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.NetworkUtils;
+import me.matl114.hacks.utils.config.*;
+import me.matl114.hacks.utils.enums.GhostHandMode;
+import me.matl114.hacks.utils.move.ElytraMotion;
+import me.matl114.hacks.utils.tasks.TimerExecutor;
+import me.matl114.managers.Configs;
+import me.matl114.managers.Tasks;
+import me.matl114.managers.config.*;
+import me.matl114.managers.input.MultiKeyBind;
+import me.matl114.utils.InventoryUtils;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.Vec3d;
+
+public class FireworkExtra extends BaseModule {
+    public static FireworkExtra INSTANCE;
+
+    public FireworkExtra() {
+        super("FireworkExtra");
+        INSTANCE = this;
+    }
+
+    public final ModulePath fireworkBox = makePath(Configs.MOV_CONFIG, "elytra").add("firework-box");
+
+    public final FlagRef fireworkBoxEnabled =
+            flagBuilder(fireworkBox.addEnable(), true).build();
+
+    public final DoubleRef autoRescaleAmount = doubleBuilder(fireworkBox.add("auto-rescale-firework-amount"))
+            .defaultValue(1.69D)
+            .validator(Configs.doubleRange(0.0D, Double.MAX_VALUE))
+            .show(fireworkBoxEnabled::get)
+            .build();
+
+    public final DoubleRef autoRescaleThreshold = doubleBuilder(
+                    fireworkBox.add("auto-rescale-firework-anti-lag-threshold"))
+            .defaultValue(0.002)
+            .show(fireworkBoxEnabled::get)
+            .build();
+
+    public final FlagRef fireworkSpeedLimitWeb = flagBuilder(fireworkBox.add("firwork-speed-limit-web"), true)
+            .show(fireworkBoxEnabled::get)
+            .build();
+
+    public final NBTRef<OptionalPrimitive<Double>> fireworkSpeedLimitUp = builder(
+                    fireworkBox.add("firework-speed-limit-up"), OptionalPrimitive.DOUBLE_TYPE)
+            .defaultValue(new OptionalPrimitive<>(false, NBTTypes.DOUBLE_TYPE, 5.0D))
+            .show(fireworkBoxEnabled::get)
+            .build();
+
+    public final NBTRef<OptionalPrimitive<Double>> fireworkSpeedLimitDown = builder(
+                    fireworkBox.add("firework-speed-limit-down"), OptionalPrimitive.DOUBLE_TYPE)
+            .defaultValue(new OptionalPrimitive<>(false, NBTTypes.DOUBLE_TYPE, 5.0D))
+            .show(fireworkBoxEnabled::get)
+            .build();
+
+    public final ModulePath fireworkVelocity =
+            makePath(Configs.MOV_CONFIG, "elytra").add("firework-velocity");
+
+    public final FlagRef fireworkVelocityEnable =
+            flagBuilder(fireworkVelocity.addEnable()).build();
+
+    public final FlagRef fireworkVelocityOnlyHitKb =
+            flagBuilder(fireworkVelocity.add("only-hit")).build();
+
+    /** Rescale cap of the V3-V5 algorithms; without the firework box there is no cap. */
+    public double getAutoRescaleAmount() {
+        return fireworkBoxEnabled.get() ? autoRescaleAmount.get() : Double.MAX_VALUE;
+    }
+
+    /** Anti-lag margin of the rescale algorithms; without the firework box there is no margin. */
+    public double getAutoRescaleThreshold() {
+        return fireworkBoxEnabled.get() ? autoRescaleThreshold.get() : 0.0D;
+    }
+
+    /** Total speed limit while rising ({@code up}) or falling; none without the firework box. */
+    public boolean hasFireworkSpeedLimit(boolean up) {
+        return fireworkBoxEnabled.get() && (up ? fireworkSpeedLimitUp.get() : fireworkSpeedLimitDown.get()).isPresent();
+    }
+
+    public final ModulePath rocketBoostGroup =
+            makePath(Configs.MOV_CONFIG, "elytra").add("custom-fireworks");
+
+    public final FlagRef rocketBoost =
+            flagBuilder(rocketBoostGroup.add("firework-boost-enable")).build();
+
+    public final KeyBindRef rocketBoostHotkey = toggleHotkey(
+                    rocketBoostGroup.add("firework-boost-hotkey"),
+                    new MultiKeyBind(),
+                    rocketBoostGroup.add("firework-boost-enable"))
+            .build();
+
+    public final DoubleRef rocketBoostSpeed = doubleBuilder(rocketBoostGroup.add("firework-boost-speed"))
+            .defaultValue(1.7D)
+            .validator(Configs.doubleRange(0.0d, 10000.0D))
+            .build();
+
+    public final EnumRef<ElytraExtra.Al> fireworkBoostAl = builder(
+                    rocketBoostGroup.add("firework-boost-al"), ElytraExtra.Al.class)
+            .defaultValue(ElytraExtra.Al.VANILLA)
+            .build();
+
+    public final FlagRef flyRocketOnFirstOff =
+            flagBuilder(rocketBoostGroup.add("fly-rocket-on-first-off")).build();
+
+    public final KeyBindRef flyRocketOnFirstOffHotkey = toggleHotkey(
+                    rocketBoostGroup.add("fly-rocket-on-first-off-hotkey"),
+                    new MultiKeyBind(),
+                    rocketBoostGroup.add("fly-rocket-on-first-off"))
+            .build();
+
+    public final KeyBindRef clickRocket = hotkey(rocketBoostGroup.add("click-firework-use"))
+            .defaultValue(new MultiKeyBind())
+            .registerHotkey(HotKeyUtils.wrapAsHandler(() -> ElytraExtra.INSTANCE.clickRocket()))
+            .build();
+
+    public final FlagRef noEnoughFireworksNotify =
+            flagBuilder(rocketBoostGroup.add("log-no-fireworks")).build();
+
+    public final ModulePath fireworkLaunch =
+            makePath(Configs.MOV_CONFIG, "elytra").add("firework-launch");
+
+    public final DoubleRef fireworkMaxTicks = doubleBuilder(fireworkLaunch.add("firework-max-delay-multiply-vanilla"))
+            .defaultValue(20.0D)
+            .validator(Configs.doubleRange(0.0D, 100.0D))
+            .build();
+
+    public final FlagRef offHand = builder(fireworkLaunch.add("firework-offhand"), Boolean.class)
+            .defaultValue(true)
+            .build();
+
+    public final EnumRef<GhostHandMode> ghostHandMode = builder(
+                    fireworkLaunch.add("ghost-hand-mode"), GhostHandMode.class)
+            .defaultValue(GhostHandMode.INV_SWAP)
+            .build();
+
+    /** Cooldown of the vanilla firework launches, scaled by {@link #fireworkMaxTicks}. */
+    public final FireworkTimer timerVanilla = new FireworkTimer(() -> fireworkMaxTicks.get());
+
+    public final ModulePath fireworkLag = makePath(Configs.MOV_CONFIG, "elytra").add("firework-lag-delay");
+
+    public final FlagRef fireworksLagDelay =
+            flagBuilder(fireworkLag.addEnable()).build();
+
+    public final KeyBindRef fireworkLagHotkey = toggleHotkey(
+                    fireworkLag.addHotkey(), new MultiKeyBind(), fireworkLag.addEnable())
+            .build();
+
+    public final IntRef fireworksDelayMS = builder(fireworkLag.add("delay-ms"), Integer.class)
+            .defaultValue(500)
+            .validator(Configs.intRange(0, 3600))
+            .build();
+
+    public boolean canFireworkCancelVelocity(boolean shouldCancel) {
+        return fireworkBoxEnabled.get()
+                && fireworkVelocityEnable.get()
+                && (shouldCancel || !fireworkVelocityOnlyHitKb.get());
+    }
+
+    public void sendUsePacket(float pitch, float yaw, Predicate<ItemStack> predicate) {
+        ItemStack stack = mc.player.getStackInHand(Hand.MAIN_HAND);
+        if (predicate.test(stack)) {
+            timerVanilla.fire();
+            sendFirework(Hand.MAIN_HAND, yaw, pitch);
+            onHasFirework();
+        } else {
+            stack = mc.player.getStackInHand(Hand.OFF_HAND);
+            if (predicate.test(stack)) {
+                timerVanilla.fire();
+                sendFirework(Hand.OFF_HAND, yaw, pitch);
+                onHasFirework();
+            } else {
+                // the result index is a screen slot index, not a player inventory index
+                boolean useOffhand = offHand.get();
+                GhostHandMode mode = ghostHandMode.get();
+                var findResult = InventoryUtils.findPlayerBackpackSlot(
+                        slot -> predicate.test(slot.getStack())
+                                && InvExtra.INSTANCE.canSwapSlotToHand(slot, useOffhand, mode),
+                        false,
+                        true);
+                if (findResult != null) {
+                    Runnable callback = InvExtra.INSTANCE.swapSlotToHand(findResult.index(), useOffhand, mode);
+                    if (callback != null) {
+                        timerVanilla.fire();
+                        sendFirework(offHand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, yaw, pitch);
+                        callback.run();
+                    }
+                    onHasFirework();
+                } else {
+                    onNoFireworks();
+                }
+            }
+        }
+    }
+
+    TimerExecutor lastLaunchNoFireworks = new TimerExecutor();
+
+    public void onNoFireworks() {
+        // 10 s one mention
+        if (lastLaunchNoFireworks.canRun(200)) {
+            lastLaunchNoFireworks.mark();
+            if (noEnoughFireworksNotify.get()) {
+                logI18NSub("Firework", "message.module.elytra-extra.firework-not-found");
+            }
+        }
+    }
+
+    public void onHasFirework() {
+        lastLaunchNoFireworks.reset();
+    }
+
+    private void sendFirework(Hand hand, float lastYaw, float lastPitch) {
+        var packet = new PlayerInteractItemC2SPacket(hand, NetworkUtils.generateNextSequence(), lastYaw, lastPitch);
+        InteractUtils.simulateInteractItem(hand);
+        mc.getNetworkHandler().sendPacket(packet);
+    }
+
+    public Vec3d clampFireworkSpeedInWeb(Vec3d oldVelocity) {
+        if (fireworkBoxEnabled.get()
+                && fireworkSpeedLimitWeb.get()
+                && ElytraExtra.INSTANCE.canFireworkControlMotion()
+                && (PlayerStateManager.INSTANCE.lastInWeb || PlayerStateManager.INSTANCE.lastSlowByBlock)) {
+            Vec3d simulationVelocity = oldVelocity;
+            Vec3d stuckSpeedMultiplier = mc.player.movementMultiplier;
+            if (stuckSpeedMultiplier != null && stuckSpeedMultiplier.horizontalLengthSquared() > 1E-7) {
+                simulationVelocity = simulationVelocity.multiply(stuckSpeedMultiplier);
+            }
+            Vec3d slowMovement = new Vec3d(0.25, 0.05F, 0.25);
+            if (mc.player.hasStatusEffect(StatusEffects.WEAVING)) {
+                slowMovement = new Vec3d(0.5, 0.25, 0.5);
+            }
+            double multiplier = slowMovement.horizontalLength() / (new Vec3d(1, 0, 1).horizontalLength());
+            double delta = 1 - multiplier;
+            double threshold = 0.245;
+            double maxLength = threshold / delta;
+            double scaling = maxLength / simulationVelocity.horizontalLength();
+            if (scaling < 1.0D) {
+                return oldVelocity.multiply(scaling);
+            }
+        }
+        return oldVelocity;
+    }
+
+    @Override
+    public void registerAll() {
+        super.registerAll();
+        registerListener(Listener.getPreTick(), this::onPreTick, Integer.MAX_VALUE - 1);
+    }
+
+    public void onPreTick() {
+        if (checkNull()) return;
+        if (!rocketBoost.get()) return;
+        if (!mc.player.isFallFlying() || !ElytraExtra.INSTANCE.canFireworkControlMotion()) return;
+        if (ElytraExtra.INSTANCE.hasFireworkMotionOverride()) return;
+
+        // Submit the firework boost motion only when no other module submitted one this tick.
+        ElytraExtra.INSTANCE.submitFireworkMotion(new ElytraMotion(
+                fireworkBoostAl.get(),
+                mc.player.getPitch(),
+                mc.player.getYaw(),
+                rocketBoostSpeed.get(),
+                rocketBoostSpeed.get()));
+    }
+
+    public static class FireworkTimer {
+        int lastTimeFire = 0;
+        java.util.function.DoubleSupplier fireTicks;
+        boolean lastTimeWasAuto = false;
+
+        public FireworkTimer(java.util.function.DoubleSupplier fireTicks) {
+            this.fireTicks = fireTicks;
+        }
+
+        public boolean canFire() {
+            // do not fire too close,
+            return Tasks.getTick() > lastTimeFire;
+        }
+
+        public boolean tryFire(int level) {
+            if (lastTimeFire + (fireTicks.getAsDouble() * level) < Tasks.getTick()) {
+                return true;
+            } else {
+                return false;
+            }
+        }
+
+        public void fire() {
+            lastTimeFire = Tasks.getTick();
+        }
+    }
+}

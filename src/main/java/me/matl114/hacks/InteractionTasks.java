@@ -6,6 +6,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import javax.annotation.Nonnull;
 import lombok.Getter;
+import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.UseItemOnBlock;
 import me.matl114.hacks.api.ModuleGroup;
@@ -20,7 +21,14 @@ import me.matl114.hacks.utils.AttributeUtils;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RaycastUtils;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.interact.InteractHandler;
+import me.matl114.hacks.utils.interact.TaskAction;
+import me.matl114.hacks.utils.interact.UseHandler;
+import me.matl114.hacks.utils.interact.UseOnBlockHandler;
+import me.matl114.hacks.utils.move.Rotation;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.*;
@@ -85,51 +93,71 @@ public class InteractionTasks {
                 hand, EntityUtils.rotationToPitch(rot), EntityUtils.rotationToYaw(rot), realInteract, swingHand);
     }
 
+    public static ActionResult interactItem(Hand hand, float pitch, float yaw) {
+        Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
+        EntityUtils.setEntityPitchSafe(mc.player, pitch);
+        PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
+        var actionResult = mc.interactionManager.interactItem(mc.player, hand);
+        mc.player.setPitch(storePY.x);
+        mc.player.setYaw(storePY.y);
+        return actionResult;
+    }
+
+    /**
+     * Uses the item in {@code hand} while facing {@code rotation}. An empty component keeps the rotation last sent to
+     * the server, so {@link Rotation#EMPTY} uses the item without any rotation requirement.
+     */
+    public static ActionResult interactItem(Hand hand, Rotation rotation) {
+        PlayerStateManager state = PlayerStateManager.INSTANCE;
+        return interactItem(
+                hand, rotation.getPitch(state.lastServerSidePitch), rotation.getYaw(state.lastServerSideYaw));
+    }
+
     public static boolean interactItem(Hand hand, float pitch, float yaw, boolean realInteract, boolean swingHand) {
         if (realInteract || !ViaFabricPlusHooks.isSupportDupRot()) {
-            Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
-            EntityUtils.setEntityPitchSafe(mc.player, pitch);
-            PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
-            var actionResult = mc.interactionManager.interactItem(mc.player, hand);
+            var actionResult = interactItem(hand, pitch, yaw);
             if (swingHand) {
                 InteractUtils.swingHandIfSuccess(actionResult, hand);
             }
-            mc.player.setPitch(storePY.x);
-            mc.player.setYaw(storePY.y);
             return actionResult.isAccepted();
         } else {
-            LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, false);
+            LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, true);
             return false;
         }
     }
 
-    public static void interactBlock(Hand hand, BlockHitResult result, boolean swing) {
+    public static ActionResult interactBlock(Hand hand, BlockHitResult hitResult) {
         Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
         // use true fucking rotation .
         mc.player.setPitch(PlayerStateManager.INSTANCE.lastServerSidePitch);
         mc.player.setYaw(PlayerStateManager.INSTANCE.lastServerSideYaw);
-        ActionResult actionResult2 = mc.interactionManager.interactBlock(mc.player, hand, result);
+        ActionResult actionResult2 = mc.interactionManager.interactBlock(mc.player, hand, hitResult);
         mc.player.setPitch(storePY.x);
         mc.player.setYaw(storePY.y);
+        return actionResult2;
+    }
+
+    public static void interactBlock(Hand hand, BlockHitResult result, boolean swing) {
+        ActionResult actionResult2 = interactBlock(hand, result);
         if (swing) {
             InteractUtils.swingHandIfSuccess(actionResult2, hand);
             return;
         }
     }
 
-    public static void interactEntity(PlayerEntity player, Entity entity, Hand hand, boolean swing) {
+    public static void interactEntity(PlayerEntity player, Entity entity, boolean swing) {
         ActionResult result = mc.interactionManager.interactEntityAtLocation(
-                mc.player, entity, RaycastUtils.createRealHitResult(entity, player.getEyePos()), hand);
+                mc.player, entity, RaycastUtils.createRealHitResult(entity, player.getEyePos()), Hand.MAIN_HAND);
         if (!result.isAccepted()) {
-            result = mc.interactionManager.interactEntity(player, entity, hand);
+            result = mc.interactionManager.interactEntity(player, entity, Hand.MAIN_HAND);
         }
         if (swing) {
-            InteractUtils.swingHandIfSuccess(result, hand);
+            InteractUtils.swingHandIfSuccess(result, Hand.MAIN_HAND);
         }
     }
 
-    public static void addPostRotationCorrectTask(BlockPos pos, Runnable callback) {
-        RotationManager.INSTANCE.request(
+    public static boolean addPostRotationCorrectTask(BlockPos pos, Runnable callback) {
+        return RotationManager.INSTANCE.request(
                 RotationManager.ofBlock(() -> pos).applyMoveFix(true).postTickTask(callback));
     }
 
@@ -141,19 +169,12 @@ public class InteractionTasks {
         return InteractExtra.INSTANCE.getRaycast(playerPos, pos);
     }
 
-    public static boolean handlePlaceMode(LegalInteractMode mode, BlockHitResult result, Hand hand) {
+    public static InteractResult handlePlaceMode(LegalInteractMode mode, BlockHitResult result, Hand hand) {
         return handlePlaceMode(mode, result, hand, true);
     }
 
     public static boolean canHandleInteract(LegalInteractMode mode, BlockHitResult result) {
-        if (canDirectHit(result)) {
-            return true;
-        }
-        return switch (mode) {
-            case LEGACY_SLIENT_ROT, NONE -> true;
-            case DELAY_MOVEMENT -> !RotationManager.INSTANCE.isOccupied();
-            case MOVEMENT_POST -> false;
-        };
+        return canHandleInteract(mode, new TaskAction.UseOnBlock(UseOnBlockHandler.DEFAULT, Hand.MAIN_HAND, result));
     }
 
     public static boolean canDirectHit(BlockHitResult result) {
@@ -165,45 +186,138 @@ public class InteractionTasks {
                 InteractExtra.INSTANCE.getBlockReachDistance());
     }
 
-    public static boolean handlePlaceMode(LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand) {
-        boolean directlyHit = canDirectHit(result);
+    /** Returns whether {@code action} can be scheduled under {@code mode} this tick. */
+    public static boolean canHandleInteract(LegalInteractMode mode, TaskAction action) {
+        if (action instanceof TaskAction.Status) return false;
+        if (canDirectHit(action)) return true;
+        return switch (mode) {
+            case LEGACY_SLIENT_ROT, NONE -> true;
+                // 模拟提交 handlePlaceMode 会发出的转头请求：与已有请求视角兼容（例如同视角）时也能成功
+            case DELAY_MOVEMENT, MOVEMENT_POST -> RotationManager.INSTANCE.canRequest(createRaycastRequest(action));
+        };
+    }
+
+    /**
+     * Whether the last rotation sent to the server already matches {@code rotation}. Only the components that
+     * {@code rotation} carries are compared, so {@link Rotation#EMPTY} always matches.
+     */
+    public static boolean canDirectUse(Rotation rotation) {
+        PlayerStateManager state = PlayerStateManager.INSTANCE;
+        return !state.isRotationDifferent(rotation.getPitch(state.lastPitch), rotation.getYaw(state.lastYaw));
+    }
+
+    public static InteractResult handlePlaceMode(
+            LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand) {
+        return handlePlaceMode(mode, new TaskAction.UseOnBlock(UseOnBlockHandler.DEFAULT, hand, result), swingHand);
+    }
+
+    /**
+     * Interacts with the block of {@code result} through {@code handler}. A {@link UseHandler} is aimed at the block
+     * (the same direction {@link LegalInteractMode#LEGACY_SLIENT_ROT} rotates to for a block placement).
+     */
+    public static InteractResult handlePlaceMode(
+            LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand, InteractHandler handler) {
+        TaskAction action =
+                switch (handler) {
+                    case UseOnBlockHandler useOnBlock -> new TaskAction.UseOnBlock(useOnBlock, hand, result);
+                    case UseHandler use -> new TaskAction.UseItem(
+                            use, hand, Rotation.from(createBlockRayCastDirection(result.getBlockPos())));
+                };
+        return handlePlaceMode(mode, action, swingHand);
+    }
+
+    /**
+     * Performs the interaction carried by {@code action} under {@code mode}, with the hand and target it carries. Only
+     * {@link #canDirectHit(TaskAction)} and the raycast ({@link #createRaycastRequest}, {@link #createRaycastRotation})
+     * differ between a block interaction and an item use.
+     */
+    public static InteractResult handlePlaceMode(LegalInteractMode mode, TaskAction action, boolean swingHand) {
+        boolean directlyHit = canDirectHit(action);
         switch (mode) {
             case DELAY_MOVEMENT -> {
                 if (!directlyHit) {
-                    if (!RotationManager.INSTANCE.request(
-                            RotationManager.ofBlock(result::getBlockPos).applyMoveFix(true))) {
-                        return false;
+                    if (!RotationManager.INSTANCE.request(createRaycastRequest(action))) {
+                        return InteractResult.ROTATION_CONFLICT;
                     }
                     RotationManager.INSTANCE.startQueuePacket();
                 }
-                InteractionTasks.interactBlock(hand, result, swingHand);
-                return true;
+                performInteract(action, swingHand);
+                return InteractResult.SUCCESS;
             }
             case MOVEMENT_POST -> {
                 if (!directlyHit) {
-                    InteractionTasks.addPostRotationCorrectTask(result.getBlockPos(), () -> {
-                        InteractionTasks.interactBlock(hand, result, swingHand);
-                    });
-                    return false;
+                    if (!RotationManager.INSTANCE.request(
+                            createRaycastRequest(action).postTickTask(() -> performInteract(action, swingHand)))) {
+                        return InteractResult.ROTATION_CONFLICT;
+                    }
+                    return InteractResult.PENDING_SUCCESS;
                 } else {
-                    InteractionTasks.interactBlock(hand, result, swingHand);
-                    return true;
+                    performInteract(action, swingHand);
+                    return InteractResult.SUCCESS;
                 }
             }
             case LEGACY_SLIENT_ROT -> {
                 if (!directlyHit) {
-                    Vec2f rotation = EntityUtils.rotationToPitchYaw(createBlockRayCastDirection(result.getBlockPos()));
-                    LegacySnapRotManager.INSTANCE.snapAt(rotation.x, rotation.y, false);
+                    Rotation rotation = createRaycastRotation(action);
+                    PlayerStateManager state = PlayerStateManager.INSTANCE;
+                    LegacySnapRotManager.INSTANCE.snapAt(
+                            rotation.getPitch(state.lastPitch), rotation.getYaw(state.lastYaw), false);
                 }
-                InteractionTasks.interactBlock(hand, result, swingHand);
-                return true;
+                performInteract(action, swingHand);
+                return InteractResult.SUCCESS;
             }
             case NONE -> {
-                InteractionTasks.interactBlock(hand, result, swingHand);
-                return true;
+                performInteract(action, swingHand);
+                return InteractResult.SUCCESS;
             }
         }
         throw new IllegalStateException("Unhandled interaction mode: " + mode);
+    }
+
+    /**
+     * Whether {@code action} can be performed with the rotation last sent to the server. A {@link TaskAction.Status}
+     * has no target, so it never needs a rotation.
+     */
+    public static boolean canDirectHit(TaskAction action) {
+        return switch (action) {
+            case TaskAction.UseOnBlock useOnBlock -> canDirectHit(useOnBlock.hitResult());
+            case TaskAction.UseItem useItem -> canDirectUse(useItem.rotation());
+            case TaskAction.Status status -> true;
+        };
+    }
+
+    /**
+     * The rotation request that turns to {@code action}'s target, with move fix applied. A {@link TaskAction.Status}
+     * gets an empty request.
+     */
+    private static RotationManager.RotationRequestImpl<?> createRaycastRequest(TaskAction action) {
+        return switch (action) {
+            case TaskAction.UseOnBlock useOnBlock -> RotationManager.ofBlock(useOnBlock.hitResult()::getBlockPos)
+                    .applyMoveFix(true);
+            case TaskAction.UseItem useItem -> RotationManager.ofDirection(useItem.rotation())
+                    .applyMoveFix(true);
+            case TaskAction.Status status -> new RotationManager.LookDirectionRequest();
+        };
+    }
+
+    /**
+     * The rotation {@link LegalInteractMode#LEGACY_SLIENT_ROT} snaps to for {@code action}. A {@link TaskAction.Status}
+     * gets {@link Rotation#EMPTY}.
+     */
+    private static Rotation createRaycastRotation(TaskAction action) {
+        return switch (action) {
+            case TaskAction.UseOnBlock useOnBlock -> Rotation.from(
+                    createBlockRayCastDirection(useOnBlock.hitResult().getBlockPos()));
+            case TaskAction.UseItem useItem -> useItem.rotation();
+            case TaskAction.Status status -> Rotation.EMPTY;
+        };
+    }
+
+    private static void performInteract(TaskAction action, boolean swingHand) {
+        ActionResult actionResult = action.interact();
+        if (swingHand) {
+            InteractUtils.swingHandIfSuccess(actionResult, action.hand());
+        }
     }
 
     public static void finishInteractGhostHand(LegalInteractMode mode, Runnable callback) {
@@ -338,10 +452,20 @@ public class InteractionTasks {
         return new FlagEntry<>(mayInteract, result);
     }
 
+    public static FlagEntry<BlockHitResult> getPlaceSupportingResult(BlockPos blockPos, PlaceOption placeOption) {
+        return getPlaceSupportingResult(blockPos, placeOption.airPlace(), placeOption.positionPlace());
+    }
+
     public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
             BlockPos blockPos, boolean enableAirPlace, boolean enablePositionPlace) {
         return getPlaceSupportingResult(
                 mc.player.getPos(), blockPos, mc.player.getFacing(), enableAirPlace, enablePositionPlace);
+    }
+
+    public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
+            BlockPos blockPos, Direction preferredDirection, PlaceOption placeOption) {
+        return getPlaceSupportingResult(
+                blockPos, preferredDirection, placeOption.airPlace(), placeOption.positionPlace());
     }
 
     public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
@@ -351,9 +475,20 @@ public class InteractionTasks {
     }
 
     public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
+            Vec3d playerPos, BlockPos blockPos, PlaceOption placeOption) {
+        return getPlaceSupportingResult(playerPos, blockPos, placeOption.airPlace(), placeOption.positionPlace());
+    }
+
+    public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
             Vec3d playerPos, BlockPos blockPos, boolean enableAirPlace, boolean enablePositionPlace) {
         return getPlaceSupportingResult(
                 playerPos, blockPos, mc.player.getFacing(), enableAirPlace, enablePositionPlace);
+    }
+
+    public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
+            Vec3d playerPos, BlockPos blockPos, Direction preferredDirection, PlaceOption placeOption) {
+        return getPlaceSupportingResult(
+                playerPos, blockPos, preferredDirection, placeOption.airPlace(), placeOption.positionPlace());
     }
 
     public static FlagEntry<BlockHitResult> getPlaceSupportingResult(
@@ -445,6 +580,12 @@ public class InteractionTasks {
 
     @Nonnull
     public static List<FlagEntry<BlockHitResult>> getAllPlaceSupportingResult(
+            Vec3d playerPos, BlockPos blockPos, Direction preferredDirection, PlaceOption placeOption) {
+        return getAllPlaceSupportingResult(
+                playerPos, blockPos, preferredDirection, placeOption.airPlace(), placeOption.positionPlace());
+    }
+
+    public static List<FlagEntry<BlockHitResult>> getAllPlaceSupportingResult(
             Vec3d playerPos,
             BlockPos blockPos,
             Direction preferredDirection,
@@ -518,9 +659,21 @@ public class InteractionTasks {
     }
 
     public static FlagEntry<BlockHitResult> createSpecificStateHitResult(
+            BlockPos placeTargetBlock, BlockState targetState, PlaceOption placeOption) {
+        return createSpecificStateHitResult(
+                placeTargetBlock, targetState, placeOption.airPlace(), placeOption.positionPlace());
+    }
+
+    public static FlagEntry<BlockHitResult> createSpecificStateHitResult(
             BlockPos placeTargetBlock, BlockState targetState, boolean enableAirPlace, boolean enablePositionPlace) {
         return createSpecificStateHitResult(
                 mc.player.getFacing(), placeTargetBlock, targetState, enableAirPlace, enablePositionPlace);
+    }
+
+    public static FlagEntry<BlockHitResult> createSpecificStateHitResult(
+            Direction preferredDirection, BlockPos placeTargetBlock, BlockState targetState, PlaceOption placeOption) {
+        return createSpecificStateHitResult(
+                preferredDirection, placeTargetBlock, targetState, placeOption.airPlace(), placeOption.positionPlace());
     }
 
     public static FlagEntry<BlockHitResult> createSpecificStateHitResult(
@@ -680,6 +833,23 @@ public class InteractionTasks {
             stateFilter = hit -> matchesDirectionalPlacement(placeTargetBlock, targetState, hit);
         } else if (block instanceof WallHangingSignBlock) {
             stateFilter = hit -> matchesDirectionalPlacement(placeTargetBlock, targetState, hit);
+        } else if (block instanceof SignBlock) {
+            stateFilter = hit -> hit.getBlockPos().equals(placeTargetBlock) || hit.getSide() == Direction.UP;
+        } else if (block instanceof HangingSignBlock) {
+            boolean targetAttached = targetState.get(HangingSignBlock.ATTACHED);
+            float targetYaw = MathHelper.wrapDegrees(
+                    RotationPropertyHelper.toDegrees(targetState.get(HangingSignBlock.ROTATION)) - 180.0F);
+            boolean attachedWithoutSneak = predictHangingSignAttached(placeTargetBlock, targetYaw, false);
+            Predicate<BlockHitResult> sideFilter =
+                    hit -> hit.getBlockPos().equals(placeTargetBlock) || hit.getSide() == Direction.DOWN;
+            if (targetAttached) {
+                stateFilter = sideFilter;
+                forceSneak = !attachedWithoutSneak;
+            } else if (attachedWithoutSneak) {
+                stateFilter = hit -> false;
+            } else {
+                stateFilter = hit -> !mc.player.shouldCancelInteraction() && sideFilter.test(hit);
+            }
         } else if (block instanceof WallBannerBlock) {
             stateFilter = hit -> matchesDirectionalPlacement(placeTargetBlock, targetState, hit);
         } else if (block instanceof VineBlock) {
@@ -813,6 +983,29 @@ public class InteractionTasks {
                     }
                     return null;
                 });
+    }
+
+    private static boolean predictHangingSignAttached(BlockPos pos, float yaw, boolean sneaking) {
+        BlockPos abovePos = pos.up();
+        BlockState aboveState = mc.world.getBlockState(abovePos);
+        Direction direction = Direction.fromHorizontalDegrees(yaw);
+        boolean attached =
+                !Block.isFaceFullSquare(aboveState.getCollisionShape(mc.world, abovePos), Direction.DOWN) || sneaking;
+        if (aboveState.isIn(BlockTags.ALL_HANGING_SIGNS) && !sneaking) {
+            if (aboveState.contains(WallHangingSignBlock.FACING)) {
+                Direction facing = aboveState.get(WallHangingSignBlock.FACING);
+                if (facing.getAxis().test(direction)) {
+                    attached = false;
+                }
+            } else if (aboveState.contains(HangingSignBlock.ROTATION)) {
+                Optional<Direction> aboveDirection =
+                        RotationPropertyHelper.toDirection(aboveState.get(HangingSignBlock.ROTATION));
+                if (aboveDirection.isPresent() && aboveDirection.get().getAxis().test(direction)) {
+                    attached = false;
+                }
+            }
+        }
+        return attached;
     }
 
     private static FlagEntry<BlockHitResult> createPlacementHitResult(
@@ -1561,7 +1754,8 @@ public class InteractionTasks {
     private static Entity lastInteractEntity = null;
     private static int lastInteractTimestamp = -1;
 
-    private static void listenInteractEntityPacket(PlayerInteractEntityC2SPacket packet) {
+    private static void listenInteractEntityPacket(Event<PlayerInteractEntityC2SPacket> packetEvent) {
+        var packet = packetEvent.context;
         if (((Enum) packet.type.getType()).name().equals("INTERACT")) {
             lastInteractEntity = mc.world.getEntityById(packet.entityId);
             lastInteractTimestamp = Tasks.getTick();
@@ -1600,7 +1794,6 @@ public class InteractionTasks {
         return RaycastUtils.rayTraceSpecificEntity(targetBlock).orElse(null);
     }
 
-    @ApiMethod
     @Getter
     public static final ModuleGroup moduleManager = new ModuleGroup("Interaction");
 
@@ -1659,7 +1852,7 @@ public class InteractionTasks {
     private static AutoUse autoUse;
 
     @Getter
-    private static InteractManager interactManager;
+    private static InteractTweaks interactTweaks;
 
     private static void initModules(ModuleManager m) {
         interactExtra = new InteractExtra().register(m);
@@ -1680,13 +1873,14 @@ public class InteractionTasks {
         autoRide = new AutoRide().register(m);
         autoEat = new AutoEat().register(m);
         autoUse = new AutoUse().register(m);
-        interactManager = new InteractManager().register(m);
+        interactTweaks = new InteractTweaks().register(m);
     }
 
     static {
         moduleManager.registerFactories(InteractionTasks::initModules);
         HackModules.registerModuleGroup(moduleManager);
-        Listener.registerSinglePacketListener(
-                PlayerInteractEntityC2SPacket.class, InteractionTasks::listenInteractEntityPacket);
+        Listener.getPacketPoint()
+                .getChannel(PlayerInteractEntityC2SPacket.class)
+                .registerHandler(InteractionTasks::listenInteractEntityPacket);
     }
 }

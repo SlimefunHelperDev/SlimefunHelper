@@ -110,7 +110,7 @@ public class MineESP extends BaseModule {
     @Override
     public void registerAll() {
         super.registerAll();
-        registerListener(Listener.getPostGameTick(), this::onUpdate);
+        registerListener(Listener.getPostTick(), this::onUpdate);
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
         registerListener(RenderListener.getRender2DEvent(), this::onRender2D);
     }
@@ -180,7 +180,7 @@ public class MineESP extends BaseModule {
                     }
                     if (renderBox.get()) {
                         frameRenderer.submit(
-                                new Box(currentMining), colorFrame.get().withAlpha(255));
+                                new Box(currentMining), colorFrameDouble.get().withAlpha(255));
                         float progressPF = Math.clamp(progressPercentage / 100.0F, 0.0F, 1.0F);
                         progressRenderer.submit(
                                 new Box(

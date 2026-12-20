@@ -37,25 +37,25 @@ public class TextFont extends BaseModule {
 
     public static TextFont INSTANCE;
     public final ModulePath root = makePath(Configs.MISC_CONFIG, "text-fonts");
-    public final EnumRef<TextStyle> textStyle = builder(root.add("style"), TextStyle.class)
-            .defaultValue(TextStyle.SYSTEM)
+    public final EnumRef<TextStyle> textStyle = builder(root.add("font-style"), TextStyle.class)
+            .defaultValue(TextStyle.VANILLA)
             .updateListener(s -> updateTextFont())
             .build();
 
-    public final StringRef textFontType = builder(root.add("font-name"), StringRef.TYPE)
-            .defaultValue("")
-            .show(() -> textStyle.get().isIn(TextStyle.VANILLA))
-            .updateListener(s -> updateTextFont())
-            .build();
-
-    public final StringRef resourceFontType = builder(root.add("resource-font"), StringRef.TYPE)
+    public final StringRef resourceFontType = builder(root.add("font-type"), StringRef.TYPE)
             .defaultValue("minecraft:default")
             .show(() -> textStyle.get().isIn(TextStyle.FONT))
             .updateListener(s -> updateTextFont())
             .build();
 
+    public final StringRef textFontType = builder(root.add("font-name"), StringRef.TYPE)
+            .defaultValue("")
+            .show(() -> textStyle.get().isIn(TextStyle.SYSTEM))
+            .updateListener(s -> updateTextFont())
+            .build();
+
     public final DoubleRef fontSize = doubleBuilder(root.add("font-size"))
-            .defaultValue(7.0D)
+            .defaultValue(9.0D)
             .validator(Configs.doubleRange(1.0D, 96.0D))
             .show(() -> textStyle.get().isIn(TextStyle.SYSTEM))
             .updateListener(size -> updateTextFont())

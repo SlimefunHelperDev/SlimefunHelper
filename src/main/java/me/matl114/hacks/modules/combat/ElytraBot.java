@@ -13,8 +13,8 @@ import javax.annotation.Nullable;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import me.matl114.SlimefunHelper;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.hacks.EntityInternalAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -103,11 +103,8 @@ public class ElytraBot extends BaseModule {
     public final FlagRef onlyWhenNoWASD =
             flagBuilder(elytraBot.add("only-when-no-wasd")).build();
 
-    public final NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> overrideAxisLimit = builder(
-                    elytraBot.add("override-axis-limit"),
-                    (Class<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>>) (Class) OptionalPrimitive.class)
-            .defaultValue(
-                    new OptionalPrimitive<>(false, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(ElytraExtra.Al.V5)))
+    public final EnumRef<ElytraExtra.Al> fireworkAl = builder(elytraBot.add("firework-al"), ElytraExtra.Al.class)
+            .defaultValue(ElytraExtra.Al.VANILLA)
             .build();
 
     public final DoubleRef combatMaceRange = builder(elytraBot.add("combat-range"), DoubleRef.TYPE)
@@ -412,11 +409,6 @@ public class ElytraBot extends BaseModule {
             .show(() -> mode.get().isIn(Mode.MACE_ARUA))
             .build();
 
-    // todo:
-    public final FlagRef followAntiCenter = flagBuilder(maceFollow.add("follow-anti-center"))
-            .show(() -> mode.get().isIn(Mode.MACE_ARUA))
-            .build();
-
     public final ModulePath ceilingOptimize = elytraBot.add("ceiling-optimization");
 
     public final FlagRef ceilingOptimizeEnabled = flagBuilder(ceilingOptimize.add("enable"), true)
@@ -455,6 +447,13 @@ public class ElytraBot extends BaseModule {
             .show(() -> mode.get().isIn(Mode.MACE_ARUA) && netherOptimizationEnabled.get())
             .build();
 
+    public final NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> netherAlgorithmOverride = builder(
+                    netherOptimization.add("override-axis-limit"),
+                    (Class<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>>) (Class) OptionalPrimitive.class)
+            .defaultValue(
+                    new OptionalPrimitive<>(false, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(ElytraExtra.Al.V5)))
+            .build();
+
     public final ModulePath spear = elytraBot.add("spear-mode");
 
     public final IntRef spearPullawayCooldown = intBuilder(spear.add("cooldown"))
@@ -480,12 +479,6 @@ public class ElytraBot extends BaseModule {
 
     public final FlagRef spearEscapingPulloutChaseHorizontal = builder(
                     spear.add("enable-escaping-chase-horizontal"), Boolean.class)
-            .defaultValue(true)
-            .show(() -> mode.get().isIn(Mode.SPEAR_ARUA))
-            .build();
-
-    public final FlagRef spearEscapingPulloutChaseVertical = builder(
-                    spear.add("enable-escaping-chase-vertical"), Boolean.class)
             .defaultValue(true)
             .show(() -> mode.get().isIn(Mode.SPEAR_ARUA))
             .build();
@@ -741,7 +734,11 @@ public class ElytraBot extends BaseModule {
     boolean heightLimitEnvironment = false;
 
     public boolean isNoPullUpEnvironment() {
-        return (heightLimitEnvironment && netherOptimizationEnabled.get()) || currentOnGround;
+        return isNetherEnabled() || currentOnGround;
+    }
+
+    public boolean isNetherEnabled() {
+        return (heightLimitEnvironment && netherOptimizationEnabled.get());
     }
 
     public boolean isTargetUsingSpear() {
@@ -786,17 +783,7 @@ public class ElytraBot extends BaseModule {
         if (currentBehaviour != null) {
             refreshTarget();
             updateTargetAction();
-            currentBehaviour.movementDirection = new ElytraMotion(
-                    overrideAxisLimit
-                            .get()
-                            .asOptional()
-                            .map(WrapEnum::get)
-                            .orElseGet(() -> ElytraExtra.INSTANCE.autoRescale.get()
-                                    ? ElytraExtra.INSTANCE.autoRescaleAl.get()
-                                    : null),
-                    new Vec2f(mc.player.getPitch(), mc.player.getYaw()),
-                    0,
-                    10.0D);
+            currentBehaviour.resetMovementDirection();
             currentBehaviour.onUpdate();
         }
     }
@@ -1005,7 +992,7 @@ public class ElytraBot extends BaseModule {
         } else {
             PlayerStateManager.setPlayerRotationSafe(player, direction);
         }
-        ClientPlayerAccess.of(player).getLegalMovementManager().markForResetRot();
+        ClientPlayerEntityAccess.of(player).getLegalMovementManager().markForResetRot();
         velocity.velocity(direction.multiply(velocity.maxVelocity()));
     }
 
@@ -1075,9 +1062,14 @@ public class ElytraBot extends BaseModule {
         // todo： add target anaylsis
 
         ElytraBot base;
-        ElytraMotion movementDirection = new ElytraMotion(null, new Vec3d(0, 1, 0), 0, 10.0D);
+        ElytraMotion movementDirection = new ElytraMotion(ElytraExtra.Al.MOTION, new Vec3d(0, 1, 0), 0, 10.0D);
         // todo: update target considering blocks , can we async calculate to let
         // use pitch search
+
+        public void resetMovementDirection() {
+            this.movementDirection = new ElytraMotion(
+                    base.fireworkAl.get(), new Vec2f(mc.player.getPitch(), mc.player.getYaw()), 0, 10.0D);
+        }
 
         // todo: calculate reachable, if entity can reach reach distance
         public void onElytra(Event<ElytraMotion> event) {
@@ -1129,21 +1121,21 @@ public class ElytraBot extends BaseModule {
 
         protected Vec2f calculateBestPullupSpeed(ElytraMotion movement) {
             ElytraExtra.Al al = movement.algorithm();
-            return al == null
+            return !al.hasBestPullupAngle()
                     ? movement.rotationAngles()
                     : ElytraOptimizeUtils.calculateBestPullupSpeed(movement.pitch(), movement.yaw(), al);
         }
 
         protected Vec2f calculateBestDownForwardSpeed(ElytraMotion movement, boolean natural, boolean downward) {
             ElytraExtra.Al al = movement.algorithm();
-            return al == null
+            return !al.hasBestPullupAngle()
                     ? movement.rotationAngles()
                     : ElytraOptimizeUtils.calculateBestDownForwardSpeed(
                             movement.pitch(), movement.yaw(), al, natural, downward);
         }
 
         protected Vec3d calculateTargetDirection(Vec3d predictorPos) {
-            if (movementDirection.algorithm() == null) {
+            if (movementDirection.algorithm().isIn(ElytraExtra.Al.VANILLA, ElytraExtra.Al.MOTION)) {
                 //
                 if (SpearEnhance.isHoldingSpear(mc.player)) {
                     return (predictorPos
@@ -1175,7 +1167,8 @@ public class ElytraBot extends BaseModule {
         }
 
         protected Vec3d simulateMovement(ElytraMotion motion) {
-            if (motion.algorithm() == null || motion.algorithm().isIn(ElytraExtra.Al.V1, ElytraExtra.Al.V2)) {
+            if (motion.algorithm()
+                    .isIn(ElytraExtra.Al.VANILLA, ElytraExtra.Al.MOTION, ElytraExtra.Al.V1, ElytraExtra.Al.V2)) {
                 return motion.rotation().multiply(1.7);
             } else {
                 var pitchYaw = EntityUtils.rotationToPitchYaw(motion.rotation().normalize());
@@ -1259,7 +1252,7 @@ public class ElytraBot extends BaseModule {
             if (entity instanceof PlayerEntity player
                     && player != mc.player
                     && base.followFriend.get()
-                    && !TargetSelector.INSTANCE.isNotFriend(player)) {
+                    && !TargetSelector.INSTANCE.isNotFriendly(player)) {
                 return true;
             } else {
                 return TargetSelector.INSTANCE.canAttack(entity)
@@ -1550,7 +1543,7 @@ public class ElytraBot extends BaseModule {
                 // Debug.info("State", stateMachine.getState(), "height", PlayerStateManager.INSTANCE.fallDistance);
                 // todo: consider cooldown, do not attack too fast
                 if (attackFlag) {
-                    if (base.target != null) {
+                    if (base.target != null && checkAttack()) {
                         // anti shield
                         boolean simpleAttack = shouldAttackSimple();
                         boolean maceAttack = canAttackMace();
@@ -1589,9 +1582,11 @@ public class ElytraBot extends BaseModule {
         public void onPostPlayerTick() {
             super.onPostPlayerTick();
             if (base.target != null
+                    && checkAttack()
                     && base.appendPostAttack.get()
                     && !thisTickStartFallFlying
                     && TargetSelector.INSTANCE.isWithinAttackRange(mc.player.getPos(), base.target)
+                    && !ElytraExtra.INSTANCE.isThisTickGlideMovementServerSideGlide()
                     && stateMachine.getState() == STATE_FOLLOW
                     && canAttackMace()
                     && shouldAttackMace()) {
@@ -1679,7 +1674,7 @@ public class ElytraBot extends BaseModule {
 
         protected Vec3d calculateTargetDirection(Vec3d predictorPos) {
             if (base.shouldUseMaceFix()) {
-                if (movementDirection.algorithm() == null) {
+                if (movementDirection.algorithm().isIn(ElytraExtra.Al.VANILLA, ElytraExtra.Al.MOTION)) {
                     //
                     if (SpearEnhance.isHoldingSpear(mc.player)) {
                         return (predictorPos
@@ -1727,14 +1722,31 @@ public class ElytraBot extends BaseModule {
                     && !ElytraExtra.INSTANCE.isThisTickGlideMovementServerSideGlide()
                     && Tasks.getTick() - PlayerStateManager.INSTANCE.lastStartGlidingTick
                             >= base.maceSwapMinDelay.get()) {
+                double attackRange = CombatTasks.getCombatExtra().getAttackAtTargetRange(base.target);
+                double speed = PlayerStateManager.INSTANCE.lastKnownClientVelocity.length();
+                Box nextBox = CombatExtra.INSTANCE
+                        .getTracker(base.target)
+                        .getNextInterpolatedBox(base.target, 1, CombatExtra.INSTANCE.maySkipInterpolationTick());
+                if (TargetSelector.INSTANCE.isWithinAttackRange(
+                        mc.player.getPos(),
+                        nextBox,
+                        attackRange
+                                + Math.min(
+                                        2.0,
+                                        speed
+                                                * base.macePreSwapSpeed
+                                                        .get()
+                                                        .data()
+                                                        .y()))) {
+                    return ElytraExtra.INSTANCE.requestManualArmorSwapAndResetFallFlying(50);
+                }
                 Vec3d predictedPosition = PositionPredict.INSTANCE
                         .attackPredictArgument
                         .get()
                         .predict0(base.target, base.maceSwapTargetPredictTicks.get());
-                double speed = PlayerStateManager.INSTANCE.lastKnownClientVelocity.length();
                 double predictingRange = base.macePreSwapSpeed.get().data().x()
                         + base.macePreSwapSpeed.get().data().y() * speed;
-                double range = CombatTasks.getCombatExtra().getAttackAtTargetRange(base.target) + predictingRange;
+                double range = attackRange + predictingRange;
                 if (TargetSelector.INSTANCE.isWithinAttackRange(
                         mc.player.getPos(), base.target.dimensions.getBoxAt(predictedPosition), range)) {
                     return ElytraExtra.INSTANCE.requestManualArmorSwapAndResetFallFlying(50);
@@ -2000,7 +2012,7 @@ public class ElytraBot extends BaseModule {
                 }
             }
             if (movement == null && base.combatSmoothFlightPullupAttack.get() && !onGroundSupport) {
-                Vec3d direction = movementDirection.algorithm() != null
+                Vec3d direction = !movementDirection.algorithm().isIn(ElytraExtra.Al.VANILLA, ElytraExtra.Al.MOTION)
                         ? predictor.subtract(mc.player.getPos()).normalize().multiply(10)
                         : Vec3d.ZERO;
                 if (predictor.subtract(mc.player.getPos()).horizontalLength()
@@ -2269,6 +2281,18 @@ public class ElytraBot extends BaseModule {
     }
 
     public static class MaceAuraGround extends AbstractMaceBehaviour implements HitListener {
+        public void resetMovementDirection() {
+            if (base.isNetherEnabled() && base.netherAlgorithmOverride.get().isPresent()) {
+                this.movementDirection = new ElytraMotion(
+                        base.netherAlgorithmOverride.get().getValue().get(),
+                        new Vec2f(mc.player.getPitch(), mc.player.getYaw()),
+                        0,
+                        10.0D);
+            } else {
+                super.resetMovementDirection();
+            }
+        }
+
         @Override
         protected double getPullUpHeight() {
             return base.heightLimitEnvironment && base.netherOptimizationEnabled.get()

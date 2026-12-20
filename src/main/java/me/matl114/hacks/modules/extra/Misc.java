@@ -2,13 +2,16 @@ package me.matl114.hacks.modules.extra;
 
 import java.awt.Color;
 import java.util.*;
-import me.matl114.accessors.access.ClientPlayerAccess;
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
 import me.matl114.events.RenderListener;
 import me.matl114.events.impl.Render3D;
+import me.matl114.events.packets.PacketGateOut;
+import me.matl114.events.packets.PacketQueue;
+import me.matl114.events.packets.PacketQueueStatus;
 import me.matl114.events.packets.PacketStorage;
 import me.matl114.hacks.ChatTasks;
 import me.matl114.hacks.api.BaseModule;
@@ -16,8 +19,10 @@ import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.move.FloatingUtils;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.move.RotationManager;
+import me.matl114.hacks.modules.resources.CustomResources;
 import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.RaycastUtils;
+import me.matl114.hacks.utils.config.AssetPath;
 import me.matl114.hacks.utils.entity.EntityMovementStatus;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
@@ -25,11 +30,13 @@ import me.matl114.managers.Tasks;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.render.RenderCollector;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.LadderBlock;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.sound.SoundInstance;
 import net.minecraft.network.packet.PlayPackets;
 import net.minecraft.network.packet.c2s.play.*;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
@@ -75,6 +82,11 @@ public class Misc extends BaseModule {
             flagBuilder(friendsWine.addEnable()).build();
 
     public final FlagRef sneak = flagBuilder(friendsWine.add("sneak")).build();
+    public final FlagRef friendsWinePlayMusic =
+            flagBuilder(friendsWine.add("play-music")).defaultValue(false).build();
+    public final NBTRef<AssetPath> friendsWineMusic = builder(friendsWine.add("music"), AssetPath.class)
+            .defaultValue(AssetPath.EMPTY)
+            .build();
     public final FlagRef autoParkourEnable =
             flagBuilder(autoParkour.addEnable()).build();
     public final IntRef parkourSearchDistance = intBuilder(autoParkour.add("search-distance"))
@@ -107,6 +119,15 @@ public class Misc extends BaseModule {
             .registerHotkey(HotKeyUtils.wrapAsHandler(this::onGodModeRelease))
             .build();
 
+    public final ModulePath paddlePaddle = root.add("illegal-paddle");
+
+    public final FlagRef enablePaddle = flagBuilder(paddlePaddle.add("paddle")).build();
+
+    public final FlagRef enableJump = flagBuilder(paddlePaddle.add("jump")).build();
+
+    public final IntRef duplicate =
+            intBuilder(paddlePaddle.add("count")).defaultValue(6).build();
+
     public final ModulePath tests = root.add("tests");
     public final KeyBindRef test1 = hotkey(tests.add("test-1"), new MultiKeyBind())
             .registerHotkey(HotKeyUtils.wrapAsHandler(this::runTest1))
@@ -127,22 +148,44 @@ public class Misc extends BaseModule {
     private static final double PARKOUR_AIR_FRICTION = 0.91F;
     private boolean parkourJumping;
     private float parkourJumpYaw;
-    private boolean parkourPacketQueueActive;
-    private volatile boolean parkourPacketQueueing;
-    private EntityMovementStatus<ClientPlayerEntity> parkourPacketStart;
+    // event loop 上被传送或扣包被外力关闭时会清空这两个字段，所以是 volatile
+    private volatile boolean parkourPacketQueueActive;
+    // 这个模块的出站层优先级：全局级分段里按模块名取的固定值，在 Blink 所在的兜底层（MAX_VALUE）之内
+    private static final int PACKET_QUEUE_PRIORITY =
+            PacketManager.pseudoRandom("Misc", PacketManager.GLOBAL_LEVEL_QUEUE, PacketQueue.FALLBACK_PRIORITY);
+
+    // 自己出站层上的跑酷扣包开关
+    private final PacketGateOut parkourGate = new PacketGateOut(
+                    PacketManager.getPacketQueue(PACKET_QUEUE_PRIORITY), send -> {
+                        if (send.packetType() == PlayPackets.ACCEPT_TELEPORTATION) {
+                            // 被传送：放行扣下的包，结束这次跑酷扣包
+                            this.parkourGate.stopQueue();
+                            parkourPacketQueueActive = false;
+                            parkourPacketStart = null;
+                            return false;
+                        }
+                        return PacketGateOut.DEFAULT_QUEUE_PREDICATE.test(send);
+                    })
+            // 扣包被外力关闭（层被别人 flush，包括被外层收拢，或离开世界）：扣下的包已经放行或清空，无法再回溯，结束这次跑酷扣包
+            .onForceClose(this::onParkourGateForceClose);
+    private volatile EntityMovementStatus<ClientPlayerEntity> parkourPacketStart;
+    // event loop only：当前这次扣包对应的 parkourPacketStart，用来区分关闭回调属于哪一次跑酷
+    private EntityMovementStatus<ClientPlayerEntity> parkourQueuedStart;
     private Box parkourJumpTarget;
     private double parkourJumpMinimumY;
     private boolean parkourJumpTargetLadder;
     private boolean parkourAutoStartJump;
     private boolean parkourClimbingLadder;
+    private SoundInstance friendsWineMusicInstance;
+    private boolean friendsWineMusicAttempted;
 
     @Override
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPreGameTick(), this::onPreGameTick);
-        registerListener(Listener.getPostGameTick(), this::updateParkour);
-        registerListener(PacketManager.getPacketQueueOutEvent(), this::onParkourPacketQueue);
-        registerListener(PacketManager.getQueueShutdownEvent(), this::onParkourQueueShutdown);
+        registerListener(Listener.getPostTick(), this::updateParkour);
+        parkourGate.registerAll();
+        registerListener(PacketManager.getWorldShutdownEvent(), this::onParkourQueueShutdown);
         registerListener(RenderListener.getRender3DEvent(), this::renderParkour);
 
         registerListener(
@@ -150,6 +193,12 @@ public class Misc extends BaseModule {
         registerListener(
                 Listener.getPacketPreHandlePoint().getChannel(PlayerPositionLookS2CPacket.class), this::onTeleportPos);
         registerListener(Listener.getPacketPoint().getChannel(TeleportConfirmC2SPacket.class), this::onTeleportConfirm);
+        registerListener(Listener.getServerDisconnectPoint(), this::stopFriendsWineMusic);
+        friendsWineMusic.addUpdateListener(ignored -> {
+            stopFriendsWineMusic();
+            friendsWineMusicAttempted = false;
+        });
+        registerListener(Listener.getPreTick(), this::onPaddleTick);
     }
 
     public void onPostTick(Event<ClientPlayerEntity> event) {
@@ -159,7 +208,12 @@ public class Misc extends BaseModule {
     public void onPreGameTick() {
         if (checkNull()) return;
         int tick = Tasks.getTick() % 10;
-        if (friendsWineEnable.get() && !mc.player.isFallFlying()) {
+        boolean friendsWineActive = friendsWineEnable.get() && !mc.player.isFallFlying();
+        updateFriendsWineMusic(friendsWineActive);
+        if (friendsWineActive) {
+            if (sneak.get()) {
+                PlayerInputManager.INSTANCE.addSneakModifier(0, tick <= 4, 1);
+            }
             RotationManager.INSTANCE.push(
                     RotationManager.ofDirection(Optional.empty(), Optional.of(mc.player.getYaw() + 36 * tick))
                             .applyMoveFix(true)
@@ -172,11 +226,31 @@ public class Misc extends BaseModule {
         }
     }
 
+    private void updateFriendsWineMusic(boolean friendsWineActive) {
+        boolean shouldPlay = friendsWineActive
+                && friendsWinePlayMusic.get()
+                && !friendsWineMusic.get().isEmpty();
+        if (!shouldPlay) {
+            stopFriendsWineMusic();
+            friendsWineMusicAttempted = false;
+            return;
+        }
+        if (friendsWineMusicAttempted) return;
+        friendsWineMusicAttempted = true;
+        friendsWineMusicInstance = CustomResources.playStreamingLoop(friendsWineMusic.get());
+    }
+
+    private void stopFriendsWineMusic() {
+        CustomResources.stopSound(friendsWineMusicInstance);
+        friendsWineMusicInstance = null;
+        friendsWineMusicAttempted = false;
+    }
+
     private void updateParkour() {
         parkourTarget.clear();
         parkourTrajectory.clear();
         if (checkNull()) {
-            parkourPacketQueueing = false;
+            parkourGate.flush();
             parkourPacketQueueActive = false;
             parkourPacketStart = null;
             parkourJumping = false;
@@ -228,7 +302,9 @@ public class Misc extends BaseModule {
                 PlayerInputManager.INSTANCE.addSprintModifier(Integer.MAX_VALUE, true, 1);
                 PlayerInputManager.INSTANCE.addForwardModifier(Integer.MAX_VALUE, true, 1);
                 if (parkourYawControl.get() && !parkourJumpTargetLadder) {
-                    PlayerInputManager.INSTANCE.addYawModifier(Integer.MAX_VALUE, parkourJumpYaw, 1);
+                    RotationManager.INSTANCE.push(
+                            RotationManager.ofDirection(Optional.empty(), Optional.of(parkourJumpYaw))
+                                    .priority(Integer.MIN_VALUE + 1));
                 }
                 if (parkourAutoStartJump) {
                     applyParkourAutoStartInput(parkourJumpYaw, parkourYawControl.get() && !parkourJumpTargetLadder);
@@ -276,7 +352,8 @@ public class Misc extends BaseModule {
         boolean controlTargetYaw = parkourYawControl.get() && !ladderTarget;
         parkourJumpYaw = controlTargetYaw ? getParkourTargetYaw(targetBox) : mc.player.getYaw();
         if (controlTargetYaw) {
-            PlayerInputManager.INSTANCE.addYawModifier(Integer.MAX_VALUE, parkourJumpYaw, 1);
+            RotationManager.INSTANCE.push(RotationManager.ofDirection(Optional.empty(), Optional.of(parkourJumpYaw))
+                    .priority(Integer.MIN_VALUE + 1));
         }
         double targetYaw = Math.toRadians(parkourJumpYaw);
         directionX = -Math.sin(targetYaw);
@@ -328,7 +405,10 @@ public class Misc extends BaseModule {
                 .right(false)
                 .sneak(false)
                 .sprint(true);
-        if (controlYaw) modifier = modifier.yaw(yaw);
+        if (controlYaw) {
+            RotationManager.INSTANCE.push(RotationManager.ofDirection(Optional.empty(), Optional.of(yaw))
+                    .priority(Integer.MIN_VALUE + 1));
+        }
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 1);
     }
 
@@ -342,24 +422,31 @@ public class Misc extends BaseModule {
     }
 
     private void startParkourPacketQueue() {
-        parkourPacketStart = new EntityMovementStatus<>(mc.player);
+        var start = new EntityMovementStatus<>(mc.player);
+        parkourPacketStart = start;
         parkourPacketQueueActive = true;
-        PacketManager.schedule(() -> PacketManager.flushOutBound(() -> parkourPacketQueueing = true));
+        // 先放行这一层已有的包，再开始扣包
+        parkourGate.flush(() -> {
+            parkourQueuedStart = start;
+            parkourGate.startQueue();
+        });
     }
 
     private void finishParkourPacketQueue(boolean success) {
         parkourPacketQueueActive = false;
         EntityMovementStatus<ClientPlayerEntity> start = parkourPacketStart;
         parkourPacketStart = null;
-        Runnable afterFlush = () -> parkourPacketQueueing = false;
         if (success) {
-            PacketManager.schedule(() -> PacketManager.flushOutBound(afterFlush));
+            parkourGate.stopQueue();
         } else {
-            PacketManager.schedule(() -> PacketManager.flushOutBound(this::parkourRevertPacketAction, afterFlush));
+            PacketManager.schedule(() -> {
+                parkourGate.peek(this::parkourRevertPacket);
+                parkourGate.stopQueue();
+            });
             logI18N("message.module.misc.parkour-jump-failed");
             if (start != null) {
                 start.restore();
-                ClientPlayerAccess.of(mc.player).resyncInput();
+                ClientPlayerEntityAccess.of(mc.player).resyncInput();
             }
             FloatingUtils.INSTANCE.setGrimFloatingTick(true);
             PlayerInputManager.INSTANCE.addSneakModifier(Integer.MAX_VALUE, true, 1, 5);
@@ -367,32 +454,33 @@ public class Misc extends BaseModule {
         }
     }
 
-    private PacketManager.FlushAction parkourRevertPacketAction(PacketStorage packet) {
+    // 跑酷失败：丢弃扣下的移动包和输入包，其余随后放行
+    private void parkourRevertPacket(PacketStorage packet) {
         var packetType = packet.packetType();
         if (packetType == PlayPackets.MOVE_PLAYER_POS
                 || packetType == PlayPackets.MOVE_PLAYER_ROT
                 || packetType == PlayPackets.MOVE_PLAYER_POS_ROT
                 || packetType == PlayPackets.MOVE_PLAYER_STATUS_ONLY
                 || packetType == PlayPackets.PLAYER_INPUT) {
-            return PacketManager.FlushAction.DROP;
+            packet.setStatus(PacketQueueStatus.DROP);
         }
-        return PacketManager.FlushAction.FLUSH;
     }
 
-    private void onParkourPacketQueue(Event<PacketStorage.Send> event) {
-        if (!parkourPacketQueueing) return;
-        if (PacketManager.isAsyncOrNotTransactionC2SPacket(event.context.packetType())) return;
-        if (event.context.packetType() == PlayPackets.ACCEPT_TELEPORTATION) {
-            PacketManager.schedule(() -> PacketManager.flushOutBound(() -> parkourPacketQueueing = false));
-            parkourPacketQueueActive = false;
-            parkourPacketStart = null;
-            return;
-        }
-        event.cancel();
-    }
-
+    // 扣包状态由 parkourGate 自己在离开世界时复位
     private void onParkourQueueShutdown() {
-        parkourPacketQueueing = false;
+        parkourPacketQueueActive = false;
+        parkourPacketStart = null;
+    }
+
+    @Override
+    public void unregisterAll() {
+        super.unregisterAll();
+        parkourGate.unregisterAll();
+    }
+
+    // 只结束扣包对应的那一次跑酷：上一次跑酷的 stop 晚于主线程开始新一次跑酷执行时，不清掉新一次的状态
+    private void onParkourGateForceClose() {
+        if (parkourPacketStart != parkourQueuedStart) return;
         parkourPacketQueueActive = false;
         parkourPacketStart = null;
     }
@@ -1210,6 +1298,23 @@ public class Misc extends BaseModule {
     public void onTeleportConfirm(Event<TeleportConfirmC2SPacket> event) {
         if (cachedGodTp != null) {
             event.cancel();
+        }
+    }
+
+    public void onPaddleTick(Event<Void> event) {
+        if (checkNull()) return;
+        if (enablePaddle.get()) {
+            for (var i = 0; i < duplicate.get(); ++i) {
+                mc.getNetworkHandler().sendPacket(new BoatPaddleStateC2SPacket(false, false));
+            }
+        }
+
+        if (enableJump.get()) {
+            for (var i = 0; i < duplicate.get(); ++i) {
+                mc.getNetworkHandler()
+                        .sendPacket(new ClientCommandC2SPacket(
+                                mc.player, ClientCommandC2SPacket.Mode.START_RIDING_JUMP, 0));
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 package me.matl114.hacks.modules.move;
 
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.hacks.MovTasks;
@@ -22,7 +22,6 @@ public class StepHeight extends BaseModule implements LegalMovementManager.Movem
 
     public StepHeight() {
         super("StepHeight");
-        MovementManager.registerMovementPipeline(this);
         bindFlag(enable);
     }
 
@@ -47,6 +46,7 @@ public class StepHeight extends BaseModule implements LegalMovementManager.Movem
     @Override
     public void registerAll() {
         super.registerAll();
+        MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getPlayerNotFlyJumpPoint(), this::onJump);
     }
 

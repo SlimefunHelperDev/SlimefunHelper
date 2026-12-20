@@ -1,7 +1,7 @@
 package me.matl114.hacks.modules.move;
 
 import java.util.Objects;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.events.EntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -114,18 +114,23 @@ public class MovExtra extends BaseModule {
     }
 
     private void sendNoMultiActionInputPacket(ClientPlayerEntity player) {
-        if (PlayerStateManager.INSTANCE.lastInput.hasMovement() || PlayerStateManager.INSTANCE.lastInput.sprint()) {
-            PlayerInputUtils.Input input = PlayerInputUtils.of(player);
+        if (PlayerStateManager.INSTANCE.lastInput.hasMovement()
+                || PlayerStateManager.INSTANCE.lastInput.sprint()
+                || (ViaFabricPlusHooks.getInstance().getCurrentVersion().isHigherOrEqualTo(21, 9)
+                        && PlayerStateManager.INSTANCE.lastInput.sneak())) {
+            PlayerInputUtils.Input input = PlayerStateManager.INSTANCE.lastInput.clone();
             input.right(false)
                     .left(false)
                     .forward(false)
                     .backward(false)
                     .jump(false)
-                    .sprint(false)
-                    .sneak(false);
+                    .sprint(false);
+            if (ViaFabricPlusHooks.getInstance().getCurrentVersion().isHigherOrEqualTo(21, 9)) {
+                input.sneak(false);
+            }
             if (!Objects.equals(PlayerStateManager.INSTANCE.lastInput, input)) {
                 input.sendPlayerInputPacket();
-                ClientPlayerAccess.of(player).resyncInput();
+                ClientPlayerEntityAccess.of(player).resyncInput();
             }
         }
     }

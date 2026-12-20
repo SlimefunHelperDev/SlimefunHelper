@@ -43,6 +43,9 @@ public class AutoDig extends BaseModule {
             .updateListener(enabled -> {
                 if (!enabled) {
                     snapCenter = null;
+                    if (QueueMine.INSTANCE != null) {
+                        QueueMine.INSTANCE.cancelMines(queuedTargets);
+                    }
                     queuedTargets.clear();
                 }
             })
@@ -75,7 +78,7 @@ public class AutoDig extends BaseModule {
         }
 
         Box playerBox = mc.player.getBoundingBox();
-        if (removeTargetsNoLongerUnderfoot(playerBox) || !QueueMine.INSTANCE.breakRequest.isEmpty()) {
+        if (removeTargetsNoLongerUnderfoot(playerBox) || !QueueMine.INSTANCE.isEmpty()) {
             return;
         }
 

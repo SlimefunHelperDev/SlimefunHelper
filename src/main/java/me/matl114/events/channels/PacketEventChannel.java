@@ -1,5 +1,6 @@
 package me.matl114.events.channels;
 
+import java.util.List;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import net.minecraft.network.NetworkSide;
@@ -19,15 +20,20 @@ public class PacketEventChannel extends EventChannelDispatcher<Packet<?>> {
     }
 
     @Override
-    public boolean handleValue(Event<Packet<?>> express) {
-        if (express.context.getPacketId() != null) {
-            if (express.context.getPacketId().side() == NetworkSide.CLIENTBOUND) {
-                getPacketReceiveChannel().handleValue(express);
-            } else {
-                getPacketSendChannel().handleValue(express);
-            }
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    protected List<EntryPoint<Event<Packet<?>>>> getEffectiveChannels(Event<Packet<?>> express) {
+        var effective = super.getEffectiveChannels(express);
+        if (express.context.getPacketId() == null) {
+            return effective;
         }
-        return super.handleValue(express);
+        var directionChannel = channels.get(express.context.getPacketId().side() == NetworkSide.CLIENTBOUND);
+        if (directionChannel == null || directionChannel.isEmpty()) {
+            return effective;
+        }
+        if (effective.size() == 1) {
+            return List.of((EntryPoint) directionChannel, effective.get(0));
+        }
+        return List.of((EntryPoint) directionChannel, effective.get(0), effective.get(1));
     }
 
     public <W extends Packet<?>> EventChannel<W> getChannel(Class<W> val) {

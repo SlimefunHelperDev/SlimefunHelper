@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -14,25 +13,15 @@ import me.matl114.events.impl.BlockUpdate;
 import me.matl114.hacks.modules.survival.SeedOre;
 import me.matl114.hacks.utils.CommonUtils;
 import me.matl114.hacks.utils.WorldUtils;
+import me.matl114.hacks.utils.world.BlockPredicate;
+import me.matl114.hacks.utils.world.BlockScanner;
 import me.matl114.managers.FileManager;
-import me.matl114.managers.command.MainCommand;
 import me.matl114.managers.file.FileStorage;
-import me.matl114.utils.ApiMethod;
-import me.matl114.utils.ChatUtils;
-import me.matl114.utils.Debug;
-import me.matl114.utils.commands.commandGroup.CommandContext;
-import me.matl114.utils.commands.commandGroup.SubCommand;
-import me.matl114.utils.commands.commandGroup.TreeSubCommand;
-import me.matl114.utils.commands.params.ArgumentInputStream;
-import me.matl114.utils.commands.params.SimpleCommandArgs;
-import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtLong;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
@@ -40,12 +29,10 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.ChunkStatus;
 
 public class WorldTasks {
+    public static void init() {}
+
     public static final Object2LongMap<String> seedMap = new Object2LongOpenHashMap<>();
     private static final FileStorage seedMapSave = FileManager.getInstance().getInternalStorage("seed-storage.nbt");
-
-    public static void init() {
-        MainCommand.registerCommandBootstrap(WorldTasks::registerSeedCommand);
-    }
 
     private static void loadSeedMap() {
         NbtCompound nbt = seedMapSave.asReadOnly(NbtOps.INSTANCE);
@@ -76,12 +63,10 @@ public class WorldTasks {
         }
     }
 
-    @ApiMethod
     public static long getSeed() {
         return seedMap.getLong(CommonUtils.getWorldName());
     }
 
-    @ApiMethod
     public static void setSeed(long seed) {
         putSeed(CommonUtils.getWorldName(), seed);
     }
@@ -90,73 +75,9 @@ public class WorldTasks {
         return seedMap.containsKey(CommonUtils.getWorldName());
     }
 
-    private static void registerSeedCommand(MainCommand command) {
-        TreeSubCommand seed = command.subMainBuilder().name("seed").build();
-        seed.subBuilder(SubCommand.taskBuilder())
-                .name("set")
-                .helper("message.command.seed.set.help")
-                .arg(SimpleCommandArgs.argumentBuilder()
-                        .name("seed")
-                        .intValue()
-                        .tabSupplier(() -> seedMap.keySet().stream())
-                        .build())
-                .post(e -> e.executor(CommandContext.run(WorldTasks::onSeedSet)))
-                .complete()
-                .subBuilder(SubCommand.taskBuilder())
-                .name("remove")
-                .helper("message.command.seed.remove.help")
-                .arg(SimpleCommandArgs.argumentBuilder()
-                        .name("world")
-                        .tabSupplier(() -> seedMap.keySet().stream())
-                        .build())
-                .post(e -> e.executor(CommandContext.run(WorldTasks::onSeedRemove)))
-                .complete()
-                .subBuilder(SubCommand.taskBuilder())
-                .name("list")
-                .helper("message.command.seed.list.help")
-                .post(e -> e.executor(CommandContext.run(WorldTasks::onSeedList)))
-                .complete()
-                .subBuilder(SubCommand.taskBuilder())
-                .name("validate")
-                .helper("message.command.seed.validate.help")
-                .post(e -> e.executor(CommandContext.run(WorldTasks::validateCurrentSeed)))
-                .complete();
-    }
+    /** 每个区块任务链的尾部。只在主线程上读写，调度/取消都经 mc.execute 在主线程上执行。 */
+    private static final Map<ChunkPos, CompletableFuture<Void>> pendingUpdateTasks = new HashMap<>();
 
-    private static void onSeedSet(ArgumentInputStream args) {
-        String value = args.nextNonnull();
-        long seed = seedMap.containsKey(value) ? seedMap.getLong(value) : Long.parseLong(value);
-        setSeed(seed);
-        Debug.chat("[世界种子] 设置", CommonUtils.getWorldName(), "的种子为", seed);
-    }
-
-    private static void onSeedRemove(ArgumentInputStream args) {
-        removeSeed(args.nextNonnull());
-    }
-
-    private static void onSeedList() {
-        Debug.chat("[世界种子] 列表");
-        for (var entry : seedMap.object2LongEntrySet()) {
-            Debug.chat(entry.getKey(), ":", ChatUtils.getDisplayedLong(entry.getLongValue()));
-        }
-    }
-
-    private static void validateCurrentSeed() {
-        SeedOre seedOre = SeedOre.INSTANCE;
-        if (!seedOre.checkCurrentSeedExistence()) return;
-        long seed = getSeed();
-        Debug.chat(Text.literal("[世界种子] 核验当前世界种子为").formatted(Formatting.GREEN));
-        Debug.chat(Text.literal("[世界种子] 输入的种子 ").formatted(Formatting.GREEN).append(ChatUtils.getDisplayedLong(seed)));
-        long hashed = mc.world.getBiomeAccess().seed;
-        Debug.chat(Text.literal("[世界种子] 服务器加密种子 ").append(ChatUtils.getDisplayedLong(hashed)));
-        if (SeedOre.isSeedValid(seed)) {
-            Debug.chat(Text.literal("[世界种子] 验证通过").formatted(Formatting.GREEN));
-        } else {
-            Debug.chat(Text.literal("[世界种子] 验证失败").formatted(Formatting.RED));
-        }
-    }
-
-    public static Map<ChunkPos, CompletableFuture<Void>> pendingUpdateTasks = new ConcurrentHashMap<>();
     private static final MinecraftClient mc = MinecraftClient.getInstance();
     // optimize, do not block main thread
     private static final ExecutorService scanExecutor = new ThreadPoolExecutor(
@@ -165,11 +86,14 @@ public class WorldTasks {
             60L,
             TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(2500),
+            Thread.ofPlatform().daemon().factory(),
             new ThreadPoolExecutor.CallerRunsPolicy());
-    private static final Executor processExecutor = Executors.newSingleThreadExecutor();
     static int tickCounter = 0;
 
-    public static void onTick(Event<ClientPlayerEntity> eventUpdate) {
+    public static void onTick(Event<Void> eventUpdate) {
+        if (mc.player == null || mc.world == null) {
+            return;
+        }
         if (++tickCounter > 5) {
             tickCounter = 0;
             Set<ChunkPos> chunkPoses = pendingUpdateTasks.keySet();
@@ -185,12 +109,13 @@ public class WorldTasks {
         }
     }
 
+    /** 丢弃该区块的任务链：之后的任务开新链，已提交的任务仍会执行完。 */
     public static void cancelPendingChunkTask(ChunkPos chunkPos) {
         mc.execute(() -> pendingUpdateTasks.remove(chunkPos));
     }
 
     public static void cancelAllPendingChunkTasks() {
-        mc.execute(() -> pendingUpdateTasks.clear());
+        mc.execute(pendingUpdateTasks::clear);
     }
 
     public static void onWorldChange(Event<World> event) {
@@ -201,24 +126,22 @@ public class WorldTasks {
         cancelAllPendingChunkTasks();
     }
 
+    /** 提交到世界扫描线程池；不保证与区块任务链的先后顺序，需要按区块有序时用 {@link #scheduleChunkTask}。 */
+    public static void executeWorldScannTask(Runnable task) {
+        scanExecutor.execute(task);
+    }
+
+    /**
+     * 把任务接到该区块任务链的末尾，同一区块的任务按调度顺序依次执行。
+     * 任务链只在主线程上修改（经 mc.execute），按在主线程上执行的顺序入链。
+     */
     public static void scheduleChunkTask(ChunkPos pos, Runnable runnable, boolean async) {
-        if (async) {
-            pendingUpdateTasks.compute(pos, (v, t) -> {
-                if (t == null) {
-                    return CompletableFuture.runAsync(runnable, scanExecutor);
-                } else {
-                    return t.thenRunAsync(runnable, scanExecutor);
-                }
-            });
-        } else {
-            pendingUpdateTasks.compute(pos, (v, t) -> {
-                if (t == null) {
-                    return CompletableFuture.runAsync(runnable, mc);
-                } else {
-                    return t.thenRunAsync(runnable, mc);
-                }
-            });
-        }
+        Executor executor = async ? scanExecutor : mc;
+        mc.execute(() -> pendingUpdateTasks.compute(
+                pos,
+                (v, t) -> t == null
+                        ? CompletableFuture.runAsync(runnable, executor)
+                        : t.thenRunAsync(runnable, executor)));
     }
 
     public static boolean shouldExecuteWorldScan() {
@@ -248,44 +171,46 @@ public class WorldTasks {
         }
     }
 
+    /**
+     * 在该区块的扫描任务链上执行：收集扫描器、扫描，并在同一线程上调用回调。
+     * 同一区块的区块更新与方块更新都经 {@link #scheduleChunkTask} 串行，所以回调与 {@link #onSingleBlockValueChange} 的事件不会乱序。
+     */
     private static void onChunkReScann(ChunkPos chunkPos) {
         if (mc.player == null || mc.world == null) return;
-        if (mc.world.getChunkManager().isChunkLoaded(chunkPos.x, chunkPos.z)) {
-            Chunk chunk = mc.world.getChunkManager().getWorldChunk(chunkPos.x, chunkPos.z);
-            if (chunk != null) {
-                List<BiPredicate<BlockPos, BlockState>> statePredicates = new ArrayList<>();
-                Listener.getWorldScannChunkBlockFilterList().broadcast(statePredicates);
-                if (statePredicates.isEmpty()) {
-                    return;
-                }
-                BiPredicate<BlockPos, BlockState> predicate =
-                        (b, s) -> statePredicates.stream().anyMatch(s1 -> s1.test(b, s));
-                Map<BlockPos, BlockState> stateMap = WorldUtils.scannChunk(chunk, predicate);
-                processExecutor.execute(() -> {
-                    Event<Map<BlockPos, BlockState>> chunkUpdate = new Event<>(stateMap, false, false, chunkPos);
-                    Listener.getWorldScannChunkResult().handleValue(chunkUpdate);
-                });
+        Chunk chunk = mc.world.getChunkManager().getWorldChunk(chunkPos.x, chunkPos.z);
+        if (chunk == null) return;
+        List<BlockScanner> scanners = new ArrayList<>();
+        Listener.getWorldAsyncScannChunk().broadcast(scanners, chunkPos);
+        if (scanners.isEmpty()) return;
+        BlockPredicate predicate = BlockPredicate.or(
+                scanners.stream().map(BlockScanner::blockPredicate).toList());
+        WorldUtils.scannChunk(chunk, predicate, (pos, state) -> {
+            // 合并谓词命中后，再分发给真正接受它的扫描器
+            for (BlockScanner scanner : scanners) {
+                BlockPredicate p = scanner.blockPredicate();
+                if (p.isType(state) && p.test(pos, state))
+                    scanner.stateCallback().accept(pos, state);
             }
-        }
+        });
     }
 
     private static void onBlockStateUpdate(Event<BlockUpdate> event) {
         if (shouldExecuteWorldScan()) {
-            BlockPos pos = event.context.pos().toImmutable();
-            ChunkPos chunkPos = new ChunkPos(pos);
-            scheduleChunkTask(chunkPos, () -> onSingleBlockValueChange(pos), true);
+            BlockUpdate update = event.context;
+            BlockPos pos = update.pos().toImmutable();
+            BlockUpdate copy = new BlockUpdate(update.world(), pos, update.oldState(), update.newState());
+            scheduleChunkTask(new ChunkPos(pos), () -> onSingleBlockValueChange(copy), true);
         }
     }
 
-    private static void onSingleBlockValueChange(BlockPos pos) {
-        // (checkNull()) return;
-        ChunkPos chunkPos = CommonUtils.toChunk(pos);
-        if (mc.world.getChunkManager().isChunkLoaded(chunkPos.x, chunkPos.z)) {
-            BlockState state = mc.world.getBlockState(pos);
-            scanExecutor.execute(() -> {
-                Event<BlockState> stateUpdate = new Event<>(state, false, false, pos, chunkPos);
-                Listener.getWorldScannBlockResult().handleValue(stateUpdate);
-            });
+    /** 在该区块的扫描任务链上读取当前状态并直接发布事件。 */
+    private static void onSingleBlockValueChange(BlockUpdate update) {
+        ClientWorld world = mc.world;
+        if (world == null || world != update.world()) return;
+        BlockPos pos = update.pos();
+        if (world.getChunkManager().isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
+            BlockUpdate current = new BlockUpdate(world, pos, update.oldState(), world.getBlockState(pos));
+            Listener.getWorldAsyncScannBlock().broadcast(current);
         }
     }
 
@@ -306,12 +231,16 @@ public class WorldTasks {
         listener.registerHandler(handler);
     }
 
+    private static <W> void registerListener(ListenerPoint<W> listener, Consumer<W> handler, int prio) {
+        listener.registerHandler(handler, prio);
+    }
+
     static {
         loadSeedMap();
-        registerListener(Listener.getBlockUpdateListener(), WorldTasks::onBlockStateUpdate);
-        registerListener(Listener.getChunkUpdateListener(), WorldTasks::onChunkUpdate);
+        registerListener(Listener.getBlockUpdateListener(), WorldTasks::onBlockStateUpdate, Integer.MIN_VALUE);
+        registerListener(Listener.getChunkUpdateListener(), WorldTasks::onChunkUpdate, Integer.MIN_VALUE);
         registerListener(Listener.getWorldSwitchPoint(), WorldTasks::onWorldChange);
         registerListener(Listener.getServerLeavePoint(), WorldTasks::onGameExit);
-        registerListener(Listener.getPostGameTick(), WorldTasks::onTick);
+        registerListener(Listener.getPostTick(), WorldTasks::onTick);
     }
 }
