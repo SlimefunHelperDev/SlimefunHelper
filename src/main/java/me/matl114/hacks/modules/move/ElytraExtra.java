@@ -3,6 +3,7 @@ package me.matl114.hacks.modules.move;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import lombok.Getter;
 import me.matl114.accessors.access.PlayerInteractItemC2SPacketAccess;
@@ -16,6 +17,8 @@ import me.matl114.events.PacketManager;
 import me.matl114.events.channels.EventChannel;
 import me.matl114.events.impl.EventContainer;
 import me.matl114.events.impl.MetadataUpdate;
+import me.matl114.events.packets.PacketGateOut;
+import me.matl114.events.packets.PacketQueueStatus;
 import me.matl114.events.packets.PacketStorage;
 import me.matl114.events.packets.PacketStorageRecvImpl;
 import me.matl114.hacks.CombatTasks;
@@ -68,7 +71,6 @@ import net.minecraft.entity.projectile.FireworkRocketEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.PacketType;
 import net.minecraft.network.packet.PlayPackets;
 import net.minecraft.network.packet.c2s.common.CommonPongC2SPacket;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
@@ -123,6 +125,22 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
 
     public List<ElytraHandler> getHandlers() {
         return handlers;
+    }
+
+    /** 按类查找当前的 handler（第一个是该类或其子类的实例），没有时为 null。handler 会在重建时替换，不要长期持有。 */
+    @Nullable
+    public <T extends ElytraHandler> T getHandler(Class<T> type) {
+        for (ElytraHandler handler : handlers) {
+            if (type.isInstance(handler)) return type.cast(handler);
+        }
+        return null;
+    }
+
+    /** 按优先级从低到高遍历当前所有 handler，和各个 handler 事件的派发顺序相同。 */
+    public void forEachHandler(Consumer<? super ElytraHandler> action) {
+        for (ElytraHandler handler : handlers) {
+            action.accept(handler);
+        }
     }
 
     public ElytraExtra() {
@@ -334,7 +352,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         registerListener(Listener.getPostTick(), this::onFallFlyingSyncTimeout);
         registerListener(PacketManager.getPacketQueueInEvent(), this::onFireworkRemoval);
         registerListener(PacketManager.getPacketQueueInEvent(), this::onFallFlyingResetDelay);
-        registerListener(PacketManager.getQueueShutdownEvent(), this::onPacketQueueFlush);
+        registerListener(PacketManager.getWorldShutdownEvent(), this::onPacketQueueFlush);
         registerListener(
                 Listener.getPacketPreHandlePoint().getChannel(CommonPingS2CPacket.class),
                 this::onPacketPing,
@@ -342,9 +360,16 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         registerListener(
                 Listener.getPacketPoint().getChannel(CommonPongC2SPacket.class), this::onPacketPong, Integer.MIN_VALUE);
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvents);
-        registerListener(PacketManager.getPacketQueueOutEvent(), this::onPacketOutQueue);
-        registerListener(PacketManager.getQueueShutdownEvent(), this::onPacketOutShutdown);
         registerListener(PacketManager.getPacketQueueInEvent(), this::onArmorGlidePost, Integer.MAX_VALUE);
+        methodBlinkGate.registerAll();
+        moduleBlinkGate.registerAll();
+    }
+
+    @Override
+    public void unregisterAll() {
+        super.unregisterAll();
+        methodBlinkGate.unregisterAll();
+        moduleBlinkGate.unregisterAll();
     }
 
     boolean autoTakeOffFlag = false;
@@ -1408,6 +1433,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         currentDelayingLock = null;
         lastStartDelayOrReleaseMs = 0L;
         elytraGlideBlinkQueueStartTick = -1;
+        methodBlinkGate.flush();
+        moduleBlinkGate.flush();
         elytraGlideWaitUntilStateResync = false;
         duringElytraGlideBlinkTransaction = false;
         nextLandingSneak = 0;
@@ -1544,7 +1571,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             event.cancel();
 
             if (event.context instanceof PacketStorageRecvImpl impl
-                    && event.<Boolean>getArgs(1)
+                    && event.context.getStatus() == PacketQueueStatus.FLUSH
                     && containsFireworkRemoval(impl.packet())) {
                 acceptFireworkRemovalDuringDelay = true;
             }
@@ -1609,10 +1636,13 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 if (queue1 || queue2) {
                     currentDelayingArmorGlide = true;
                     if (lastTransactionRecv != null) {
-                        PacketManager.handleQueueIn(new PacketStorageRecvImpl(
+                        // directly add queue, without going the event, invoke the callback directly to skip QueueIn
+                        // Event
+                        PacketManager.addToQueueIn(new PacketStorageRecvImpl(
                                 new CommonPingS2CPacket(lastTransactionRecv),
                                 event.context.timestampMS(),
-                                impl.connection()));
+                                impl.connection(),
+                                impl.callback()));
                         currentDelayingLastTransaction = lastTransactionRecv;
                     }
                     event.cancel();
@@ -1651,7 +1681,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 }
             }
             if (finalGlidingOverrideState == Boolean.FALSE) {
-                if (eventPost.<Boolean>getArgs(1)) {
+                if (eventPost.context.getStatus() == PacketQueueStatus.FLUSH) {
                     delayQueuedStopGlidingCount += 1;
                 }
                 if (!eventPost.isCancelled()) {
@@ -1798,50 +1828,82 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     // whether the current reset runs inside a blink transaction, so the queue was restarted for it
     public boolean blinkResetQueued = false;
 
+    /** 停止两层扣包并放行：先放行方法级的（外面的模块级还在扣时被它接住），再放行模块级的。 */
     public void flushImmediately() {
         if (checkNull()) return;
-        PacketManager.schedule(() -> {
-            if (elytraGlideBlinkQueueStartTick > 0) {
-                // check for fallflying
-                PacketManager.flushOutBound(() -> {
-                    elytraGlideBlinkQueueStartTick = -1;
-                });
-            }
-        });
+        methodBlinkGate.stopQueue();
+        moduleBlinkGate.stopQueue(() -> elytraGlideBlinkQueueStartTick = -1);
     }
 
     public void flushLazy() {
-        if (elytraGlideBlinkQueueStartTick > 0) {
+        if (elytraGlideBlinkQueueStartTick > 0
+                || methodBlinkGate.isQueueingUnsafe()
+                || moduleBlinkGate.isQueueingUnsafe()) {
             flushImmediately();
         }
     }
 
-    public void shutdownTemp() {
-        PacketManager.schedule(() -> {
-            elytraGlideBlinkQueueStartTick = -1;
-        });
+    /** 起飞或重置前开始方法级扣包：PreHandler 到 PostHandler 之间各 handler 发的包先扣在方法级。 */
+    public void startMethodQueue() {
+        if (checkNull()) return;
+        int tick = Tasks.getTick();
+        methodBlinkGate.startQueue();
+        PacketManager.schedule(() -> elytraGlideBlinkQueueStartTick = tick);
     }
 
+    /**
+     * 起飞或重置成功后把方法级扣下的包转交给模块级：先开始模块级扣包，再停止方法级扣包，然后在主线程上执行 beforeFlush（例如发出
+     * sneak 包，它越过方法级、被模块级扣在最前面），最后放行方法级，前面扣下的包排在它后面进入模块级。效果等同于在起飞开始前
+     * 先发了 beforeFlush 里的包。各步骤和主线程发的包都按调用顺序在 event loop 上执行。
+     */
+    public void transferMethodQueue(@Nullable Runnable beforeFlush) {
+        if (checkNull()) return;
+        moduleBlinkGate.startQueue();
+        methodBlinkGate.pauseQueue();
+        if (beforeFlush != null) beforeFlush.run();
+        methodBlinkGate.flush();
+    }
+
+    /**
+     * 和 {@link #transferMethodQueue} 相同，但 bypass 在方法级和模块级都暂停时执行：bypass 里发出的包越过这两层直接往外发，排在
+     * 模块级里已经扣下的包前面（例如 blink 事务进行中的 3C3U 起飞先发 sneak）。之后重新开始模块级扣包，再放行方法级。
+     */
+    public void transferMethodQueueBypass(@Nullable Runnable bypass) {
+        if (checkNull()) return;
+        methodBlinkGate.pauseQueue();
+        moduleBlinkGate.pauseQueue();
+        if (bypass != null) bypass.run();
+        moduleBlinkGate.startQueue();
+        methodBlinkGate.flush();
+    }
+
+    /** 开始（或继续）模块级扣包，即 blink 事务本身的扣包，并记录开始的 tick。 */
     public void startOutboundQueue() {
         if (checkNull()) return;
         int tick = Tasks.getTick();
-        PacketManager.schedule(() -> {
-            elytraGlideBlinkQueueStartTick = tick;
-        });
+        moduleBlinkGate.startQueue();
+        PacketManager.schedule(() -> elytraGlideBlinkQueueStartTick = tick);
     }
 
-    public void onPacketOutQueue(Event<PacketStorage.Send> eventIn) {
-        if (elytraGlideBlinkQueueStartTick > 0) {
-            PacketType<?> packetType = eventIn.context.packetType();
-            if (PacketManager.isAsyncOrNotTransactionC2SPacket(packetType)) {
-                return;
-            }
-            eventIn.cancel();
+    // 方法级出站层：起飞或重置时 PreHandler 到 PostHandler 之间扣包，按名字在方法级分段里取固定值
+    private static final int METHOD_QUEUE_PRIORITY = PacketManager.pseudoRandom(
+            "ElytraExtra#takeoff", PacketManager.METHOD_LEVEL_QUEUE, PacketManager.TICK_LEVEL_QUEUE);
+
+    // 模块级出站层：blink 事务期间扣包，按名字在模块级分段里取固定值
+    private static final int MODULE_QUEUE_PRIORITY = PacketManager.pseudoRandom(
+            "ElytraExtra#blink", PacketManager.MODULE_LEVEL_QUEUE, PacketManager.GLOBAL_LEVEL_QUEUE);
+
+    final PacketGateOut methodBlinkGate = new PacketGateOut(PacketManager.getPacketQueue(METHOD_QUEUE_PRIORITY))
+            .onForceClose(this::onBlinkGateForceClose);
+
+    final PacketGateOut moduleBlinkGate = new PacketGateOut(PacketManager.getPacketQueue(MODULE_QUEUE_PRIORITY))
+            .onForceClose(this::onBlinkGateForceClose);
+
+    // event loop：某一层扣包被外力关闭（被 flush 或离开世界），扣下的包已放行或清空；两层都不再扣包时结束这次扣包
+    private void onBlinkGateForceClose() {
+        if (!methodBlinkGate.isQueueing() && !moduleBlinkGate.isQueueing()) {
+            elytraGlideBlinkQueueStartTick = -1;
         }
-    }
-
-    public void onPacketOutShutdown() {
-        elytraGlideBlinkQueueStartTick = -1;
     }
 
     @Override

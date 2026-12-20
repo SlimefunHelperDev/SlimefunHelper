@@ -47,12 +47,14 @@ public class ElytraGlideBlinkPostHandler implements ElytraHandler {
             }
         }
         if (event.context()) {
-            if (extra.blinkAutoSneakResync.get()) {
-                extra.shutdownTemp();
-                PlayerInputUtils.of(mc.player)
-                        .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
-                        .sendPlayerSneakUpdatePacket();
-            }
+            // move the takeoff packets into the blink transaction's layer; the sneak resync is queued in front of them,
+            // as if it was sent before the takeoff started
+            extra.transferMethodQueue(
+                    extra.blinkAutoSneakResync.get()
+                            ? () -> PlayerInputUtils.of(mc.player)
+                                    .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
+                                    .sendPlayerSneakUpdatePacket()
+                            : null);
             extra.startOutboundQueue();
             extra.setDuringElytraGlideBlinkTransaction(true);
             extra.setElytraGlideWaitUntilStateResync(false);
@@ -77,19 +79,46 @@ public class ElytraGlideBlinkPostHandler implements ElytraHandler {
         }
         if (queued) {
             if (mc.player.isFallFlying() && extra.isCurrentTickStartGlideTransaction()) {
-                if (extra.blinkAutoSneakResync.get()) {
-                    extra.shutdownTemp();
+                continueBlinkQueue(false);
+            } else {
+                extra.flushImmediately();
+            }
+        }
+    }
+
+    /**
+     * Ends a takeoff {@link ElytraGlideBlinkPreHandler#beginExternalTakeOff} queued: keeps the blink transaction's
+     * queue going like a reset when the takeoff succeeded, sends the queue when it failed. The blink layer was not
+     * flushed before this takeoff, so the sneak resync bypasses the packets it already holds and is sent at once.
+     */
+    public void endExternalTakeOff(boolean queued, boolean success) {
+        if (!queued) return;
+        if (success) {
+            continueBlinkQueue(true);
+        } else {
+            extra.flushImmediately();
+        }
+    }
+
+    // same as a takeoff: move the method-level packets into the blink transaction's layer, the sneak resync in front
+    // of them, then keep queueing there. bypassModule: send the sneak resync past the blink layer too, in front of
+    // the packets it already holds
+    private void continueBlinkQueue(boolean bypassModule) {
+        Runnable sneak = extra.blinkAutoSneakResync.get()
+                ? () -> {
                     PlayerInputUtils.of(mc.player)
                             .sneak(!PlayerStateManager.INSTANCE.lastInput.sneak())
                             .sendPlayerSneakUpdatePacket();
                     ClientPlayerEntityAccess.of(mc.player).resyncSneak();
                 }
-                extra.startOutboundQueue();
-                extra.setElytraGlideWaitUntilStateResync(false);
-            } else {
-                extra.flushImmediately();
-            }
+                : null;
+        if (bypassModule) {
+            extra.transferMethodQueueBypass(sneak);
+        } else {
+            extra.transferMethodQueue(sneak);
         }
+        extra.startOutboundQueue();
+        extra.setElytraGlideWaitUntilStateResync(false);
     }
 
     /**
