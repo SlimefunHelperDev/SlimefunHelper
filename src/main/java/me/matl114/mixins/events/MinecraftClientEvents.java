@@ -530,6 +530,19 @@ public abstract class MinecraftClientEvents {
             at =
                     @At(
                             value = "INVOKE",
+                            target = "Lnet/minecraft/client/world/ClientWorld;tickEntities()V",
+                            shift = At.Shift.BEFORE))
+    private void onPrePlayerUpdate(CallbackInfo ci) {
+        if (this.player != null) {
+            ClientPlayerEntityAccess.of(this.player).getLegalMovementManager().prePlayerUpdate(this.player);
+        }
+    }
+
+    @Inject(
+            method = "tick",
+            at =
+                    @At(
+                            value = "INVOKE",
                             target = "Lnet/minecraft/client/world/ClientWorld;tickBlockEntities()V",
                             shift = At.Shift.BEFORE))
     private void onPostPlayerUpdate(CallbackInfo ci) {
