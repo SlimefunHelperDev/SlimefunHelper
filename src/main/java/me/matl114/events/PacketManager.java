@@ -398,7 +398,6 @@ public class PacketManager {
                         packet.setStatus(PacketQueueStatus.FLUSH);
                         packet.handle();
                     } else {
-                        packet.setStatus(PacketQueueStatus.FLUSH);
                         Event<PacketStorage.Recv> queueEvent = new Event<>(packet, true, false, connection);
                         packetQueueInEvent.handleValue(queueEvent);
                         if (packet.getStatus() == PacketQueueStatus.DROP) {
@@ -628,18 +627,13 @@ public class PacketManager {
     }
 
     /**
-     * 单层 flush：这一层不派发事件，DROP 的丢弃，QUEUE 和 FLUSH 的全部设为 FLUSH 放行。先清空这一层的缓冲区，再把放行的包
-     * 按原顺序一起从下一层开始往外 queue，外层可以接住；所以包到达外层时，这一层已经 flush 完毕。不在 event loop 上时提交到
-     * event loop。
+     * 单层 flush：这一层不派发事件，DROP 的丢弃，QUEUE 和 FLUSH 的全部设为 FLUSH 放行。先清空这一层的缓冲区，派发这一层的
+     * flush 后事件，再执行 postFlushTask，最后把放行的包按原顺序一起从下一层开始往外 queue，外层可以接住；所以包到达外层时，
+     * 这一层已经 flush 完毕，postFlushTask 也已经执行（它在这一层重新开始的扣包不会接住这些包）。连接已关闭时只清空，同样派发
+     * 事件并执行 postFlushTask。不在 event loop 上时提交到 event loop。
      */
     public static void flush(PacketQueue layer, Runnable postFlushTask) {
-        schedule(() -> {
-            try {
-                flushOrClearLayer(layer);
-            } finally {
-                postFlushTask.run();
-            }
-        });
+        schedule(() -> flushOrClearLayer(layer, postFlushTask));
     }
 
     /** 同 {@link #flush(PacketQueue, Runnable)}，按优先级取层（不存在时创建）。 */
@@ -649,27 +643,30 @@ public class PacketManager {
 
     /**
      * flush 这一层及其以内的所有层：先从外到内（这一层最先）把这些层清空到一个单独的队列，DROP 的丢弃，每清空一层派发这一层
-     * 的 flush 后事件；全部清空后，再把队列里的包设为 FLUSH，按顺序从这一层外面开始往外 queue。所以 flush 后事件都在包交给外层
-     * 之前、按从外到内的顺序派发。连接已关闭时只清空。不在 event loop 上时提交到 event loop。
+     * 的 flush 后事件；全部清空后执行 postFlushTask，再把队列里的包设为 FLUSH，按顺序从这一层外面开始往外 queue。所以 flush 后
+     * 事件按从外到内的顺序派发，postFlushTask 在所有层清空之后、包交给外层之前执行。连接已关闭时只清空，同样派发事件并执行
+     * postFlushTask。不在 event loop 上时提交到 event loop。
      */
     public static void flushAll(PacketQueue layer, Runnable postFlushTask) {
-        schedule(() -> {
-            try {
-                runOutOp(() -> flushAllInternal(layer));
-            } finally {
-                postFlushTask.run();
-            }
-        });
+        schedule(() -> runOutOp(() -> flushAllInternal(layer, postFlushTask)));
     }
 
     // event loop only
-    private static void flushAllInternal(PacketQueue layer) {
+    private static void flushAllInternal(PacketQueue layer, Runnable postFlushTask) {
         List<PacketStorage.Send> released = new ArrayList<>();
-        flushLowerInternal(released, layer.getPriority());
-        if (!isConnectionOpen()) return;
-        for (var storage : released) {
-            storage.setStatus(PacketQueueStatus.FLUSH);
-            queue(storage, layer);
+        try {
+            try {
+                flushLowerInternal(released, layer.getPriority());
+            } finally {
+                postFlushTask.run();
+            }
+        } finally {
+            if (isConnectionOpen()) {
+                for (var storage : released) {
+                    storage.setStatus(PacketQueueStatus.FLUSH);
+                    queue(storage, layer);
+                }
+            }
         }
     }
 
@@ -680,35 +677,32 @@ public class PacketManager {
 
     /**
      * flush 所有层：所有层（直到 {@link PacketQueue#FALLBACK_PRIORITY}）从外到内直接进入观察者层并写出，不询问任何 handler，DROP
-     * 的丢弃。每清空一层都派发这一层的 flush 后事件。不在 event loop 上时提交到 event loop。
+     * 的丢弃。每清空一层都派发这一层的 flush 后事件；所有层清空之后、观察者层写出之前执行 postFlushTask。不在 event loop 上时
+     * 提交到 event loop。
      */
     public static void flushAll(Runnable postFlushTask) {
-        schedule(() -> {
+        schedule(() -> runOutOp(() -> {
             try {
-                runOutOp(PacketManager::flushAllLayersInternal);
+                flushAllLayersInternal();
             } finally {
                 postFlushTask.run();
             }
-        });
+        }));
     }
 
     // event loop only：连接已关闭时只清空这一层，否则单层 flush 并写出
-    private static void flushOrClearLayer(PacketQueue layer) {
+    private static void flushOrClearLayer(PacketQueue layer, Runnable postFlushTask) {
         if (!isConnectionOpen()) {
             layer.buffer().clear();
-            firePostFlush(layer);
+            firePostFlushThen(layer, postFlushTask);
             return;
         }
-        runOutOp(() -> flushLayerInternal(layer));
+        runOutOp(() -> flushLayerInternal(layer, postFlushTask));
     }
 
     // event loop only
-    private static void flushLayerInternal(PacketQueue layer) {
+    private static void flushLayerInternal(PacketQueue layer, Runnable postFlushTask) {
         ArrayDeque<PacketStorage.Send> buffer = layer.buffer();
-        if (buffer.isEmpty()) {
-            firePostFlush(layer);
-            return;
-        }
         List<PacketStorage.Send> released = new ArrayList<>(buffer.size());
         for (var storage : buffer) {
             if (storage.getStatus() == PacketQueueStatus.DROP) continue;
@@ -717,30 +711,48 @@ public class PacketManager {
         }
         // 先清空这一层，再交给外层：外层 handler 看到这些包时，这一层已经 flush 完毕
         buffer.clear();
-        firePostFlush(layer);
-        for (var storage : released) {
-            queue(storage, layer);
+        try {
+            firePostFlushThen(layer, postFlushTask);
+        } finally {
+            for (var storage : released) {
+                queue(storage, layer);
+            }
+        }
+    }
+
+    // event loop only：派发 flush 后事件，再执行 postFlushTask；事件里抛出异常时 postFlushTask 也照常执行
+    private static void firePostFlushThen(PacketQueue layer, Runnable postFlushTask) {
+        try {
+            firePostFlush(layer);
+        } finally {
+            postFlushTask.run();
         }
     }
 
     /**
      * 向内收拢：把 target 以内所有层的包按顺序直接追加到 target 的缓冲区，不询问任何 handler，DROP 的丢弃，其余状态不变，
      * target 本身不 flush。target 为 null 时收拢所有层，直接进入观察者层，随后写出。从外到内逐层处理，每清空一层都派发这一层
-     * 的 flush 后事件。不在 event loop 上时提交到 event loop。
+     * 的 flush 后事件；全部送入 target 之后执行 postFlushTask。target 为 null 时在送入观察者层之后、写出之前执行，只有这时
+     * 才写出观察者层。不在 event loop 上时提交到 event loop。
      */
     public static void flushLower(@Nullable PacketQueue target, Runnable postFlushTask) {
         schedule(() -> {
-            try {
-                // 观察者层在 flushLowerInternal 外面写出
+            if (target == null) {
+                // 送入观察者层：postFlushTask 之后由 runOutOp 写出
                 runOutOp(() -> {
-                    if (target == null) {
+                    try {
                         flushLowerInternal(observerQueue, Integer.MAX_VALUE);
-                    } else {
-                        flushLowerInto(target);
+                    } finally {
+                        postFlushTask.run();
                     }
                 });
-            } finally {
-                postFlushTask.run();
+            } else {
+                // 只收拢到 target，不经过观察者层，不需要写出
+                try {
+                    flushLowerInto(target);
+                } finally {
+                    postFlushTask.run();
+                }
             }
         });
     }

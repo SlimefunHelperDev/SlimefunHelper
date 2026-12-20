@@ -8,7 +8,7 @@ import lombok.experimental.Accessors;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
-import me.matl114.events.packets.PacketStorage;
+import me.matl114.events.packets.PacketGateOut;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.modules.combat.TargetSelector;
 import me.matl114.hacks.modules.interact.InteractExtra;
@@ -32,8 +32,25 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
     private final List<RotationRequest> currentTickActiveRequests = new ArrayList<>();
     private final Set<RotationRequest> currentTickRunningRequests = new HashSet<>();
     private Rotation currentTickRotation = Rotation.EMPTY;
-    private int queueTick = 0;
-    private boolean currentInQueue = false;
+    // 主线程和 event loop 都会写
+    private volatile int queueTick = 0;
+    // 这个模块的出站层优先级：tick 级分段里按模块名取的固定值
+    private static final int PACKET_QUEUE_PRIORITY = PacketManager.pseudoRandom(
+            "RotationManager", PacketManager.TICK_LEVEL_QUEUE, PacketManager.MODULE_LEVEL_QUEUE);
+
+    // 自己出站层上的扣包开关：扣下全部包，超过 5 tick 自动停止扣包并放行。被外力关闭（层被别人 flush 或离开世界）时扣下的包
+    // 已放行或清空，只需清掉开始的 tick
+    private final PacketGateOut queueGate = new PacketGateOut(
+                    PacketManager.getPacketQueue(PACKET_QUEUE_PRIORITY), send -> {
+                        if (queueTick < Tasks.getTick() - 5) {
+                            // 超过 5 tick：停止扣包并放行已扣下的包（已在 event loop 上，同步执行，这些包排在当前包前面）
+                            this.queueGate.stopQueue();
+                            queueTick = 0;
+                            return false;
+                        }
+                        return true;
+                    })
+            .onForceClose(() -> queueTick = 0);
     static LegalMovementManager.DelegateMovementModifier instance;
 
     public RotationManager() {
@@ -46,7 +63,13 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         super.registerAll();
         MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getServerLeavePoint(), this::clearRequests);
-        registerListener(PacketManager.getPacketQueueOutEvent(), this::onQueuePacket);
+        queueGate.registerAll();
+    }
+
+    @Override
+    public void unregisterAll() {
+        super.unregisterAll();
+        queueGate.unregisterAll();
     }
 
     @Override
@@ -131,29 +154,19 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         return currentTickRequests.stream().anyMatch(request -> request.priority() == Integer.MIN_VALUE);
     }
 
-    private void onQueuePacket(Event<PacketStorage.Send> event) {
-        if (queueTick < Tasks.getTick() - 5) {
-            currentInQueue = false;
-        }
-        if (currentInQueue) {
-            event.cancel();
-        }
-    }
-
     public void startQueuePacket() {
-        queueTick = Tasks.getTick();
-        PacketManager.schedule(() -> {
-            queueTick = Tasks.getTick();
-            currentInQueue = true;
-        });
+        int tick = Tasks.getTick();
+        // 主线程上先写，让同一 tick 里随后的 flushQueuePackets 能看到
+        queueTick = tick;
+        queueGate.startQueue();
+        // 在 event loop 上排在 startQueue 之后再写一次：同一 tick 里先 flushQueuePackets 再 startQueuePacket 时，stop 的回调
+        // （queueTick = 0）在 event loop 上晚于主线程的写入执行，会把新一次扣包的 tick 清掉，导致下一个包就被判定超时放行
+        PacketManager.schedule(() -> queueTick = tick);
     }
 
     public void flushQueuePackets() {
-        if (queueTick != 0 || currentInQueue) {
-            PacketManager.flushOutBound(() -> {
-                queueTick = 0;
-                currentInQueue = false;
-            });
+        if (queueTick != 0 || queueGate.isQueueingUnsafe()) {
+            queueGate.stopQueue(() -> queueTick = 0);
         }
     }
 
