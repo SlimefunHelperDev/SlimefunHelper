@@ -292,9 +292,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                     elytraBlink.addHotkey(), new MultiKeyBind(), elytraBlink.addEnable())
             .build();
 
-    public final IntRef minBlinkTicks =
-            intBuilder(elytraBlink.add("min-blink-ticks")).defaultValue(1).build();
-
     public final IntRef maxBlinkTicks =
             intBuilder(elytraBlink.add("max-blink-ticks")).defaultValue(12).build();
 

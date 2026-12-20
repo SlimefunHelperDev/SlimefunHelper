@@ -2,6 +2,7 @@ package me.matl114.hacks.modules.mine;
 
 import java.awt.*;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Queue;
@@ -220,6 +221,13 @@ public class QueueMine extends BaseModule {
                     }
                 }
             }
+        }
+    }
+
+    /** Removes targets a module queued earlier, e.g. when that module is turned off. */
+    public void cancelMines(Collection<BlockPos> targets) {
+        if (!targets.isEmpty()) {
+            breakRequest.removeAll(targets);
         }
     }
 

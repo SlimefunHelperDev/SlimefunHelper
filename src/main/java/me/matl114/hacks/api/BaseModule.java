@@ -222,8 +222,8 @@ public abstract class BaseModule
     // this is for convenience
     @MustBeInvokedByOverriders
     public final <T extends BaseModule> T register(ModuleManager manager) {
-        manager.registerModule(this);
         this.manager = manager;
+        manager.registerModule(this);
         return (T) this;
     }
     // this is invoke when sb tries to remove this BaseModule out of the specific ModuleGroup
