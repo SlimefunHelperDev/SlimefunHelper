@@ -287,7 +287,12 @@ public class CrystalAura extends BaseModule {
             return;
         }
         debugRender.clear();
+        if (!checkAttack()) {
+            return;
+        }
         if (enable.get()) {
+            // adventure mode can still break crystals, but cannot place
+            boolean canPlace = checkInteract();
             boolean shouldWorkFill = false;
             if (fillWorkingTick) {
                 shouldWorkFill = true;
@@ -309,20 +314,22 @@ public class CrystalAura extends BaseModule {
             }
             boolean fillLiquidWasPending = fillLiquidQueue != null;
             boolean blockingWasPending = blockingQueue != null;
-            boolean alreadyHasPlace = tickTrackedGlasses();
+            boolean alreadyHasPlace = canPlace && tickTrackedGlasses();
             if (alreadyHasPlace) {
                 timer = 0;
             }
             // constantly attack, only delay when place
             boolean attack = tickAttack();
-            boolean queuedPlaces = fillLiquidWasPending
-                    ? tickFillLiquidQueue()
-                    : blockingWasPending ? tickBlockingQueue() : blockingQueue == null && tickPendingBase();
+            boolean queuedPlaces = canPlace
+                    && (fillLiquidWasPending
+                            ? tickFillLiquidQueue()
+                            : blockingWasPending ? tickBlockingQueue() : blockingQueue == null && tickPendingBase());
             if (queuedPlaces) {
                 timer = 0;
             }
             ++timer;
-            if (!fillLiquidWasPending
+            if (canPlace
+                    && !fillLiquidWasPending
                     && fillLiquidQueue == null
                     && !blockingWasPending
                     && blockingQueue == null
@@ -334,7 +341,7 @@ public class CrystalAura extends BaseModule {
                     }
                 }
             }
-            if (shouldWorkFill && autoFill.get()) {
+            if (canPlace && shouldWorkFill && autoFill.get()) {
                 tickFill(pos);
             }
         } else {

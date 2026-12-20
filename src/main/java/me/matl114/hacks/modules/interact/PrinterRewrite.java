@@ -227,7 +227,7 @@ public class PrinterRewrite extends BaseModule {
         int initialHotbarSlot = InventoryUtils.getSelectedSlot();
         tickDesyncWaitBlocks();
         drawOutlines.clear();
-        if (enable.get() && LitematicaHooks.getInstance().isEnabled()) {
+        if (enable.get() && checkInteract() && LitematicaHooks.getInstance().isEnabled()) {
             World litematicaWorld = LitematicaHooks.getInstance().getSchematicWorld();
             BlockPos posStanding = mc.player.getSteppingPos();
             BlockPos posCenter = posStanding.add(0, 1, 0);

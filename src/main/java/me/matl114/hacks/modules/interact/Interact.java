@@ -257,7 +257,7 @@ public class Interact extends BaseModule {
 
     public void onPreTick() {
         currentInteractTarget = null;
-        if (enable.get()) {
+        if (enable.get() && checkUse()) {
             HitResult currentCrosshairTarget = mc.crosshairTarget;
             // hold use
             if (!ignoreUseItem.get()) {

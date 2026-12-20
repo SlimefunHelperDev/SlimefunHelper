@@ -180,11 +180,16 @@ public class FireworkExtra extends BaseModule {
                 sendFirework(Hand.OFF_HAND, yaw, pitch);
                 onHasFirework();
             } else {
-                // check hotbars
-                var findResult = InventoryUtils.findPlayerBackpackItem(predicate, false, true);
+                // the result index is a screen slot index, not a player inventory index
+                boolean useOffhand = offHand.get();
+                GhostHandMode mode = ghostHandMode.get();
+                var findResult = InventoryUtils.findPlayerBackpackSlot(
+                        slot -> predicate.test(slot.getStack())
+                                && InvExtra.INSTANCE.canSwapSlotToHand(slot, useOffhand, mode),
+                        false,
+                        true);
                 if (findResult != null) {
-                    Runnable callback =
-                            InvExtra.INSTANCE.swapItemToHand(findResult.index(), offHand.get(), ghostHandMode.get());
+                    Runnable callback = InvExtra.INSTANCE.swapSlotToHand(findResult.index(), useOffhand, mode);
                     if (callback != null) {
                         timerVanilla.fire();
                         sendFirework(offHand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, yaw, pitch);

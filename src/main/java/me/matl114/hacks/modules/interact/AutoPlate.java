@@ -161,7 +161,7 @@ public class AutoPlate extends BaseModule {
     int timer;
 
     public void onInput() {
-        if (checkNull()) return;
+        if (!checkInteract()) return;
         if (enable.get()) {
             if (++timer >= delay.get()) {
                 timer = 0;

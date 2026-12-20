@@ -334,7 +334,7 @@ public class AnchorAura extends BaseModule {
     int timer = 0;
 
     public void onPostInputEvents() {
-        if (checkNull()) return;
+        if (!checkInteract()) return;
         if (enable.get()) {
             if (!InteractUtils.canRespawnAnchorExplode(mc.world)) {
                 logI18N(

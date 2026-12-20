@@ -118,7 +118,7 @@ public class AutoCity extends BaseModule {
     }
 
     public void onInputEvent() {
-        if (enable.get()) {
+        if (enable.get() && checkInteract()) {
             pendingSwitchPos = false;
             if (manualPriority.get()
                     && (PacketMine.INSTANCE.getRequestedBlock() != null || (!QueueMine.INSTANCE.isEmpty()))) {
