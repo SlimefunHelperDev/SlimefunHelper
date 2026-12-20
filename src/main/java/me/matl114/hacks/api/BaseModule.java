@@ -28,6 +28,7 @@ import me.matl114.managers.input.SimpleInputManager;
 import me.matl114.utils.Debug;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
+import net.minecraft.world.GameMode;
 import org.jetbrains.annotations.MustBeInvokedByOverriders;
 import org.jetbrains.annotations.Nullable;
 
@@ -183,6 +184,27 @@ public abstract class BaseModule
 
     public static boolean checkNull() {
         return mc.player == null || mc.world == null;
+    }
+
+    /** True when the player exists and may use items or entities: not in spectator mode. */
+    public static boolean checkUse() {
+        if (checkNull() || mc.interactionManager == null) return false;
+        return mc.interactionManager.getCurrentGameMode() != GameMode.SPECTATOR;
+    }
+
+    /**
+     * True when the player exists and may attack entities: not in spectator mode, where an attack makes the player
+     * spectate its target instead.
+     */
+    public static boolean checkAttack() {
+        return checkUse();
+    }
+
+    /** True when the player exists and may place or break blocks: neither spectator nor adventure mode. */
+    public static boolean checkInteract() {
+        if (checkNull() || mc.interactionManager == null) return false;
+        GameMode mode = mc.interactionManager.getCurrentGameMode();
+        return mode != GameMode.SPECTATOR && mode != GameMode.ADVENTURE;
     }
     // module enable and disable
     // note that it might be called outside the game, so you have check basic vars

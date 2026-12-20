@@ -114,7 +114,7 @@ public class AutoWeb extends BaseModule {
     }
 
     private void onPreInputEvent() {
-        if (checkNull() || !enable.get()) {
+        if (!checkInteract() || !enable.get()) {
             return;
         }
         if (eatingAbort.get().isMultiTask(mc.player)) return;

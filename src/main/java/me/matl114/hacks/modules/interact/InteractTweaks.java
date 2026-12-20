@@ -1192,7 +1192,7 @@ public class InteractTweaks extends BaseModule {
         @Override
         public void execute(InteractTweaks manager, PlayerEntity player) {
             Entity entitySelect = entity.first(PlayerStateManager.createServer());
-            if (entitySelect == null) return;
+            if (entitySelect == null || !checkAttack()) return;
             var entry = hand.getUseContext();
             if (entry != null) {
                 Runnable runnable = InvExtra.INSTANCE.swapItemToHand(entry.index(), false, manager.ghostHand.get());
