@@ -17,10 +17,10 @@ import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.mine.QueueMine;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
-import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.config.WrapColor;
@@ -37,20 +37,123 @@ import me.matl114.utils.render.RenderCollector;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.BlockWithEntity;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.CampfireBlock;
 import net.minecraft.block.SlabBlock;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnGroup;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.tag.BiomeTags;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3i;
-import net.minecraft.world.SpawnHelper;
+import net.minecraft.world.World;
+import net.minecraft.world.biome.Biome;
+import net.minecraft.world.gen.structure.NetherFortressStructure;
 
 public class AutoSlab extends BaseModule {
+    private static final Set<EntityType<?>> WATER_SPAWN_TYPES = Set.of(
+            EntityType.AXOLOTL,
+            EntityType.COD,
+            EntityType.DOLPHIN,
+            EntityType.DROWNED,
+            EntityType.ELDER_GUARDIAN,
+            EntityType.GLOW_SQUID,
+            EntityType.GUARDIAN,
+            EntityType.NAUTILUS,
+            EntityType.PUFFERFISH,
+            EntityType.SALMON,
+            EntityType.SQUID,
+            EntityType.TROPICAL_FISH);
+    private static final Set<EntityType<?>> LAVA_SPAWN_TYPES = Set.of(EntityType.STRIDER);
+    private static final Set<EntityType<?>> UNRESTRICTED_SPAWN_TYPES = Set.of(
+            EntityType.EVOKER,
+            EntityType.FOX,
+            EntityType.ILLUSIONER,
+            EntityType.PANDA,
+            EntityType.PHANTOM,
+            EntityType.SHULKER,
+            EntityType.TRADER_LLAMA,
+            EntityType.VEX,
+            EntityType.VINDICATOR,
+            EntityType.WARDEN);
+    // Vanilla's type-sensitive support predicates are ordinary, fire-immune, leaf, or polar-bear support.
+    private static final List<EntityType<?>> GROUND_SUPPORT_TYPES =
+            List.of(EntityType.CREEPER, EntityType.BLAZE, EntityType.OCELOT, EntityType.PARROT, EntityType.POLAR_BEAR);
+
+    // Aggregate biome-eligible mobs by location rule; light, time, difficulty and random spawn predicates are omitted.
+    private static final class SpawnProfile {
+        private boolean ground;
+        private boolean regularGround;
+        private boolean water;
+        private boolean lava;
+        private boolean unrestricted;
+        private boolean fireImmune;
+        private boolean fireImmuneGround;
+        private boolean ocelot;
+        private boolean parrot;
+        private boolean polarBear;
+        private boolean fox;
+        private boolean stray;
+        private boolean wither;
+        private boolean witherSkeleton;
+
+        private void add(EntityType<?> type) {
+            boolean waterSpawn = WATER_SPAWN_TYPES.contains(type);
+            boolean lavaSpawn = LAVA_SPAWN_TYPES.contains(type);
+            boolean unrestrictedSpawn = UNRESTRICTED_SPAWN_TYPES.contains(type);
+            water |= waterSpawn;
+            lava |= lavaSpawn;
+            unrestricted |= unrestrictedSpawn;
+            if (!waterSpawn && !lavaSpawn) {
+                fireImmune |= type.isFireImmune();
+            }
+            if (!waterSpawn && !lavaSpawn && !unrestrictedSpawn) {
+                ground = true;
+                fireImmuneGround |= type.isFireImmune();
+                if (type == EntityType.OCELOT) {
+                    ocelot = true;
+                } else if (type == EntityType.PARROT) {
+                    parrot = true;
+                } else if (type == EntityType.POLAR_BEAR) {
+                    polarBear = true;
+                } else {
+                    regularGround = true;
+                }
+            }
+            fox |= type == EntityType.FOX;
+            stray |= type == EntityType.STRAY;
+            wither |= type == EntityType.WITHER;
+            witherSkeleton |= type == EntityType.WITHER_SKELETON;
+        }
+
+        private SpawnProfile copy() {
+            SpawnProfile copy = new SpawnProfile();
+            copy.ground = ground;
+            copy.regularGround = regularGround;
+            copy.water = water;
+            copy.lava = lava;
+            copy.unrestricted = unrestricted;
+            copy.fireImmune = fireImmune;
+            copy.fireImmuneGround = fireImmuneGround;
+            copy.ocelot = ocelot;
+            copy.parrot = parrot;
+            copy.polarBear = polarBear;
+            copy.fox = fox;
+            copy.stray = stray;
+            copy.wither = wither;
+            copy.witherSkeleton = witherSkeleton;
+            return copy;
+        }
+    }
+
     public AutoSlab() {
         super("AutoSlab");
         bindFlag(enable);
@@ -96,6 +199,11 @@ public class AutoSlab extends BaseModule {
             .defaultValue(new EntrySet<>(new Regex("^(ender_chest|chest)$"), Registries.BLOCK))
             .build();
 
+    public final NBTRef<EntrySet<Block>> blackListBlock = builder(
+                    autoPlate.add("black-list-block"), EntrySet.<Block>parameter())
+            .defaultValue(new EntrySet<>(Registries.BLOCK, Set.of()))
+            .build();
+
     public final FlagRef useBlockRotate =
             flagBuilder(autoPlate.add("use-block-rotate")).build();
 
@@ -128,11 +236,8 @@ public class AutoSlab extends BaseModule {
 
     {
         for (var re : Registries.BLOCK) {
-            try {
-                if (re.getDefaultState().allowsSpawning(null, null, EntityType.CREEPER)) {
-                    canSpawnOnBlocks.add(re);
-                }
-            } catch (Throwable e) {
+            if (allowsAnyMobSpawn(re.getDefaultState())) {
+                canSpawnOnBlocks.add(re);
             }
             if (re instanceof SlabBlock slab) {
                 availableSlabs.add(re.asItem());
@@ -174,8 +279,7 @@ public class AutoSlab extends BaseModule {
                             }
                         } catch (Throwable e) {
                         }
-                        if (!SpawnHelper.isClearForSpawn(
-                                null, null, state, state.getFluidState(), EntityType.CREEPER)) {
+                        if (preventsAllMobSpawnsInside(state)) {
                             availableBlocks.add(re);
                         }
                     }
@@ -215,16 +319,174 @@ public class AutoSlab extends BaseModule {
     public void refreshBlocks() {
         fillBlockPoses.clear();
         BlockPos pos = mc.player.getBlockPos();
+        Map<Biome, SpawnProfile> spawnProfilesByBiome = new HashMap<>();
+        EntrySet<Block> blacklistedBlocks = blackListBlock.get();
         for (var re : blocksSeq) {
             BlockPos testPos = pos.add(re);
             BlockState testState = mc.world.getBlockState(testPos);
-            if (testState.isAir() || testState.isLiquid() || testState.isReplaceable()) {
-                if (WorldUtils.canEntitySpawnAt(mc.world, testPos, EntityType.CREEPER)) {
-                    boxCollector.submit(new Box(testPos), color.get().withAlpha(255));
+            if (blacklistedBlocks.test(testState.getBlock())
+                    || blacklistedBlocks.test(
+                            mc.world.getBlockState(testPos.down()).getBlock())
+                    || !isPotentialSpawnSpace(testState, testPos)) {
+                continue;
+            }
+
+            Biome biome = mc.world.getBiome(testPos).value();
+            SpawnProfile spawnProfile = spawnProfilesByBiome
+                    .computeIfAbsent(biome, this::getBiomeSpawnProfile)
+                    .copy();
+            addSpecialSpawnTypes(mc.world, testPos, spawnProfile);
+            if (canAnyMobSpawnAt(mc.world, testPos, spawnProfile)) {
+                boxCollector.submit(new Box(testPos), color.get().withAlpha(255));
+                if (testState.isAir() || testState.isLiquid()) {
                     fillBlockPoses.add(testPos);
+                } else if (QueueMine.INSTANCE != null) {
+                    QueueMine.INSTANCE.sumitMine(testPos);
                 }
             }
         }
+    }
+
+    private boolean preventsAllMobSpawnsInside(BlockState state) {
+        return state.emitsRedstonePower()
+                || !state.getFluidState().isEmpty()
+                || state.isIn(BlockTags.PREVENT_MOB_SPAWNING_INSIDE)
+                || state.isOf(Blocks.CACTUS);
+    }
+
+    private boolean allowsAnyMobSpawn(BlockState state) {
+        for (EntityType<?> type : GROUND_SUPPORT_TYPES) {
+            try {
+                if (state.allowsSpawning(null, null, type)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    private SpawnProfile getBiomeSpawnProfile(Biome biome) {
+        SpawnProfile profile = new SpawnProfile();
+        var spawnSettings = biome.getSpawnSettings();
+        for (SpawnGroup group : SpawnGroup.values()) {
+            if (group == SpawnGroup.MISC) {
+                continue;
+            }
+            for (var weightedEntry : spawnSettings.getSpawnEntries(group).getEntries()) {
+                EntityType<?> type = weightedEntry.value().type();
+                if (type.getSpawnGroup() != SpawnGroup.MISC) {
+                    profile.add(type);
+                }
+            }
+        }
+        return profile;
+    }
+
+    private void addSpecialSpawnTypes(World world, BlockPos pos, SpawnProfile profile) {
+        if (world.getRegistryKey().equals(World.OVERWORLD)) {
+            // Patrols use a surface-spawn path; cats require village or swamp-hut biomes.
+            profile.add(EntityType.PILLAGER);
+            var biome = world.getBiome(pos);
+            if (biome.isIn(BiomeTags.SWAMP_HUT_HAS_STRUCTURE)) {
+                profile.add(EntityType.WITCH);
+            }
+            if (biome.isIn(BiomeTags.SWAMP_HUT_HAS_STRUCTURE)
+                    || biome.isIn(BiomeTags.VILLAGE_DESERT_HAS_STRUCTURE)
+                    || biome.isIn(BiomeTags.VILLAGE_PLAINS_HAS_STRUCTURE)
+                    || biome.isIn(BiomeTags.VILLAGE_SAVANNA_HAS_STRUCTURE)
+                    || biome.isIn(BiomeTags.VILLAGE_SNOWY_HAS_STRUCTURE)
+                    || biome.isIn(BiomeTags.VILLAGE_TAIGA_HAS_STRUCTURE)) {
+                profile.add(EntityType.CAT);
+            }
+            if (!biome.isIn(BiomeTags.WITHOUT_WANDERING_TRADER_SPAWNS)) {
+                profile.add(EntityType.WANDERING_TRADER);
+                profile.add(EntityType.TRADER_LLAMA);
+            }
+            if (biome.isIn(BiomeTags.OCEAN_MONUMENT_HAS_STRUCTURE)) {
+                profile.add(EntityType.GUARDIAN);
+            }
+        }
+
+        // Nether fortress monsters replace the biome's monster list on nether-brick floors.
+        if (world.getRegistryKey().equals(World.NETHER)
+                && world.getBiome(pos).isIn(BiomeTags.NETHER_FORTRESS_HAS_STRUCTURE)
+                && world.getBlockState(pos.down()).isOf(Blocks.NETHER_BRICKS)) {
+            for (var weightedEntry : NetherFortressStructure.MONSTER_SPAWNS.getEntries()) {
+                EntityType<?> type = weightedEntry.value().type();
+                if (type.getSpawnGroup() != SpawnGroup.MISC) {
+                    profile.add(type);
+                }
+            }
+        }
+    }
+
+    private boolean canAnyMobSpawnAt(World world, BlockPos pos, SpawnProfile profile) {
+        if (!world.getWorldBorder().contains(pos)) {
+            return false;
+        }
+
+        BlockPos abovePos = pos.up();
+        BlockPos floorPos = pos.down();
+        BlockState state = world.getBlockState(pos);
+        BlockState aboveState = world.getBlockState(abovePos);
+        BlockState floorState = world.getBlockState(floorPos);
+        if (profile.water
+                && world.getFluidState(pos).isIn(FluidTags.WATER)
+                && !aboveState.isSolidBlock(world, abovePos)) {
+            return true;
+        }
+        if (profile.lava && world.getFluidState(pos).isIn(FluidTags.LAVA)) {
+            return true;
+        }
+        if (!isClearForAnyMobSpawn(world, pos, state, profile)
+                || !isClearForAnyMobSpawn(world, abovePos, aboveState, profile)) {
+            return false;
+        }
+        return profile.unrestricted || profile.ground && canAnyGroundMobSpawnOn(world, floorPos, floorState, profile);
+    }
+
+    private boolean canAnyGroundMobSpawnOn(World world, BlockPos pos, BlockState state, SpawnProfile profile) {
+        return profile.regularGround && state.allowsSpawning(world, pos, EntityType.CREEPER)
+                || profile.ocelot && state.allowsSpawning(world, pos, EntityType.OCELOT)
+                || profile.parrot && state.allowsSpawning(world, pos, EntityType.PARROT)
+                || profile.polarBear && state.allowsSpawning(world, pos, EntityType.POLAR_BEAR)
+                || profile.fireImmuneGround && state.allowsSpawning(world, pos, EntityType.BLAZE);
+    }
+
+    private boolean isClearForAnyMobSpawn(World world, BlockPos pos, BlockState state, SpawnProfile profile) {
+        if (state.isFullCube(world, pos)
+                || state.emitsRedstonePower()
+                || !state.getFluidState().isEmpty()
+                || state.isIn(BlockTags.PREVENT_MOB_SPAWNING_INSIDE)
+                || state.isOf(Blocks.CACTUS)) {
+            return false;
+        }
+        if (isFireDamaging(state) && !profile.fireImmune) {
+            return false;
+        }
+        if (state.isOf(Blocks.SWEET_BERRY_BUSH) && !profile.fox) {
+            return false;
+        }
+        if (state.isOf(Blocks.POWDER_SNOW) && !profile.polarBear && !profile.stray) {
+            return false;
+        }
+        return !state.isOf(Blocks.WITHER_ROSE) || profile.wither || profile.witherSkeleton;
+    }
+
+    private boolean isFireDamaging(BlockState state) {
+        return state.isIn(BlockTags.FIRE)
+                || state.isOf(Blocks.LAVA)
+                || state.isOf(Blocks.MAGMA_BLOCK)
+                || CampfireBlock.isLitCampfire(state)
+                || state.isOf(Blocks.LAVA_CAULDRON);
+    }
+
+    private boolean isPotentialSpawnSpace(BlockState state, BlockPos pos) {
+        return state.isAir()
+                || state.isLiquid()
+                || state.isReplaceable()
+                || state.getCollisionShape(mc.world, pos).isEmpty();
     }
 
     public void onPreInputEvent() {

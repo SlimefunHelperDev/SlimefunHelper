@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.EventContainer;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.hacks.MainTasks;
 import me.matl114.hacks.MovTasks;
@@ -19,6 +20,7 @@ import me.matl114.hacks.utils.config.WrapEnum;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
+import me.matl114.hacks.utils.move.FlightVelocity;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.command.MainCommand;
@@ -254,7 +256,8 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         MOV_VOID,
         MOV_VOID_2,
         PEARL,
-        TEST;
+        TEST,
+        FLIGHT_MOTION;
 
         @Override
         public String getConfigEnumType() {
@@ -267,6 +270,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         super.registerAll();
         registerCommandBootstrap(this::bootStrapTravelCommand);
         registerListener(ElytraFlight.getFlightMotion(), this::onElytraVelocity);
+        registerListener(Listener.getCustomListener().getChannel(FlightVelocity.class), this::onFlightVelocity);
         registerListener(
                 Listener.getPacketPreHandlePoint().getChannel(EnterReconfigurationS2CPacket.class),
                 this::onReconfiguration);
@@ -279,6 +283,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
     private TravelDelegate updateMode(Type type) {
         return switch (type) {
             case ELYTRASKY -> new TravelMoveVelocity();
+            case FLIGHT_MOTION -> new TravelFlightMotion();
             case ELYTRA_PITCH40 -> new TravelPitch40(this);
             case ELYTRA_PITCH40_OPTIMIZED -> new TravelPitch40Optimized(this);
             case ELYTRA_FIREWORK_GLIDE -> new TravelElytraFireworkGlide(this);
@@ -693,7 +698,8 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                     ? EntityUtils.rotationToYaw(horizontalTowards)
                     : mc.player.getYaw();
             pullingUp = ti.state == TravelState.TOO_LOW;
-            elytraRotation = EntityUtils.pitchYawToRotation(pullingUp ? -45 : 10, yaw);
+            float pitch = pullingUp ? -45 : ti.state == TravelState.TOO_HIGH ? 10 : 0;
+            elytraRotation = EntityUtils.pitchYawToRotation(pitch, yaw);
 
             return false;
         }
@@ -706,12 +712,59 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             if (motion.algorithm() == null) return;
             Vec2f rotation = EntityUtils.rotationToPitchYaw(elytraRotation);
             if (MovTasks.getElytraFlight().useAutoRescale.get() && ElytraExtra.INSTANCE.autoRescale.get()) {
-                rotation = pullingUp
-                        ? ElytraOptimizeUtils.calculateBestPullupSpeed(rotation.x, rotation.y, motion.algorithm())
-                        : ElytraOptimizeUtils.calculateBestDownForwardSpeed(
-                                rotation.x, rotation.y, motion.algorithm(), false, true);
+                if (pullingUp) {
+                    rotation = ElytraOptimizeUtils.calculateBestPullupSpeed(rotation.x, rotation.y, motion.algorithm());
+                } else if (rotation.x > 0) {
+                    rotation = ElytraOptimizeUtils.calculateBestDownForwardSpeed(
+                            rotation.x, rotation.y, motion.algorithm(), false, true);
+                }
             }
             motion.rotation(rotation);
+        }
+    }
+
+    private class TravelFlightMotion implements TravelDelegate {
+        @Override
+        public Type getType() {
+            return Type.FLIGHT_MOTION;
+        }
+
+        @Override
+        public boolean onTick(Event<Void> event) {
+            TravelInfo ti = travelTask;
+            updateState(ti, mc.player.getY());
+            return ti.state == TravelState.STABLE && checkFinish(ti);
+        }
+
+        private void onFlightVelocity(Event<EventContainer<FlightVelocity>> event) {
+            TravelInfo ti = travelTask;
+            if (ti == null || ti.shouldNotRun() || ti.instance != TravellingControl.this || mc.player == null) {
+                return;
+            }
+
+            FlightVelocity flightVelocity = event.context().getValue();
+            if (flightVelocity.mode() != FlightVelocity.Mode.MOTION_FLIGHT) {
+                return;
+            }
+
+            Vec3d target = ti.getCurrentFlyingTarget();
+            Vec3d origin = mc.player.hasVehicle() ? mc.player.getRootVehicle().getPos() : mc.player.getPos();
+            Vec3d towards = target.subtract(origin);
+            Vec3d horizontalTowards = new Vec3d(towards.x, 0, towards.z);
+            float yaw = horizontalTowards.lengthSquared() > 1E-6
+                    ? EntityUtils.rotationToYaw(horizontalTowards)
+                    : mc.player.getYaw();
+            float pitch =
+                    switch (ti.state) {
+                        case TOO_LOW -> -45;
+                        case TOO_HIGH -> 10;
+                        default -> 0;
+                    };
+            Vec3d direction = EntityUtils.pitchYawToRotation(pitch, yaw);
+            double maxVelocity = flightVelocity.maxVelocity();
+            if (maxVelocity > 0 && Double.isFinite(maxVelocity)) {
+                flightVelocity.velocity(direction.normalize().multiply(maxVelocity));
+            }
         }
     }
 
@@ -1564,6 +1617,12 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
     private void onElytraVelocity(Event<ElytraMotion> event) {
         if (travelDelegate instanceof TravelMoveVelocity velocity) {
             velocity.onElytra(event);
+        }
+    }
+
+    private void onFlightVelocity(Event<EventContainer<FlightVelocity>> event) {
+        if (travelDelegate instanceof TravelFlightMotion flightMotion) {
+            flightMotion.onFlightVelocity(event);
         }
     }
 
