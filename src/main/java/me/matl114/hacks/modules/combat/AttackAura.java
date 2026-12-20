@@ -287,7 +287,7 @@ public class AttackAura extends BaseModule {
     }
 
     public void onTick() {
-        if (mc.player == null) return;
+        if (!checkAttack()) return;
         if (enable.get()) {
             Attack attack = CombatTasks.getAttack();
             boolean holdingWeapon = CombatTasks.isHoldingWeapon(mc.player);

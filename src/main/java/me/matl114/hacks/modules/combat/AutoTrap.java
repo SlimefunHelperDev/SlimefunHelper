@@ -121,7 +121,7 @@ public class AutoTrap extends BaseModule {
     }
 
     private void onInput() {
-        if (checkNull()) {
+        if (!checkInteract()) {
             return;
         }
 
