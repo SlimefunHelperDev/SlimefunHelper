@@ -130,7 +130,7 @@ public class AutoPlate extends BaseModule {
                 playerBox.minY - expandRange.get(),
                 playerBox.minZ,
                 playerBox.maxX,
-                playerBox.maxY,
+                playerBox.minY + 0.1,
                 playerBox.maxZ);
         List<BlockPos> collisions = CollisionUtil.getIntersectingBlockPositions(mc.world, checkBox, false);
         if (collisions.isEmpty()) {
