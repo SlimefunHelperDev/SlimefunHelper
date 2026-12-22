@@ -30,6 +30,7 @@ import me.matl114.utils.collections.FlagEntry;
 import me.matl114.utils.collections.IndexEntry;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.BlockWithEntity;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.FenceGateBlock;
 import net.minecraft.block.TrapdoorBlock;
 import net.minecraft.block.enums.BlockHalf;
@@ -51,6 +52,77 @@ public class AutoTrap extends BaseModule {
     public AutoTrap() {
         super("AutoTrap");
         bindFlag(enable);
+    }
+
+    private int tryChargeCrawlGate(BlockPos headPos, BlockPos feetPos) {
+        for (Direction direction : Direction.values()) {
+            BlockPos neighborPos = headPos.offset(direction);
+            BlockState neighborState = mc.world.getBlockState(neighborPos);
+            if (neighborState.isOf(Blocks.REDSTONE_BLOCK)
+                    || neighborState.isOf(Blocks.REDSTONE_TORCH)
+                    || neighborState.isOf(Blocks.REDSTONE_WALL_TORCH)
+                    || mc.world.getEmittedRedstonePower(neighborPos, direction.getOpposite()) > 0) {
+                return 0;
+            }
+        }
+        int searchSize = ghostHand.get().getSearchSize(offhand.get());
+        if (autoCrawlTorchCharge.get()) {
+            IndexEntry<ItemStack> torch =
+                    InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.REDSTONE_TORCH), searchSize, true, false);
+            BlockPos supportPos = feetPos.down();
+            if (torch != null
+                    && mc.world.getBlockState(feetPos).isReplaceable()
+                    && InteractUtils.canBlockPlace(mc.player, feetPos, Blocks.REDSTONE_TORCH.getDefaultState())
+                    && (!mode.get().isLegal()
+                            || InteractionTasks.checkPositionPlace(supportPos, Direction.UP, mc.player.getPos()))) {
+                BlockHitResult hitResult =
+                        new BlockHitResult(feetPos.toCenterPos().add(0, -0.5, 0), Direction.UP, supportPos, false);
+                if (InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), supportPos)
+                        && InteractionTasks.canHandleInteract(mode.get(), hitResult)) {
+                    return placeCrawlCharge(torch, hitResult);
+                }
+            }
+        }
+        if (autoCrawlRedstoneBlockCharge.get()) {
+            IndexEntry<ItemStack> redstoneBlock =
+                    InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.REDSTONE_BLOCK), searchSize, true, false);
+            if (redstoneBlock == null) {
+                return 0;
+            }
+            for (Direction direction : Direction.values()) {
+                BlockPos placePos = headPos.offset(direction);
+                if (!mc.world.getBlockState(placePos).isReplaceable()
+                        || !InteractUtils.canBlockPlace(mc.player, placePos, Blocks.REDSTONE_BLOCK.getDefaultState())) {
+                    continue;
+                }
+                FlagEntry<BlockHitResult> hitResult =
+                        InteractionTasks.getPlaceSupportingResult(placePos, placeOption.get());
+                if (!InteractUtils.canInteractAndPlace(mc.player, hitResult)
+                        || !InteractExtra.INSTANCE.isWithinInteractRange(
+                                mc.player.getPos(), hitResult.val().getBlockPos())
+                        || !InteractionTasks.canHandleInteract(mode.get(), hitResult.val())) {
+                    continue;
+                }
+                return placeCrawlCharge(redstoneBlock, hitResult.val());
+            }
+        }
+        return 0;
+    }
+
+    private int placeCrawlCharge(IndexEntry<ItemStack> supply, BlockHitResult hitResult) {
+        boolean handIsOffhand = offhand.get() || supply.index() == 40;
+        Runnable callback = InvExtra.INSTANCE.swapItemToHand(supply.index(), handIsOffhand, ghostHand.get());
+        if (callback == null) {
+            return 0;
+        }
+        boolean completed = InteractionTasks.handlePlaceMode(
+                        mode.get(),
+                        hitResult,
+                        handIsOffhand ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                        swingHand.get().swingHand())
+                .isFinished();
+        InteractionTasks.finishInteractGhostHand(mode.get(), callback);
+        return completed ? 1 : 0;
     }
 
     public final ModulePath root = makePath(Configs.COMBAT_CONFIG, "combat-utils.auto-trap");
@@ -112,6 +184,10 @@ public class AutoTrap extends BaseModule {
             .build();
     public final FlagRef autoCrawlZeroTickInteract =
             flagBuilder(autoCrawlConfig.add("zero-tick-interact")).build();
+    public final FlagRef autoCrawlTorchCharge =
+            flagBuilder(autoCrawlConfig.add("torch-charge")).build();
+    public final FlagRef autoCrawlRedstoneBlockCharge =
+            flagBuilder(autoCrawlConfig.add("redstone-block-charge")).build();
     private int delayTicks;
 
     @Override
@@ -332,6 +408,12 @@ public class AutoTrap extends BaseModule {
         BlockPos headPos = feetPos.up();
         BlockState headState = mc.world.getBlockState(headPos);
         if (headState.getBlock() instanceof FenceGateBlock) {
+            if (!mc.world.isReceivingRedstonePower(headPos)) {
+                int charged = tryChargeCrawlGate(headPos, feetPos);
+                if (charged > 0) {
+                    return charged;
+                }
+            }
             return headState.get(FenceGateBlock.OPEN) ? interactWithCrawlBlock(headPos) : 0;
         }
         if (headState.getBlock() instanceof TrapdoorBlock) {
@@ -357,9 +439,17 @@ public class AutoTrap extends BaseModule {
         if (trapdoor && trapdoorHalf == null) {
             return 0;
         }
+        if (!trapdoor && !mc.world.isReceivingRedstonePower(headPos)) {
+            int charged = tryChargeCrawlGate(headPos, feetPos);
+            if (charged > 0) {
+                return charged;
+            }
+        }
         BlockState crawlState = ((BlockItem) supply.val().getItem()).getBlock().getDefaultState();
         if (trapdoor) {
             crawlState = crawlState.with(TrapdoorBlock.HALF, trapdoorHalf).with(TrapdoorBlock.OPEN, false);
+        } else if (mc.world.isReceivingRedstonePower(headPos)) {
+            crawlState = crawlState.with(FenceGateBlock.OPEN, true);
         }
         FlagEntry<BlockHitResult> hitResult = null;
         for (Direction direction :
