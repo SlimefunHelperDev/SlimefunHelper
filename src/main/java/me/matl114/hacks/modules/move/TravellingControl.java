@@ -19,6 +19,7 @@ import me.matl114.hacks.utils.move.travel.AbstractMotionTravel;
 import me.matl114.hacks.utils.move.travel.AbstractPitch40Travel;
 import me.matl114.hacks.utils.move.travel.AbstractTravelTask;
 import me.matl114.hacks.utils.move.travel.TravelElytraFireworkGlide;
+import me.matl114.hacks.utils.move.travel.TravelFlightMotion;
 import me.matl114.hacks.utils.move.travel.TravelInfo;
 import me.matl114.hacks.utils.move.travel.TravelMoveVelocity;
 import me.matl114.hacks.utils.move.travel.TravelMoveVoid;
@@ -264,7 +265,8 @@ public class TravellingControl extends BaseModule {
         MOV_VOID,
         MOV_VOID_2,
         PEARL,
-        TEST;
+        TEST,
+        FLIGHT_MOTION;
 
         @Override
         public String getConfigEnumType() {
@@ -274,6 +276,7 @@ public class TravellingControl extends BaseModule {
         public TravelTask createTask() {
             return switch (this) {
                 case ELYTRASKY -> new TravelMoveVelocity();
+                case FLIGHT_MOTION -> new TravelFlightMotion();
                 case ELYTRA_PITCH40 -> new TravelPitch40();
                 case ELYTRA_PITCH40_OPTIMIZED -> new TravelPitch40Optimized();
                 case ELYTRA_FIREWORK_GLIDE -> new TravelElytraFireworkGlide();
