@@ -1,5 +1,6 @@
 package me.matl114.hacks.modules.interact;
 
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
@@ -15,10 +16,10 @@ import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.mine.QueueMine;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
-import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.PlaceOption;
@@ -37,19 +38,32 @@ import me.matl114.utils.render.RenderCollector;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.BlockWithEntity;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.SlabBlock;
 import net.minecraft.entity.EntityType;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.world.SpawnHelper;
+import net.minecraft.world.World;
 
 public class AutoSlab extends BaseModule {
+    // One natural ground monster per spawn rule. A rule is the floor a monster may stand on (fire-immune ones also
+    // on magma blocks) and the blocks it may stand in (fire for fire-immune ones, wither roses, powder snow). Every
+    // other natural monster (skeleton, creeper, spider, husk, parched, bogged, enderman, ...) has the zombie's rule.
+    // The judgement is the same everywhere: the client gets no biome spawn lists.
+    private static final List<EntityType<?>> SPAWN_RULE_MONSTERS = List.of(
+            EntityType.ZOMBIE, // ordinary monsters
+            EntityType.ZOMBIFIED_PIGLIN, // fire immune: also blaze, ghast, magma cube
+            EntityType.WITHER_SKELETON, // fire immune, may stand in wither roses
+            EntityType.STRAY); // may stand in powder snow
+
     public AutoSlab() {
         super("AutoSlab");
         bindFlag(enable);
@@ -90,6 +104,11 @@ public class AutoSlab extends BaseModule {
             .defaultValue(new EntrySet<>(new Regex("^(ender_chest|chest)$"), Registries.BLOCK))
             .build();
 
+    public final NBTRef<EntrySet<Block>> blackListBlock = builder(
+                    autoPlate.add("black-list-block"), EntrySet.<Block>parameter())
+            .defaultValue(new EntrySet<>(Registries.BLOCK, Set.of()))
+            .build();
+
     public final FlagRef useBlockRotate =
             flagBuilder(autoPlate.add("use-block-rotate")).build();
 
@@ -117,11 +136,8 @@ public class AutoSlab extends BaseModule {
 
     {
         for (var re : Registries.BLOCK) {
-            try {
-                if (re.getDefaultState().allowsSpawning(null, null, EntityType.CREEPER)) {
-                    canSpawnOnBlocks.add(re);
-                }
-            } catch (Throwable e) {
+            if (allowsAnyMobSpawn(re.getDefaultState())) {
+                canSpawnOnBlocks.add(re);
             }
             if (re instanceof SlabBlock slab) {
                 availableSlabs.add(re.asItem());
@@ -162,8 +178,7 @@ public class AutoSlab extends BaseModule {
                             }
                         } catch (Throwable e) {
                         }
-                        if (!SpawnHelper.isClearForSpawn(
-                                null, null, state, state.getFluidState(), EntityType.CREEPER)) {
+                        if (preventsAllMobSpawnsInside(state)) {
                             availableBlocks.add(re);
                         }
                     }
@@ -202,15 +217,112 @@ public class AutoSlab extends BaseModule {
 
     public void refreshBlocks() {
         fillBlockPoses.clear();
+        EntrySet<Block> blacklistedBlocks = blackListBlock.get();
         for (var testPos : InteractExtra.INSTANCE.getCurrentBlocksAround(mc.player.getPos())) {
             BlockState testState = mc.world.getBlockState(testPos);
-            if (testState.isAir() || testState.isLiquid() || testState.isReplaceable()) {
-                if (WorldUtils.canEntitySpawnAt(mc.world, testPos, EntityType.CREEPER)) {
-                    boxCollector.submit(new Box(testPos), color.get().withAlpha(255));
+            if (blacklistedBlocks.test(testState.getBlock())
+                    || blacklistedBlocks.test(
+                            mc.world.getBlockState(testPos.down()).getBlock())
+                    || !isPotentialSpawnSpace(testState, testPos)) {
+                continue;
+            }
+
+            if (canAnyMonsterSpawnAt(mc.world, testPos)) {
+                boxCollector.submit(new Box(testPos), color.get().withAlpha(255));
+                if (testState.isAir()) {
                     fillBlockPoses.add(testPos);
+                } else if (QueueMine.INSTANCE != null) {
+                    QueueMine.INSTANCE.sumitMine(testPos);
                 }
             }
         }
+    }
+
+    private boolean preventsAllMobSpawnsInside(BlockState state) {
+        return state.emitsRedstonePower()
+                || !state.getFluidState().isEmpty()
+                || state.isIn(BlockTags.PREVENT_MOB_SPAWNING_INSIDE)
+                || state.isOf(Blocks.CACTUS);
+    }
+
+    private boolean allowsAnyMobSpawn(BlockState state) {
+        for (EntityType<?> type : SPAWN_RULE_MONSTERS) {
+            try {
+                if (state.allowsSpawning(null, null, type)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    // Spawn rules each block state allows, as bits over SPAWN_RULE_MONSTERS: as a floor, and as a block the monster
+    // stands in. Worked out once per state from the vanilla checks, then reused for every position.
+    private final Reference2IntOpenHashMap<BlockState> floorRules = createRuleCache();
+    private final Reference2IntOpenHashMap<BlockState> spaceRules = createRuleCache();
+
+    private static Reference2IntOpenHashMap<BlockState> createRuleCache() {
+        Reference2IntOpenHashMap<BlockState> cache = new Reference2IntOpenHashMap<>();
+        cache.defaultReturnValue(-1);
+        return cache;
+    }
+
+    /**
+     * Whether a natural ground monster could spawn at {@code pos}: one spawn rule allows the floor below and both
+     * blocks the monster stands in, as the vanilla {@code ON_GROUND} location checks them. Biome, light, time,
+     * difficulty, the monster's size and its random predicate are left out.
+     */
+    private boolean canAnyMonsterSpawnAt(World world, BlockPos pos) {
+        if (!world.getWorldBorder().contains(pos)) {
+            return false;
+        }
+        BlockPos floorPos = pos.down();
+        BlockPos abovePos = pos.up();
+        int rules = getFloorRules(world, floorPos, world.getBlockState(floorPos));
+        if (rules != 0) {
+            rules &= getSpaceRules(world, pos, world.getBlockState(pos));
+        }
+        if (rules != 0) {
+            rules &= getSpaceRules(world, abovePos, world.getBlockState(abovePos));
+        }
+        return rules != 0;
+    }
+
+    private int getFloorRules(World world, BlockPos pos, BlockState state) {
+        int rules = floorRules.getInt(state);
+        if (rules < 0) {
+            rules = 0;
+            for (int i = 0; i < SPAWN_RULE_MONSTERS.size(); i++) {
+                if (state.allowsSpawning(world, pos, SPAWN_RULE_MONSTERS.get(i))) {
+                    rules |= 1 << i;
+                }
+            }
+            floorRules.put(state, rules);
+        }
+        return rules;
+    }
+
+    private int getSpaceRules(World world, BlockPos pos, BlockState state) {
+        int rules = spaceRules.getInt(state);
+        if (rules < 0) {
+            rules = 0;
+            for (int i = 0; i < SPAWN_RULE_MONSTERS.size(); i++) {
+                if (SpawnHelper.isClearForSpawn(world, pos, state, state.getFluidState(), SPAWN_RULE_MONSTERS.get(i))) {
+                    rules |= 1 << i;
+                }
+            }
+            spaceRules.put(state, rules);
+        }
+        return rules;
+    }
+
+    // a spot a monster could stand in: no fluid (water and lava are left alone) and no collision
+    private boolean isPotentialSpawnSpace(BlockState state, BlockPos pos) {
+        return state.getFluidState().isEmpty()
+                && (state.isAir()
+                        || state.isReplaceable()
+                        || state.getCollisionShape(mc.world, pos).isEmpty());
     }
 
     public void onPreInputEvent() {
