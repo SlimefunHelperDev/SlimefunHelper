@@ -16,7 +16,11 @@ import me.matl114.hacks.modules.task.MovementManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.RayCastCalculator;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
+import me.matl114.hacks.utils.move.BoxRotationConstraint;
+import me.matl114.hacks.utils.move.ExactRotationConstraint;
 import me.matl114.hacks.utils.move.Rotation;
+import me.matl114.hacks.utils.move.RotationConstraint;
+import me.matl114.hacks.utils.move.RotationSolver;
 import me.matl114.managers.Tasks;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
@@ -80,8 +84,8 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
     }
 
     /**
-     * INT_MIN 优先级的请求建议通过此方法提交：后续请求会检查与已接纳请求的角度冲突，
-     * 因而提交时通过的请求不会彼此冲突。
+     * 提交 INT_MIN（必须满足）的请求。它必须能与已提交的 INT_MIN 请求同时满足：由 {@link #canRequest} 检查与调用方约定保证，
+     * 检查不通过时返回 false 且不加入。
      */
     public boolean request(RotationRequest request) {
         Objects.requireNonNull(request, "request");
@@ -94,8 +98,8 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
     }
 
     /**
-     * 高于 INT_MIN 的优先级建议通过此方法提交：跳过提交时的冲突检查，
-     * 不要求最终命中射线，并在调度时遵循 INT_MIN 请求确定的角度。
+     * 提交可选请求（优先级高于 INT_MIN），不做冲突检查。调度时与已接纳的请求一起求解，有解才接纳：角度可能在 INT_MIN 请求允许的
+     * 范围内移动，INT_MIN 请求始终命中；无解时放弃该请求。
      */
     public void push(RotationRequest request) {
         currentTickRequests.add(Objects.requireNonNull(request, "request"));
@@ -119,35 +123,66 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         return !accepted.isEmpty() && accepted.get(accepted.size() - 1) == request;
     }
 
-    private static Rotation mergeRotation(Rotation current, Rotation next) {
-        return new Rotation(
-                current.hasPitch() ? current.pitch() : next.pitch(), current.hasYaw() ? current.yaw() : next.yaw());
+    /**
+     * 按优先级逐个接纳请求，合并结果从 EMPTY 开始：提供约束的请求与已接纳的约束一起求解（上一次的结果作为 old 传入），有解才接纳；
+     * 不提供约束的请求只用 canUseRotation 检查当前结果。
+     */
+    private static Rotation combineRotations(
+            List<RotationRequest> requests, Vec3d pos, ClientPlayerEntity player, List<RotationRequest> accepted) {
+        List<RotationRequest> prioritized = new ArrayList<>(requests);
+        prioritized.sort(Comparator.comparingInt(RotationRequest::priority));
+        float pitch = player.getPitch();
+        float yaw = player.getYaw();
+        List<RotationConstraint> constraints = new ArrayList<>();
+        List<RotationRequest> unconstrained = new ArrayList<>();
+        Rotation rotation = Rotation.EMPTY;
+        for (RotationRequest request : prioritized) {
+            if (request == EMPTY) {
+                accepted.add(request);
+                continue;
+            }
+            RotationConstraint constraint = request.constraint(pos, player);
+            if (constraint == null) {
+                if (!request.canUseRotation(pos, player, rotation)) continue;
+                unconstrained.add(request);
+                accepted.add(request);
+                continue;
+            }
+            constraints.add(constraint);
+            // 前 s 个请求的合并结果作为启发传入第 s + 1 个请求的求解
+            Rotation result = RotationSolver.solve(constraints, pitch, yaw, rotation);
+            Rotation candidate = result == null ? null : toRotation(result, constraints, pitch, yaw);
+            if (candidate == null || !acceptsRotation(unconstrained, pos, player, candidate)) {
+                constraints.remove(constraints.size() - 1);
+                continue;
+            }
+            accepted.add(request);
+            rotation = candidate;
+        }
+        return rotation;
     }
 
     private static boolean acceptsRotation(
             List<RotationRequest> requests, Vec3d pos, ClientPlayerEntity player, Rotation rotation) {
         for (RotationRequest request : requests) {
-            if (request != EMPTY && !request.canUseRotation(pos, player, rotation)) return false;
+            if (!request.canUseRotation(pos, player, rotation)) return false;
         }
         return true;
     }
 
-    private static Rotation combineRotations(
-            List<RotationRequest> requests, Vec3d pos, ClientPlayerEntity player, List<RotationRequest> accepted) {
-        Rotation rotation = Rotation.EMPTY;
-        List<RotationRequest> prioritized = new ArrayList<>(requests);
-        prioritized.sort(Comparator.comparingInt(RotationRequest::priority));
-        for (RotationRequest request : prioritized) {
-            // 防御外部实现违反非 null 约定
-            Rotation peeked = Objects.requireNonNullElse(request.peekRotation(rotation, player), Rotation.EMPTY);
-            Rotation candidate = mergeRotation(rotation, peeked);
-            if (request != EMPTY
-                    && (!request.canUseRotation(pos, player, candidate)
-                            || !acceptsRotation(accepted, pos, player, candidate))) continue;
-            accepted.add(request);
-            rotation = candidate;
+    /** 结果中给出的分量：求解改变了它，或任一约束的 recommendRot(EMPTY) 带有它（未改变时补原角度）。 */
+    private static Rotation toRotation(Rotation solved, List<RotationConstraint> constraints, float pitch, float yaw) {
+        boolean includePitch = solved.hasPitch();
+        boolean includeYaw = solved.hasYaw();
+        for (RotationConstraint constraint : constraints) {
+            // recommendRot(EMPTY) 中不为 null 的分量即本约束需要显式给出的分量（EMPTY 为无约束）
+            Rotation own = constraint.recommendRot(Rotation.EMPTY);
+            if (own == null) continue;
+            includePitch |= own.hasPitch();
+            includeYaw |= own.hasYaw();
         }
-        return rotation;
+        if (!includePitch && !includeYaw) return Rotation.EMPTY;
+        return new Rotation(includePitch ? solved.getPitch(pitch) : null, includeYaw ? solved.getYaw(yaw) : null);
     }
 
     public boolean isOccupied() {
@@ -240,6 +275,14 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
 
         default boolean canUseRotation(Vec3d pos, ClientPlayerEntity player, Rotation rotation) {
             return false;
+        }
+
+        /**
+         * 本请求在 pos 处对角度的约束，供 {@link RotationSolver} 求交与选点。返回 null 表示不提供约束，
+         * 此时只能在求解结果上用 {@link #canUseRotation} 检查。
+         */
+        default @Nullable RotationConstraint constraint(Vec3d pos, ClientPlayerEntity player) {
+            return null;
         }
 
         default void postTick(Rotation rotation, ClientPlayerEntity player, boolean matchRaycast) {}
@@ -345,6 +388,20 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         }
 
         @Override
+        public RotationConstraint constraint(Vec3d pos, ClientPlayerEntity player) {
+            T target = targetSupplier.get();
+            if (target == null) return RotationConstraint.IMPOSSIBLE;
+            Vec3d origin = getRaycastPosition(player, pos);
+            List<Vec3d> eyes = calculator.getPotentialEyeHeights(origin).toList();
+            return new BoxRotationConstraint(
+                    calculator.getEffectiveBox(target), eyes, calculator.getReachDistance(target), () -> {
+                        Rotation best = Rotation.from(calculator.getRaycast(origin, target));
+                        if (!best.hasPitch()) return null;
+                        return Rotation.from(best.getPitch(), best.getYaw(player.getYaw()));
+                    });
+        }
+
+        @Override
         public boolean canUseRotation(Vec3d pos, ClientPlayerEntity player, Rotation rotation) {
             T target = targetSupplier.get();
             return target != null
@@ -428,9 +485,18 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
         }
 
         @Override
+        public RotationConstraint constraint(Vec3d pos, ClientPlayerEntity player) {
+            Rotation desired = calculateRotationPre(player, Rotation.EMPTY);
+            // 没有给出任何分量：无约束，视为全部可行
+            if (desired == null) return RotationConstraint.FREE;
+            return ExactRotationConstraint.of(desired.pitch(), desired.yaw());
+        }
+
+        @Override
         public boolean canUseRotation(Vec3d pos, ClientPlayerEntity player, Rotation rotation) {
             Rotation desired = calculateRotationPre(player, Rotation.EMPTY);
-            if (desired == null) return false;
+            // 没有给出任何分量：无约束，视为全部可行
+            if (desired == null) return true;
             return (!desired.hasPitch()
                             || Math.abs(MathHelper.wrapDegrees(
                                             desired.getPitch() - rotation.getPitch(player.getPitch())))
@@ -442,22 +508,7 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
     }
 
     public static BoxRaycastRequest<BlockPos> ofBlock(Supplier<BlockPos> posSupplier) {
-        return new BoxRaycastRequest<>(InteractExtra.INSTANCE, posSupplier) {
-            @Override
-            protected @Nullable Rotation calculateRotationPre(ClientPlayerEntity player, Rotation currentModification) {
-                Vec3d pos = player.getPos();
-                Rotation rotation = super.calculateRotationPre(player, currentModification);
-                if (rotation == null) return null;
-                if (currentModification.hasRotate()) return rotation;
-                return fluctuateBlockRaycast(posSupplier.get(), pos, rotation, InteractExtra.INSTANCE);
-            }
-
-            @Override
-            public void preTick(Rotation rotation, ClientPlayerEntity player, boolean matchRaycast) {
-                super.preTick(rotation, player, matchRaycast);
-                if (matchRaycast) lastAdd = !lastAdd;
-            }
-        };
+        return new BoxRaycastRequest<>(InteractExtra.INSTANCE, posSupplier);
     }
 
     public static BoxRaycastRequest<Entity> ofEntity(Supplier<Entity> entitySupplier) {
@@ -496,30 +547,5 @@ public class RotationManager extends BaseModule implements LegalMovementManager.
             }
         };
         return new BoxRaycastRequest<>(calculator, entitySupplier);
-    }
-
-    private static boolean lastAdd;
-
-    private static Rotation fluctuateBlockRaycast(
-            BlockPos pos, Vec3d feet, Rotation direct, RayCastCalculator<BlockPos> posRaycast) {
-        if (pos == null || !direct.hasPitch() || !direct.hasYaw()) return direct;
-        float pitch = quantize(direct.getPitch());
-        float yaw = quantize(direct.getYaw());
-        Rotation candidate = Rotation.from(pitch, yaw);
-        if (!posRaycast.canRayCast(feet, pos, candidate.getPitch(), candidate.getYaw())) candidate = direct;
-        yaw = candidate.getYaw();
-        int sign = lastAdd ? 1 : -1;
-        for (int i = 0; i < 8; i++) {
-            Rotation adjusted = Rotation.from(pitch, quantize(yaw + sign * 0.1F));
-            if (posRaycast.canRayCast(feet, pos, adjusted.getPitch(), adjusted.getYaw())) {
-                candidate = adjusted;
-                yaw = adjusted.getYaw();
-            }
-        }
-        return candidate;
-    }
-
-    private static float quantize(float angle) {
-        return Math.round(angle * 10.0F) / 10.0F;
     }
 }
