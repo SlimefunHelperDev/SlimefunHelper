@@ -129,7 +129,7 @@ public final class DrawContext3d_v1_21_4 extends DrawContext implements VDrawCon
     }
 
     /** Restores the state of a context which is still active. Does nothing if there is none. */
-    public static void restoreLeaked() {
+    private static void restoreLeaked() {
         DrawContext3d_v1_21_4 context = active;
         if (context == null) return;
         active = null;

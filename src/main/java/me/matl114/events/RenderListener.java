@@ -17,7 +17,6 @@ import me.matl114.events.impl.RenderSlot;
 import me.matl114.events.impl.TooltipsRender;
 import me.matl114.events.model.GuiModel;
 import me.matl114.utils.Debug;
-import me.matl114.versioned.api.VDrawContext3d;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.Particle;
@@ -28,7 +27,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.crash.CrashException;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 
@@ -113,10 +111,9 @@ public class RenderListener {
             Event<Render3D> renderEvent = new Event<>(new Render3D(stack, tickDelta), false, false);
 
             render3DEvent.handleValue(renderEvent);
-        } catch (ConcurrentModificationException | NullPointerException | CrashException e) {
+        } catch (Exception e) {
             Debug.info("Error while handling Render Event:", e.getMessage());
         } finally {
-            VDrawContext3d.restoreLeaked();
             GL11.glDisable(GL11.GL_LINE_SMOOTH);
         }
     }
