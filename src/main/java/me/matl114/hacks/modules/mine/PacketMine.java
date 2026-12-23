@@ -309,7 +309,8 @@ public class PacketMine extends BaseModule {
                             && isMineable(blockState)) {
                         // swap ahead
                         var access = PlayerInteractionAccess.of(mc.interactionManager);
-                        float speed = access.predictCurrentMiningProgressWithTool(currentTool, 1, false);
+                        int ticks = access.getCurrentMiningTicks();
+                        float speed = access.predictCurrentMiningProgressWithTool(currentTool, ticks + 1, false);
                         if (groundDeceive.get() && !mc.player.isOnGround()) {
                             speed *= 5;
                         }

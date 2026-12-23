@@ -1,12 +1,15 @@
 package me.matl114.hacks.modules.mine;
 
+import com.google.common.util.concurrent.Runnables;
 import com.mojang.datafixers.util.Pair;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import me.matl114.accessors.access.PendingUpdateManagerAccess;
 import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.*;
 import me.matl114.events.Event;
@@ -40,7 +43,6 @@ import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalMiningMode;
 import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
-import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
@@ -59,8 +61,10 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.enchantment.Enchantments;
+import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.attribute.AttributeContainer;
+import net.minecraft.entity.attribute.DefaultAttributeRegistry;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -90,8 +94,12 @@ public class MineExtra extends BaseModule {
 
     private record PredictedDoubleBreak(BlockState state, int startTick, ClientWorld world) {}
 
+    private record GrimGhostHandCallback(
+            BlockState state, ItemStack callbackTool, int startSelectedHand, Runnable callback) {}
+
     private PendingFailBreak pendingFailBreak;
     private final Map<BlockPos, PredictedDoubleBreak> cacheMap = new HashMap<>();
+    private GrimGhostHandCallback pendingGrimGhostHand;
 
     public MineExtra() {
         super("MineExtra");
@@ -120,6 +128,9 @@ public class MineExtra extends BaseModule {
     public final FlagRef bypassCooldown = flagBuilder(mineTweaks.add("bypass-cooldown-new-grim-strict"))
             .show(() -> getController().isGrimNewStrict())
             .build();
+
+    public final FlagRef grimAttributeSwapSimulation =
+            flagBuilder(mineTweaks.add("grim-attribute-swap-simulation")).build();
 
     public final ModulePath ghostHand = fastbreak.add("ghost-hand-mine");
 
@@ -168,8 +179,8 @@ public class MineExtra extends BaseModule {
             .validator(Configs.intRange(0, 5))
             .build();
 
-    public final FlagRef sendBreakNextTick =
-            flagBuilder(quickMineModule.add("send-break-next-tick")).build();
+    public final FlagRef sendBreakSameTick =
+            flagBuilder(quickMineModule.add("send-break-same-tick")).build();
 
     public final ModulePath cooldownGroup = fastbreak.add("cooldown-manage");
     public final FlagRef cooldownOverride =
@@ -220,8 +231,8 @@ public class MineExtra extends BaseModule {
                     doubleBreakMine.add("vanilla-behavior-consider-cooldown"))
             .build();
 
-    public final FlagRef doubleBreakSendNextTick =
-            flagBuilder(doubleBreakMine.add("send-packet-next-tick")).build();
+    public final FlagRef doubleBreakMultiBreakTick =
+            flagBuilder(doubleBreakMine.add("enable-one-tick-multi-break")).build();
 
     public final FlagRef ghostHandFailBreak =
             flagBuilder(doubleBreakMine.add("ghost-hand")).build();
@@ -503,6 +514,7 @@ public class MineExtra extends BaseModule {
                 Listener.getPacketPostScheduleSendPoint().getChannel(HandSwingC2SPacket.class),
                 this::onLastSwing,
                 true);
+        registerListener(Listener.getPreGameTick(), this::onTickGrimGhostHand);
         registerListener(Listener.getPreGameTick(), this::onControllersPreGameTick);
         registerListener(Listener.getPacketPoint().getChannel(PlayerMoveC2SPacket.class), this::onPlayerMove);
         registerListener(Listener.getPreGameTick(), this::onTickGhostHandFailBreak);
@@ -562,6 +574,15 @@ public class MineExtra extends BaseModule {
 
     public void onLastSwing() {
         lastSwingPacket = Tasks.getTick();
+        updateControllers();
+    }
+
+    /** Grim 在挥手包和移动包时采样挖掘速度，两处都要通知所有控制器。 */
+    private void updateControllers() {
+        if (checkNull()) return;
+        for (Controller controller : mineControllers.values()) {
+            controller.onUpdate();
+        }
     }
 
     public Pair<Runnable, BlockPos> instaBreakGhostHand;
@@ -576,6 +597,25 @@ public class MineExtra extends BaseModule {
     int lastOptimFinishBreakCooldownTill;
     int thisTickStartBreakPackets = 0;
     boolean recursivelySendingPackets = false;
+
+    public double getServerViewSpeed(BlockState state, ItemStack stack) {
+        if (state.getBlock().getHardness() == 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+        if (state.getBlock().getHardness() < 0) {
+            return 0;
+        }
+        float speed1 = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
+                PlayerStateManager.INSTANCE.lastServerAttributeContainer,
+                state,
+                stack,
+                PlayerStateManager.INSTANCE.lastOnGround,
+                mc.player.isSubmergedIn(FluidTags.WATER),
+                WorldUtils.getHasteLevel(mc.player),
+                WorldUtils.getMiningFatigueLevel(mc.player),
+                !grimAttributeSwapSimulation.get());
+        return WorldUtils.calcBlockBreakingDelta(state, speed1);
+    }
     /** 本 tick（自上一个移动包起）是否已经发出过 START/STOP 挖掘包。 */
     boolean thisTickHasBroken;
 
@@ -584,6 +624,154 @@ public class MineExtra extends BaseModule {
             InvExtra.INSTANCE.pushNextTickPostTickGhostHandCallback(runnable);
         } else {
             runnable.run();
+        }
+    }
+
+    public double getStartMiningServerViewMaxSpeed() {
+        return getController().getLastStartMiningServerViewMaxSpeed();
+    }
+
+    public boolean canSatisfyServerViewMaxSpeed(BlockState state, ItemStack stack) {
+        if (!grimAttributeSwapSimulation.get()) {
+            return true;
+        }
+        double level0 = getStartMiningServerViewMaxSpeed();
+        int ticks = getMiningTime();
+        if (level0 >= 1 || ticks * level0 >= 1) {
+            return true;
+        }
+        double level1 = getServerViewSpeed(state, stack);
+        double level2 = Math.max(level1, level0);
+        if (level2 >= 1 || ticks * level2 >= 1) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    public boolean shouldExecuteGrimGhostHand(int select, BlockState state, int extraTicks) {
+        if (select == InventoryUtils.getSelectedSlot()) {
+            return false;
+        }
+        if (!grimAttributeSwapSimulation.get()) {
+            return false;
+        }
+        double level0 = getStartMiningServerViewMaxSpeed();
+        int ticks = getMiningTime();
+        ItemStack stack = mc.player.getInventory().getStack(select);
+        double level = getServerViewSpeed(state, stack);
+        level0 = Math.max(level, level0);
+        // keep current speed can satisfy at extraTicks, no need to swith
+        if (level0 >= 1 || ticks * level0 >= 1 || (ticks + extraTicks) * level0 >= 1) {
+            return false;
+        }
+
+        double level2 = WorldUtils.calcBlockBreakingDelta(state, mc.player, stack, false);
+        // can improve if fully synced ,and will satisfy at extraTicks
+        if (level2 > level0 && (ticks + extraTicks) * level2 >= 1) {
+            return true;
+        }
+        return false;
+    }
+
+    public Runnable executeGrimGhostHand(int select, GhostHandMode mode, BlockState state, boolean isStart) {
+        // fast forward
+        if (select == InventoryUtils.getSelectedSlot()) {
+            return Runnables.doNothing();
+        }
+        if (grimAttributeSwapSimulation.get()) {
+            ItemStack stack = mc.player.getInventory().getStack(select);
+            double level = getServerViewSpeed(state, stack);
+            double level2 = WorldUtils.calcBlockBreakingDelta(state, mc.player, stack, false);
+            if (!isStart) {
+                double level3 = getStartMiningServerViewMaxSpeed();
+                level = Math.max(level3, level);
+            }
+            if (level < level2 && level < 1) {
+                // abort current waiting
+                return launchGrimGhostHand(select, mode, state);
+            } else {
+                return InvExtra.INSTANCE.swapItemToHand(select, false, mode);
+            }
+        } else {
+            return InvExtra.INSTANCE.swapItemToHand(select, false, mode);
+        }
+    }
+
+    public Runnable launchGrimGhostHand(int select, GhostHandMode mode, BlockState state) {
+        ItemStack stack = mc.player.getInventory().getStack(select);
+        Runnable lastCallback;
+        if (pendingGrimGhostHand != null) {
+            // no need to change anything, reuse current GhostHand Instance
+            lastCallback = pendingGrimGhostHand.callback;
+        } else {
+            lastCallback = null;
+        }
+        // swap here
+        Runnable callback = InvExtra.INSTANCE.swapItemToHand(select, false, mode);
+        GrimGhostHandCallback callbackInstance =
+                new GrimGhostHandCallback(state, stack, InventoryUtils.getSelectedSlot(), () -> {
+                    if (callback != null) {
+                        callback.run();
+                    }
+                    if (lastCallback != null) {
+                        lastCallback.run();
+                    }
+                });
+        return () -> {
+            pendingGrimGhostHand = callbackInstance;
+        };
+    }
+
+    private void onTickGrimGhostHand() {
+        if (pendingGrimGhostHand != null) {
+            if (!grimAttributeSwapSimulation.get()) {
+                pendingGrimGhostHand.callback.run();
+                pendingGrimGhostHand = null;
+                return;
+            }
+            if (InventoryUtils.getSelectedSlot() != pendingGrimGhostHand.startSelectedHand()) {
+                pendingGrimGhostHand.callback.run();
+                pendingGrimGhostHand = null;
+                return;
+            }
+            // player inv click?
+            if (!ItemStackUtils.matchItemMiningAbility(
+                    pendingGrimGhostHand.callbackTool, mc.player.getStackInHand(Hand.MAIN_HAND))) {
+                pendingGrimGhostHand = null;
+                return;
+            }
+            BlockState state = pendingGrimGhostHand.state;
+            BlockState miningState = mc.world.getBlockState(
+                    PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos());
+            if (miningState.getBlock() != state.getBlock()) {
+                pendingGrimGhostHand.callback.run();
+                pendingGrimGhostHand = null;
+                return;
+            }
+
+            double level = getServerViewSpeed(pendingGrimGhostHand.state, pendingGrimGhostHand.callbackTool);
+            double level2 = WorldUtils.calcBlockBreakingDelta(
+                    pendingGrimGhostHand.state, mc.player, pendingGrimGhostHand.callbackTool, false);
+            double level3 = getStartMiningServerViewMaxSpeed();
+            // meaningless when maxSpeed >= 1.0
+            if (level3 >= 1.0) {
+                pendingGrimGhostHand.callback.run();
+                pendingGrimGhostHand = null;
+                return;
+            }
+            // final sync
+            if (level >= level2) {
+                GrimGhostHandCallback currentInstance = pendingGrimGhostHand;
+                InvExtra.INSTANCE.pushNextTickGhostHandCallback(() -> {
+                    if (pendingGrimGhostHand == currentInstance) {
+                        pendingGrimGhostHand = null;
+                        currentInstance.callback.run();
+                    }
+                });
+                // force update and send pos
+                ClientPlayerEntityAccess.of(mc.player).setForceSendPacketUpdate(true);
+            }
         }
     }
 
@@ -719,15 +907,19 @@ public class MineExtra extends BaseModule {
 
     private void onPlayerMove(Event<PlayerMoveC2SPacket> packetEvent) {
         var pkt = PlayerMoveC2SPacketAccess.of(packetEvent.context);
+        if (pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.TRIGGER_SIMULATION) {
+            return;
+        }
+        updateControllers();
         if (pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.SET_BACK
-                || pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.LEGACY_SNAP
-                || pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.TRIGGER_SIMULATION) {
+                || pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.LEGACY_SNAP) {
             return;
         }
         thisTickHasBroken = false;
     }
 
     private IndexEntry<BlockBreak> lastSuspectedFailedBreakingState = null;
+    private int lastSuspectedSuccessTick = Tasks.getTick();
 
     private void onMinePacketRestoreOrRetrySamePosition(Event<PlayerActionC2SPacket> event) {
         if (checkNull()) return;
@@ -757,7 +949,8 @@ public class MineExtra extends BaseModule {
             if (miningSpeed < 0) {
                 return;
             }
-            int time = access.getCurrentMiningTicks();
+            // fix packetmine may trigger this more frequently
+            int time = Math.min(access.getCurrentMiningTicks(), Tasks.getTick() - lastSuspectedSuccessTick);
             // for those instant breakings
             if (time > 6) {
                 float progress = time * miningSpeed;
@@ -784,6 +977,7 @@ public class MineExtra extends BaseModule {
     private void onUpdateBlockPacket(Event<BlockUpdateS2CPacket> eventUpdate) {
         if (lastSuspectedFailedBreakingState != null) {
             if (Objects.equals(lastSuspectedFailedBreakingState.val().blockPos(), eventUpdate.context.getPos())) {
+                lastSuspectedSuccessTick = Tasks.getTick();
                 lastSuspectedFailedBreakingState = null;
             }
         }
@@ -795,6 +989,7 @@ public class MineExtra extends BaseModule {
                 if (lastSuspectedFailedBreakingState != null) {
                     if (Objects.equals(
                             bp, lastSuspectedFailedBreakingState.val().blockPos())) {
+                        lastSuspectedSuccessTick = Tasks.getTick();
                         lastSuspectedFailedBreakingState = null;
                     }
                 }
@@ -1008,6 +1203,8 @@ public class MineExtra extends BaseModule {
         }
         pendingFailBreak = null;
         lastSuspectedFailedBreakingState = null;
+        // 旧的换回操作只对原来的背包有效，进入新世界后直接丢弃
+        pendingGrimGhostHand = null;
     }
 
     public boolean isVanillaMineCooldownComplete(int extra) {
@@ -1191,7 +1388,7 @@ public class MineExtra extends BaseModule {
                 BlockState state = mc.world.getBlockState(blockPos);
                 var tool = getGhostHandMiningTool(state, false);
                 float progress = PlayerInteractionAccess.of(mc.interactionManager)
-                        .predictCurrentMiningProgressWithTool(tool.val(), 1);
+                        .predictCurrentMiningProgressWithTool(tool.val(), access.getCurrentMiningTicks() + 1);
                 currentMine = Pair.of(blockPos, progress);
             } else {
                 currentMine = null;
@@ -1376,6 +1573,44 @@ public class MineExtra extends BaseModule {
             gainedAdvantageCooldown = MathHelper.clamp(gainedAdvantageCooldown, -1000, 1000);
         }
 
+        protected double lastStartMiningServerViewMaxSpeed = Double.POSITIVE_INFINITY;
+
+        public double getLastStartMiningServerViewMaxSpeed() {
+            return lastStartMiningServerViewMaxSpeed;
+        }
+
+        protected void updateMaxMiningSpeed(BlockState state) {
+            if (state.isAir()) {
+                lastStartMiningServerViewMaxSpeed = Double.POSITIVE_INFINITY;
+            } else {
+                lastStartMiningServerViewMaxSpeed = Math.max(
+                        lastStartMiningServerViewMaxSpeed,
+                        module.getServerViewSpeed(state, mc.player.getStackInHand(Hand.MAIN_HAND)));
+            }
+        }
+
+        protected void invalidateMaxMiningSpeed() {
+            lastStartMiningServerViewMaxSpeed = Double.POSITIVE_INFINITY;
+        }
+
+        protected void startNewMaxMiningSpeed(BlockState state) {
+            if (state.isAir()) {
+                lastStartMiningServerViewMaxSpeed = Double.POSITIVE_INFINITY;
+            } else {
+                lastStartMiningServerViewMaxSpeed =
+                        module.getServerViewSpeed(state, mc.player.getStackInHand(Hand.MAIN_HAND));
+            }
+        }
+
+        /** 发出挥手包或移动包时调用。 */
+        protected void onUpdate() {
+            BlockPos pos = PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos();
+            if (!Objects.equals(pos, BlockPos.ORIGIN)) {
+                BlockState state = mc.world.getBlockState(pos);
+                updateMaxMiningSpeed(state);
+            }
+        }
+
         @MustBeInvokedByOverriders
         public void clear() {
             gainedAdvantageCooldown = 0;
@@ -1390,6 +1625,17 @@ public class MineExtra extends BaseModule {
         @Override
         public int cooldownManage(int cooldownOverride) {
             return cooldownOverride;
+        }
+
+        protected void updateMaxMiningSpeed(BlockState state) {
+            lastStartMiningServerViewMaxSpeed = Double.POSITIVE_INFINITY;
+        }
+
+        @Override
+        public void onStartMinePost(Event<PlayerActionC2SPacket> event) {
+            super.onStartMinePost(event);
+            BlockState state = MineExtra.getObservedState(event.context);
+            startNewMaxMiningSpeed(state);
         }
     }
 
@@ -1505,6 +1751,13 @@ public class MineExtra extends BaseModule {
         public boolean canUseQuickMine() {
             return false;
         }
+
+        @Override
+        public void onStartMinePost(Event<PlayerActionC2SPacket> event) {
+            super.onStartMinePost(event);
+            BlockState state = MineExtra.getObservedState(event.context);
+            startNewMaxMiningSpeed(state);
+        }
     }
 
     public static class GrimBadPacketsImpl extends GrimController {
@@ -1546,8 +1799,11 @@ public class MineExtra extends BaseModule {
                 lastGrimACWrongBreakCheck = packet.getPos();
                 currentMiningBlock = packet.getPos();
                 lastMineProgressDeceive = false;
+                BlockState state = MineExtra.getObservedState(event.context);
+                startNewMaxMiningSpeed(state);
             } else {
                 lastMineProgressDeceive = true;
+                invalidateMaxMiningSpeed();
             }
             super.onStartMinePost(event);
             applyMultiBreakFix(packet);
@@ -1655,16 +1911,34 @@ public class MineExtra extends BaseModule {
 
         @Override
         public boolean canUseQuickMine() {
-            return super.canUseQuickMine() && isTargetInvalid();
+            return super.canUseQuickMine() && canApplyQuickMineAction();
         }
 
         @Override
         public boolean canUseDoubleBreak() {
-            return super.canUseDoubleBreak() && isTargetInvalid();
+            return super.canUseDoubleBreak() && canApplyQuickMineAction();
+        }
+
+        private boolean canApplyQuickMineAction() {
+            return isTargetInvalid() || isTargetTypeInvalid();
         }
 
         private boolean isTargetInvalid() {
             return (simulatedTarget == null || !module.isCurrentMiningPos(simulatedTarget.pos()));
+        }
+
+        private boolean isTargetPos(BlockPos pos) {
+            return simulatedTarget != null && Objects.equals(pos, simulatedTarget.pos());
+        }
+
+        private boolean isTargetNotAir() {
+            return simulatedTarget != null
+                    && !mc.world.getBlockState(simulatedTarget.pos()).isAir();
+        }
+
+        private boolean isTargetTypeInvalid() {
+            return simulatedTarget == null
+                    || mc.world.getBlockState(simulatedTarget.pos()).getBlock() != simulatedTarget.state.getBlock();
         }
 
         @Override
@@ -1673,12 +1947,14 @@ public class MineExtra extends BaseModule {
             BlockState lastState = getObservedState(event.context);
             if (lastState.isAir()) {
                 simulatedTarget = null;
+                invalidateMaxMiningSpeed();
                 return;
             }
             double damage = WorldUtils.calcBlockBreakingDelta(lastState, mc.world, packet.getPos());
             if (damage < 1) {
                 simulatedTarget = new Target(packet.getPos().toImmutable(), lastState);
                 lastBreakNewTick = Tasks.getTick();
+                startNewMaxMiningSpeed(lastState);
             }
             super.onStartMinePost(event);
             applyMultiBreakFix(packet);
@@ -1689,11 +1965,22 @@ public class MineExtra extends BaseModule {
 
         @Override
         public void onStopMinePost(Event<PlayerActionC2SPacket> event) {
-            if (!isTargetInvalid()) {
+            boolean finished = !isTargetInvalid() && isTargetPos(event.context.getPos()) && isTargetNotAir();
+            if (finished) {
+                if (isTargetTypeInvalid()) {
+                    BlockState lastState = getObservedState(event.context);
+                    simulatedTarget = new Target(event.context.getPos(), lastState);
+                } else {
+                    updateMaxMiningSpeed(simulatedTarget.state);
+                }
                 lastBreakNewTick = Tasks.getTick();
                 lastFinishBreakTick = Tasks.getTick();
             }
+
             super.onStopMinePost(event);
+            if (finished) {
+                invalidateMaxMiningSpeed();
+            }
             applyMultiBreakFix(event.context);
             if (isMode() && module.bypassSameBlock.get() && !isTargetInvalid()) {
                 PacketManager.schedulePostScheduleCallback(event.context, () -> {
@@ -1710,6 +1997,21 @@ public class MineExtra extends BaseModule {
 
         protected int getLastStartCooldownTick() {
             return this.module.bypassCooldown.get() ? lastFinishBreakTick : super.getLastStartCooldownTick();
+        }
+
+        public double getLastStartMiningServerViewMaxSpeed() {
+            return canApplyQuickMineAction() ? Double.POSITIVE_INFINITY : super.getLastStartMiningServerViewMaxSpeed();
+        }
+
+        public void invalidateMaxMiningSpeed() {
+            lastStartMiningServerViewMaxSpeed = 0;
+        }
+
+        @Override
+        public void onUpdate() {
+            if (!canApplyQuickMineAction()) {
+                updateMaxMiningSpeed(simulatedTarget.state);
+            }
         }
 
         @Override
@@ -1761,19 +2063,25 @@ public class MineExtra extends BaseModule {
         private static IndexEntry<ItemStack> findMainInventoryTool(BlockState state, boolean instant) {
             return InventoryUtils.findPlayerInventory(
                     entry -> !isArmorSlot(entry.index())
-                            && instant
-                                    == (WorldUtils.calcBlockBreakingDelta(
-                                                    state,
-                                                    WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                                                            mc.player,
-                                                            state,
-                                                            entry.val(),
-                                                            ViaFabricPlusHooks.getInstance()
-                                                                    .getCurrentVersion()
-                                                                    .isHigherOrEqualTo(21, 1)))
-                                            >= 1.0F),
+                            && instant == (calcDeceiveBreakingDelta(state, entry.val()) >= 1.0F),
                     false,
                     true);
+        }
+
+        /** 与 {@link MiningToolSet} 的两种实现同口径：模拟 Grim 属性快照时读服务端已同步的属性，否则按换上该物品后的属性计算。 */
+        private static float calcDeceiveBreakingDelta(BlockState state, ItemStack stack) {
+            if (!MineExtra.INSTANCE.grimAttributeSwapSimulation.get()) {
+                return WorldUtils.calcBlockBreakingDelta(state, mc.player, stack, false);
+            }
+            float speed = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
+                    PlayerStateManager.INSTANCE.lastServerAttributeContainer,
+                    state,
+                    stack,
+                    mc.player.isOnGround(),
+                    mc.player.isSubmergedIn(FluidTags.WATER),
+                    WorldUtils.getHasteLevel(mc.player),
+                    WorldUtils.getMiningFatigueLevel(mc.player));
+            return WorldUtils.calcBlockBreakingDelta(state, speed);
         }
 
         private static boolean isArmorSlot(int index) {
@@ -1843,22 +2151,23 @@ public class MineExtra extends BaseModule {
                 resetEasyBreak();
                 return;
             }
-            // 每刻采集一份轻量快照（工具集 + 水下 + 急迫 + 挖掘疲劳），与当前使用的比较
-            MiningToolSet toolSet = MiningToolSet.capture(mc.player);
+            // 每刻采集一份轻量快照（工具集 + 属性 + 水下 + 急迫 + 挖掘疲劳），与当前使用的比较
+            MiningToolSet toolSet = MiningToolSet.capture(mc.player, module.grimAttributeSwapSimulation.get());
             if (easyBreak == null || easyBreak.world != mc.world || easyBreak.toolSet.player != mc.player) {
                 // 没有可用的旧数据（首次 / 换了世界或玩家）：直接重建
+                resetEasyBreak();
                 easyBreak = new EasyBreakTargets(mc.world, toolSet);
-                pendingEasyBreak = null;
             } else if (easyBreak.toolSet.equals(toolSet)) {
                 // 状态又变回旧的：放弃正在进行的重建
-                pendingEasyBreak = null;
+                setPendingEasyBreak(null);
             } else if (pendingEasyBreak == null || !pendingEasyBreak.toolSet.equals(toolSet)) {
-                // 工具或挖掘状态变化：后台异步重建，重建完成前继续使用旧数据
-                pendingEasyBreak = new EasyBreakTargets(mc.world, toolSet);
+                // 工具、挖掘状态变化或切换了 grimAttributeSwapSimulation：后台异步重建，重建完成前继续使用旧数据
+                setPendingEasyBreak(new EasyBreakTargets(mc.world, toolSet));
             }
             if (pendingEasyBreak != null) {
                 pendingEasyBreak.tick(true);
                 if (pendingEasyBreak.isReady()) {
+                    easyBreak.cancel();
                     easyBreak = pendingEasyBreak;
                     pendingEasyBreak = null;
                 }
@@ -1868,8 +2177,14 @@ public class MineExtra extends BaseModule {
         }
 
         private void resetEasyBreak() {
+            if (easyBreak != null) easyBreak.cancel();
             easyBreak = null;
-            pendingEasyBreak = null;
+            setPendingEasyBreak(null);
+        }
+
+        private void setPendingEasyBreak(EasyBreakTargets targets) {
+            if (pendingEasyBreak != null) pendingEasyBreak.cancel();
+            pendingEasyBreak = targets;
         }
 
         public void onBlockUpdate(Event<BlockUpdate> event) {
@@ -1938,6 +2253,8 @@ public class MineExtra extends BaseModule {
             private boolean rescanRequested;
             /** 首轮扫描已完成（结果已合并，或没有可扫区块），可以替换旧数据。 */
             private boolean ready;
+            /** 已被替换或放弃：后台扫描尽快退出，避免属性频繁变化时堆积无用的扫描任务。 */
+            private volatile boolean cancelled;
 
             EasyBreakTargets(ClientWorld world, MiningToolSet toolSet) {
                 this.world = world;
@@ -1956,6 +2273,10 @@ public class MineExtra extends BaseModule {
 
             boolean isReady() {
                 return ready;
+            }
+
+            void cancel() {
+                cancelled = true;
             }
 
             /** @param allowScan 为 false 时只剔除失效目标，不发起新的扫描 */
@@ -2037,13 +2358,13 @@ public class MineExtra extends BaseModule {
                     List<BlockPos> airFound = new ArrayList<>();
                     try {
                         for (WorldChunk chunk : chunks) {
-                            if (isScanSaturated(groundFound, airFound)) break;
+                            if (cancelled || isScanSaturated(groundFound, airFound)) break;
                             find(chunk, groundFound, airFound);
                             scanned.add(chunk.getPos());
                         }
                     } finally {
                         // 出错时也合并已扫完的部分，没扫到的区块留给下一次
-                        mc.execute(() -> apply(scanned, groundFound, airFound));
+                        if (!cancelled) mc.execute(() -> apply(scanned, groundFound, airFound));
                     }
                 });
             }
@@ -2106,11 +2427,15 @@ public class MineExtra extends BaseModule {
             }
         }
 
-        private static final class MiningToolSet {
+        /**
+         * 工具集与挖掘状态的快照，用 equals 判断是否需要重建 {@link EasyBreakTargets}。
+         * 按 grimAttributeSwapSimulation 分为两种实现，不同实现之间永不相等。
+         */
+        private abstract static class MiningToolSet {
 
             /** 只用于判断是否换了玩家，不参与 equals。 */
             final PlayerEntity player;
-            /** 背包里带 TOOL 组件的物品快照（仅含物品、TOOL、ATTRIBUTE_MODIFIERS 与效率附魔，按此去重）；背包有非工具格子时另含空手。 */
+            /** 背包里带 TOOL 组件的物品快照（保留哪些组件由子类决定，按此去重）；背包有非工具格子时另含空手。 */
             final Set<ItemStackSample> tools;
             /** 是否在水下（影响 SUBMERGED_MINING_SPEED）。是否在地面由调用方传入，分别缓存。 */
             final boolean isWater;
@@ -2118,7 +2443,7 @@ public class MineExtra extends BaseModule {
             final OptionalInt hasteLevel;
             final OptionalInt miningFatigueLevel;
 
-            /** 空手属性快照：AttributeWith(MAINHAND = AIR, OFFHAND = AIR)，即只含护甲等其他装备的增益。 */
+            /** 属性快照（独立副本，后台扫描可安全读取），来源由子类决定。 */
             final AttributeContainer attributes;
             /** 从 {@link #attributes} 取出的、挖掘速度计算用到的属性值，参与 equals。 */
             final double miningEfficiency;
@@ -2128,7 +2453,7 @@ public class MineExtra extends BaseModule {
 
             /** {@link #tools} 按效率附魔从高到低排序，供判定时尽早命中；由 {@link #prepare} 生成，不参与 equals。 */
             private List<ItemStack> sortedTools;
-            /** 与 {@link #sortedTools} 一一对应的属性快照（主手换成该工具）；由 {@link #prepare} 生成，不参与 equals。 */
+            /** 与 {@link #sortedTools} 一一对应的属性快照；由 {@link #prepare} 生成，不参与 equals。 */
             private List<AttributeContainer> sortedAttributes;
 
             /** onGround = true 的判定结果缓存。 */
@@ -2136,18 +2461,12 @@ public class MineExtra extends BaseModule {
             /** onGround = false 的判定结果缓存。 */
             private final Map<BlockState, Boolean> airCache = new ConcurrentHashMap<>();
 
-            private MiningToolSet(
-                    PlayerEntity player,
-                    Set<ItemStackSample> tools,
-                    boolean isWater,
-                    OptionalInt hasteLevel,
-                    OptionalInt miningFatigueLevel,
-                    AttributeContainer attributes) {
+            MiningToolSet(PlayerEntity player, Set<ItemStackSample> tools, AttributeContainer attributes) {
                 this.player = player;
                 this.tools = tools;
-                this.isWater = isWater;
-                this.hasteLevel = hasteLevel;
-                this.miningFatigueLevel = miningFatigueLevel;
+                this.isWater = player.isSubmergedIn(FluidTags.WATER);
+                this.hasteLevel = WorldUtils.getHasteLevel(player);
+                this.miningFatigueLevel = WorldUtils.getMiningFatigueLevel(player);
                 this.attributes = attributes;
                 this.miningEfficiency = attributes.getValue(EntityAttributes.MINING_EFFICIENCY);
                 this.blockBreakSpeed = attributes.getValue(EntityAttributes.BLOCK_BREAK_SPEED);
@@ -2155,21 +2474,12 @@ public class MineExtra extends BaseModule {
             }
 
             /** 每刻调用的快照：只采集参与比较的字段，不计算各工具的属性。 */
-            static MiningToolSet capture(PlayerEntity player) {
-                return new MiningToolSet(
-                        player,
-                        collectTools(player),
-                        player.isSubmergedIn(FluidTags.WATER),
-                        WorldUtils.getHasteLevel(player),
-                        WorldUtils.getMiningFatigueLevel(player),
-                        AttributeUtils.getAttributeWith(
-                                player,
-                                Map.of(
-                                        EquipmentSlot.MAINHAND,
-                                        ItemStack.EMPTY,
-                                        EquipmentSlot.OFFHAND,
-                                        ItemStack.EMPTY)));
+            static MiningToolSet capture(PlayerEntity player, boolean attributeSwap) {
+                return attributeSwap ? new ServerAttributeToolSet(player) : new PerToolAttributeToolSet(player);
             }
+
+            /** 计算 {@code stack} 的挖掘速度时使用的属性，只在主线程的 {@link #prepare} 中调用。 */
+            abstract AttributeContainer attributesFor(ItemStack stack);
 
             /** 被采用时在主线程调用一次：排序工具并拍下各工具的属性快照，之后计算不再读取玩家。 */
             void prepare() {
@@ -2180,14 +2490,11 @@ public class MineExtra extends BaseModule {
                                         ItemStackUtils.getEnchantmentLevel(stack, Enchantments.EFFICIENCY))
                                 .reversed())
                         .toList();
-                sortedAttributes = sorted.stream()
-                        // 与空手快照同口径：副手清空，主手换成该工具
-                        .map(stack -> AttributeUtils.getAttributeWith(
-                                player, Map.of(EquipmentSlot.MAINHAND, stack, EquipmentSlot.OFFHAND, ItemStack.EMPTY)))
-                        .toList();
+                sortedAttributes = sorted.stream().map(this::attributesFor).toList();
                 sortedTools = sorted;
             }
 
+            /** 比较两种实现共有的字段；子类重写并先用 instanceof 限定为同一种实现。 */
             @Override
             public boolean equals(Object o) {
                 return this == o
@@ -2225,24 +2532,9 @@ public class MineExtra extends BaseModule {
                 return WorldUtils.calcBlockBreakingDelta(state, speed);
             }
 
-            /**
-             * 生成工具快照：只继承物品类型、TOOL 组件、ATTRIBUTE_MODIFIERS 组件与效率附魔等级，
-             * 避免耐久、名称、其他附魔等无关组件变动导致工具集重建。
-             */
-            static ItemStackSample snapshotTool(ItemStack stack) {
-                ItemStack snapshot = new ItemStack(stack.getItem());
-                snapshot.set(DataComponentTypes.TOOL, stack.get(DataComponentTypes.TOOL));
-                // set(null) 等价于移除，与原物品保持一致
-                snapshot.set(DataComponentTypes.ATTRIBUTE_MODIFIERS, stack.get(DataComponentTypes.ATTRIBUTE_MODIFIERS));
-                int efficiency = ItemStackUtils.getEnchantmentLevel(stack, Enchantments.EFFICIENCY);
-                if (efficiency > 0) {
-                    ItemStackUtils.setEnchantmentLevel(snapshot, Enchantments.EFFICIENCY, efficiency);
-                }
-                return new ItemStackSample(snapshot);
-            }
-
-            /** 收集工具样本（见 {@link #snapshotTool}），避免挖一个方块掉一点耐久就重建工具集。 */
-            static Set<ItemStackSample> collectTools(PlayerEntity player) {
+            /** 收集工具样本，{@code snapshot} 只保留影响挖掘速度的组件，避免挖一个方块掉一点耐久就重建工具集。 */
+            static Set<ItemStackSample> collectTools(
+                    PlayerEntity player, Function<ItemStack, ItemStackSample> snapshot) {
                 Set<ItemStackSample> tools = new HashSet<>();
                 boolean hasEmpty = false;
                 PlayerInventory inventory = player.getInventory();
@@ -2251,7 +2543,7 @@ public class MineExtra extends BaseModule {
                     if (isArmorSlot(i)) continue;
                     ItemStack stack = inventory.getStack(i);
                     if (stack.get(DataComponentTypes.TOOL) != null) {
-                        tools.add(snapshotTool(stack));
+                        tools.add(snapshot.apply(stack));
                     } else {
                         // 有非工具格子（含空格子）才可能空手挖，背包全是工具时不加空手
                         if (!hasEmpty) {
@@ -2298,6 +2590,93 @@ public class MineExtra extends BaseModule {
                     }
                 }
                 return hasNo;
+            }
+        }
+
+        /** 非 swap：每个工具按“换到主手之后”的属性计算；工具的效率附魔、属性修饰符或护甲增益变化时重建。 */
+        private static final class PerToolAttributeToolSet extends MiningToolSet {
+            PerToolAttributeToolSet(PlayerEntity player) {
+                // 空手属性快照：主副手清空，即只含护甲等其他装备的增益
+                super(
+                        player,
+                        collectTools(player, PerToolAttributeToolSet::snapshotTool),
+                        attributesWithMainHand(player, ItemStack.EMPTY));
+            }
+
+            @Override
+            AttributeContainer attributesFor(ItemStack stack) {
+                // 与空手快照同口径：副手清空，主手换成该工具
+                return attributesWithMainHand(player, stack);
+            }
+
+            @Override
+            public boolean equals(Object o) {
+                return o instanceof PerToolAttributeToolSet && super.equals(o);
+            }
+
+            @Override
+            public int hashCode() {
+                return super.hashCode();
+            }
+
+            private static AttributeContainer attributesWithMainHand(PlayerEntity player, ItemStack stack) {
+                return AttributeUtils.getAttributeWith(
+                        player, Map.of(EquipmentSlot.MAINHAND, stack, EquipmentSlot.OFFHAND, ItemStack.EMPTY));
+            }
+
+            /**
+             * 生成工具快照：只继承物品类型、TOOL 组件、ATTRIBUTE_MODIFIERS 组件与效率附魔等级，
+             * 避免耐久、名称、其他附魔等无关组件变动导致工具集重建。
+             */
+            static ItemStackSample snapshotTool(ItemStack stack) {
+                ItemStack snapshot = new ItemStack(stack.getItem());
+                snapshot.set(DataComponentTypes.TOOL, stack.get(DataComponentTypes.TOOL));
+                // set(null) 等价于移除，与原物品保持一致
+                snapshot.set(DataComponentTypes.ATTRIBUTE_MODIFIERS, stack.get(DataComponentTypes.ATTRIBUTE_MODIFIERS));
+                int efficiency = ItemStackUtils.getEnchantmentLevel(stack, Enchantments.EFFICIENCY);
+                if (efficiency > 0) {
+                    ItemStackUtils.setEnchantmentLevel(snapshot, Enchantments.EFFICIENCY, efficiency);
+                }
+                return new ItemStackSample(snapshot);
+            }
+        }
+
+        /**
+         * swap：所有工具共用服务端最近同步的属性（与 Grim 的属性快照一致），工具自身只贡献 TOOL 组件。
+         * 手持物变化并同步后属性就会变，因此重建会比较频繁。
+         */
+        private static final class ServerAttributeToolSet extends MiningToolSet {
+            ServerAttributeToolSet(PlayerEntity player) {
+                super(player, collectTools(player, ServerAttributeToolSet::snapshotTool), copyServerAttributes());
+            }
+
+            @Override
+            AttributeContainer attributesFor(ItemStack stack) {
+                return attributes;
+            }
+
+            @Override
+            public boolean equals(Object o) {
+                return o instanceof ServerAttributeToolSet && super.equals(o);
+            }
+
+            @Override
+            public int hashCode() {
+                return super.hashCode();
+            }
+
+            /** 原容器会在主线程收包时原地修改，必须复制后才能交给后台扫描。 */
+            private static AttributeContainer copyServerAttributes() {
+                AttributeContainer copy = new AttributeContainer(DefaultAttributeRegistry.get(EntityType.PLAYER));
+                copy.setFrom(PlayerStateManager.INSTANCE.lastServerAttributeContainer);
+                return copy;
+            }
+
+            /** 效率附魔和属性修饰符在这种模式下不影响结果，只保留物品类型与 TOOL 组件。 */
+            static ItemStackSample snapshotTool(ItemStack stack) {
+                ItemStack snapshot = new ItemStack(stack.getItem());
+                snapshot.set(DataComponentTypes.TOOL, stack.get(DataComponentTypes.TOOL));
+                return new ItemStackSample(snapshot);
             }
         }
     }

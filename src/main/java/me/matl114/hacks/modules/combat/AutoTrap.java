@@ -73,7 +73,7 @@ public class AutoTrap extends BaseModule {
             if (torch != null
                     && mc.world.getBlockState(feetPos).isReplaceable()
                     && InteractUtils.canBlockPlace(mc.player, feetPos, Blocks.REDSTONE_TORCH.getDefaultState())
-                    && (!mode.get().isLegal()
+                    && (placeOption.get().positionPlace()
                             || InteractionTasks.checkPositionPlace(supportPos, Direction.UP, mc.player.getPos()))) {
                 BlockHitResult hitResult =
                         new BlockHitResult(feetPos.toCenterPos().add(0, -0.5, 0), Direction.UP, supportPos, false);
