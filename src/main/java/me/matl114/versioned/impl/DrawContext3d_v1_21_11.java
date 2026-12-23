@@ -10,12 +10,8 @@ import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
-import java.util.concurrent.ConcurrentHashMap;
-import me.matl114.plugins.MainPlugin;
 import me.matl114.versioned.accessors.GuiRendererAccess;
 import me.matl114.versioned.api.VDrawContext3d;
 import net.minecraft.client.MinecraftClient;
@@ -48,9 +44,6 @@ import org.joml.Vector4f;
  * outside, since a screen space scissor can not describe a rectangle on a rotated plane.
  */
 public final class DrawContext3d_v1_21_11 extends DrawContext implements VDrawContext3d {
-    /** GUI pipelines without culling, a plane in the world can be seen from behind. */
-    private static final Map<RenderPipeline, RenderPipeline> PLANE_PIPELINES = new ConcurrentHashMap<>();
-
     private static @Nullable GuiRenderer planeRenderer;
 
     private final Matrix4f planeMatrix;
@@ -174,8 +167,8 @@ public final class DrawContext3d_v1_21_11 extends DrawContext implements VDrawCo
                     .createCommandEncoder()
                     .createRenderPass(
                             () -> "GUI plane in world", color, OptionalInt.empty(), depth, OptionalDouble.empty())) {
-                pass.setPipeline(
-                        PLANE_PIPELINES.computeIfAbsent(batchPipeline, DrawContext3d_v1_21_11::createPlanePipeline));
+                // the GUI pipelines cull back faces, so the plane is only visible from the front
+                pass.setPipeline(batchPipeline);
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transforms);
                 bindTextures(pass, batchPipeline, batchTextures);
@@ -207,34 +200,5 @@ public final class DrawContext3d_v1_21_11 extends DrawContext implements VDrawCo
         if (textures.texure2() != null) {
             pass.bindTexture("Sampler2", textures.texure2(), textures.sampler2());
         }
-    }
-
-    private static RenderPipeline createPlanePipeline(RenderPipeline source) {
-        if (!source.isCull()) {
-            return source;
-        }
-        RenderPipeline.Snippet snippet = new RenderPipeline.Snippet(
-                Optional.of(source.getVertexShader()),
-                Optional.of(source.getFragmentShader()),
-                Optional.of(source.getShaderDefines()),
-                Optional.of(source.getSamplers()),
-                Optional.of(source.getUniforms()),
-                source.getBlendFunction(),
-                Optional.of(source.getDepthTestFunction()),
-                Optional.of(source.getPolygonMode()),
-                Optional.of(false),
-                Optional.of(source.isWriteColor()),
-                Optional.of(source.isWriteAlpha()),
-                Optional.of(source.isWriteDepth()),
-                Optional.of(source.getColorLogic()),
-                Optional.of(source.getVertexFormat()),
-                Optional.of(source.getVertexFormatMode()));
-        return RenderPipeline.builder(snippet)
-                .withLocation(MainPlugin.identifier("pipeline/gui_plane/"
-                        + source.getLocation().getNamespace()
-                        + "/"
-                        + source.getLocation().getPath()))
-                .withDepthBias(source.getDepthBiasScaleFactor(), source.getDepthBiasConstant())
-                .build();
     }
 }
