@@ -10,11 +10,6 @@ public interface VDrawContext3d {
         return new DrawContext3d_v1_21_4(matrices);
     }
 
-    /** Restores the render state if a context was created but never reached {@link #render()}, e.g. on exceptions. */
-    static void restoreLeaked() {
-        DrawContext3d_v1_21_4.restoreLeaked();
-    }
-
     public void render();
 
     public DrawContext cast();
