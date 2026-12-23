@@ -855,9 +855,12 @@ public class MineExtra extends BaseModule {
     }
 
     private static BlockState getObservedState(PlayerActionC2SPacket packet) {
-        BlockPos pos = packet.getPos();
+        return getObservedState(packet.getPos(), packet.getSequence());
+    }
+
+    private static BlockState getObservedState(BlockPos pos, int sequence) {
         return PendingUpdateManagerAccess.of(mc.world.getPendingUpdateManager())
-                .getPendingBlockState(packet.getSequence(), pos)
+                .getPendingBlockState(sequence, pos)
                 .orElseGet(() -> mc.world.getBlockState(pos));
     }
 
@@ -1923,6 +1926,18 @@ public class MineExtra extends BaseModule {
             return isTargetInvalid() || isTargetTypeInvalid();
         }
 
+        private BlockState getTargetState() {
+            BlockState breakState;
+            if (mc.world.getPendingUpdateManager().hasPendingSequence()) {
+                breakState = getObservedState(
+                        simulatedTarget.pos(),
+                        mc.world.getPendingUpdateManager().getSequence());
+            } else {
+                breakState = mc.world.getBlockState(simulatedTarget.pos());
+            }
+            return breakState;
+        }
+
         private boolean isTargetInvalid() {
             return (simulatedTarget == null || !module.isCurrentMiningPos(simulatedTarget.pos()));
         }
@@ -1932,13 +1947,14 @@ public class MineExtra extends BaseModule {
         }
 
         private boolean isTargetNotAir() {
-            return simulatedTarget != null
-                    && !mc.world.getBlockState(simulatedTarget.pos()).isAir();
+            return simulatedTarget != null && !getTargetState().isAir();
         }
 
         private boolean isTargetTypeInvalid() {
-            return simulatedTarget == null
-                    || mc.world.getBlockState(simulatedTarget.pos()).getBlock() != simulatedTarget.state.getBlock();
+            if (simulatedTarget == null) {
+                return true;
+            }
+            return getTargetState().getBlock() != simulatedTarget.state.getBlock();
         }
 
         @Override
@@ -1967,8 +1983,8 @@ public class MineExtra extends BaseModule {
         public void onStopMinePost(Event<PlayerActionC2SPacket> event) {
             boolean finished = !isTargetInvalid() && isTargetPos(event.context.getPos()) && isTargetNotAir();
             if (finished) {
+                BlockState lastState = getObservedState(event.context);
                 if (isTargetTypeInvalid()) {
-                    BlockState lastState = getObservedState(event.context);
                     simulatedTarget = new Target(event.context.getPos(), lastState);
                 } else {
                     updateMaxMiningSpeed(simulatedTarget.state);
