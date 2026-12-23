@@ -71,6 +71,7 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.BlockItem;
+import net.minecraft.item.Equipment;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -1508,17 +1509,11 @@ public class InfMiner extends BaseModule {
          * lore or plugin data (Slimefun items).
          */
         private static final Set<ComponentType<?>> IMPORTANT_COMPONENTS = Set.of(
-                DataComponentTypes.DEATH_PROTECTION,
                 DataComponentTypes.POTION_CONTENTS,
                 DataComponentTypes.SUSPICIOUS_STEW_EFFECTS,
                 DataComponentTypes.FOOD,
-                DataComponentTypes.CONSUMABLE,
-                DataComponentTypes.USE_COOLDOWN,
                 DataComponentTypes.TOOL,
-                DataComponentTypes.WEAPON,
-                DataComponentTypes.BLOCKS_ATTACKS,
                 DataComponentTypes.MAX_DAMAGE,
-                DataComponentTypes.EQUIPPABLE,
                 DataComponentTypes.ATTRIBUTE_MODIFIERS,
                 DataComponentTypes.ENCHANTMENTS,
                 DataComponentTypes.STORED_ENCHANTMENTS,
@@ -1535,6 +1530,8 @@ public class InfMiner extends BaseModule {
         /** Whether the stack cannot stack (max stack size 1) or carries an important component, see above. */
         private static boolean hasImportantComponents(ItemStack stack) {
             if (stack.getMaxCount() == 1) return true;
+            // 1.21.1 has no equippable component, this covers wearable blocks such as heads
+            if (Equipment.fromStack(stack) != null) return true;
             ComponentMap components = stack.getComponents();
             for (ComponentType<?> type : IMPORTANT_COMPONENTS) {
                 Object value = components.get(type);
