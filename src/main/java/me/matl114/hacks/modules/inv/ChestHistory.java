@@ -33,6 +33,7 @@ import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.Regex;
+import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.gui.InventorySelectScreen;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hacks.utils.render.RenderElements;
@@ -41,6 +42,7 @@ import me.matl114.hacks.utils.world.BlockStorage;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.DoubleRef;
 import me.matl114.managers.config.FlagRef;
+import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.KeyCode;
@@ -114,6 +116,15 @@ public class ChestHistory extends BaseModule {
             .defaultValue(6.0D)
             .validator(Configs.doubleRange(0.0D, 64.0D))
             .show(pointReview::get)
+            .build();
+
+    public final NBTRef<WrapColor> pointReviewColor = builder(invCache.add("point-review-color"), WrapColor.class)
+            .defaultValue(WrapColor.WHITE)
+            .build();
+
+    public final IntRef pointReviewAlpha = builder(invCache.add("point-review-alpha"), IntRef.TYPE)
+            .defaultValue(128)
+            .validator(Configs.intRange(0, 255))
             .build();
 
     public final FlagRef enablePersistent =
@@ -583,14 +594,14 @@ public class ChestHistory extends BaseModule {
             VDrawContext context, Inventory inventory, int rows, int width, int height) {
         int left = -width / 2;
         int top = -height / 2;
+        ColorSampler sampler = ColorSampler.of(pointReviewColor.get().withAlpha(pointReviewAlpha.get()));
         context.getMatrices().pushMatrix();
         context.pushLayer(300);
         try {
-            renderPointReviewElement(
-                    context, new PlateElement(false, ColorSampler.of(0xA0FFFFFF)), width, height, left, top);
+            renderPointReviewElement(context, new PlateElement(false, sampler), width, height, left, top);
             for (int index = 0; index < rows * POINT_REVIEW_COLUMNS; index++) {
                 ItemStack stack = index < inventory.size() ? inventory.getStack(index) : ItemStack.EMPTY;
-                SlotElement slot = new SlotElement(stack).setShowItemTooltips(false);
+                SlotElement slot = new SlotElement(stack, sampler).setShowItemTooltips(false);
                 renderPointReviewElement(
                         context,
                         slot,
