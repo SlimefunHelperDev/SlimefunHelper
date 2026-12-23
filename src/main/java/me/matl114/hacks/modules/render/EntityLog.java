@@ -313,54 +313,57 @@ public class EntityLog extends BaseModule {
             entry.exitCode = 1;
         } else {
             entry.exitCode = 2;
-            entry.logoutCheckActive = true;
-            Tasks.scheduleRepeated(
-                    () -> {
-                        if (checkNull()) return true;
-                        if (offLinePos.get(playerUUID) != entry || !entry.logoutCheckActive) return true;
-                        var pe = mc.getNetworkHandler().getPlayerListEntry(playerUUID);
-                        if (pe == null) {
-                            entry.logoutCheckActive = false;
-                            entry.exitCode = 0;
-                            markAsLogPoint(entry);
-                            if (logLog.get()) {
-                                logSub(
-                                        "Entity",
-                                        logPlayerLogoutFormat
-                                                .get()
-                                                .formatText(
-                                                        entry.displayName,
-                                                        "logout",
-                                                        ChatUtils.getDisplayedLocation(
-                                                                entry.leavePos.x, entry.leavePos.y, entry.leavePos.z),
-                                                        createTracking(entry.scoreboardName)));
-                            }
-                            return true;
-                        } else if (pe.getGameMode() == GameMode.SPECTATOR) {
-                            entry.logoutCheckActive = false;
-                            entry.exitCode = 0;
-                            if (logLog.get()) {
-                                logSub(
-                                        "Entity",
-                                        logPlayerLogoutFormat
-                                                .get()
-                                                .formatText(
-                                                        entry.displayName,
-                                                        "got kicked",
-                                                        ChatUtils.getDisplayedLocation(
-                                                                entry.leavePos.x, entry.leavePos.y, entry.leavePos.z),
-                                                        createTracking(entry.scoreboardName)));
-                            }
-                            handleJoinServer(VRecord.getId(pe.getProfile()));
-                            return true;
-                        } else {
-                            return false;
-                        }
-                    },
-                    1,
-                    1,
-                    20);
         }
+        // both faraway and teleport turn into log if the tab entry is removed within 1 second
+        entry.logoutCheckActive = true;
+        Tasks.scheduleRepeated(
+                () -> {
+                    if (checkNull()) return true;
+                    if (offLinePos.get(playerUUID) != entry || !entry.logoutCheckActive) return true;
+                    var pe = mc.getNetworkHandler().getPlayerListEntry(playerUUID);
+                    if (pe == null) {
+                        entry.logoutCheckActive = false;
+                        entry.exitCode = 0;
+                        // the temporary faraway point is replaced by the log point
+                        clearXaeroPointsFromXaero(playerUUID);
+                        markAsLogPoint(entry);
+                        if (logLog.get()) {
+                            logSub(
+                                    "Entity",
+                                    logPlayerLogoutFormat
+                                            .get()
+                                            .formatText(
+                                                    entry.displayName,
+                                                    "logout",
+                                                    ChatUtils.getDisplayedLocation(
+                                                            entry.leavePos.x, entry.leavePos.y, entry.leavePos.z),
+                                                    createTracking(entry.scoreboardName)));
+                        }
+                        return true;
+                    } else if (pe.getGameMode() == GameMode.SPECTATOR) {
+                        entry.logoutCheckActive = false;
+                        entry.exitCode = 0;
+                        if (logLog.get()) {
+                            logSub(
+                                    "Entity",
+                                    logPlayerLogoutFormat
+                                            .get()
+                                            .formatText(
+                                                    entry.displayName,
+                                                    "got kicked",
+                                                    ChatUtils.getDisplayedLocation(
+                                                            entry.leavePos.x, entry.leavePos.y, entry.leavePos.z),
+                                                    createTracking(entry.scoreboardName)));
+                        }
+                        handleJoinServer(VRecord.getId(pe.getProfile()));
+                        return true;
+                    } else {
+                        return false;
+                    }
+                },
+                1,
+                1,
+                20);
         clearXaeroPointsFromXaero(playerUUID);
         offLinePos.put(playerUUID, entry);
         if (entry.exitCode == 1) {
@@ -637,7 +640,8 @@ public class EntityLog extends BaseModule {
 
     public void handleReLogin(UUID uuid) {
         var entry = offLinePos.get(uuid);
-        if (entry != null && entry.exitCode != 4) {
+        // only players confirmed as logged out (log, or queuing after log) can relogin
+        if (entry != null && (entry.exitCode == 0 || entry.exitCode == 3)) {
             boolean hasLogSpot = logSpotEntries.get(uuid) == entry;
             if (hasLogSpot) removeXaeroLogPoint(uuid);
             entry.exitCode = 4;
