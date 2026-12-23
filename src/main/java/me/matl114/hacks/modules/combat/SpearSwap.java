@@ -9,7 +9,6 @@ import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.utils.AttributeUtils;
 import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.enums.GhostHandMode;
-import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.EnumRef;
@@ -20,19 +19,23 @@ import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.RegistryUtils;
 import me.matl114.utils.collections.IndexEntry;
 import me.matl114.versioned.api.VItem;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PiercingWeaponComponent;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.EnchantmentHelper;
-import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 
 public class SpearSwap extends BaseModule {
+    // not in the vanilla 1.21.4 registry, only present if the server syncs it
+    private static final RegistryKey<Enchantment> LUNGE =
+            RegistryKey.of(RegistryKeys.ENCHANTMENT, Identifier.ofVanilla("lunge"));
+
     public final ModulePath root =
             makePath(Configs.COMBAT_CONFIG, "spear-module").add("spear-swap");
 
@@ -122,8 +125,7 @@ public class SpearSwap extends BaseModule {
     }
 
     private boolean isPiercingWeapon(ItemStack stack) {
-        return stack.contains(DataComponentTypes.PIERCING_WEAPON)
-                || VItem.getInstance().isSpear(stack);
+        return VItem.getInstance().isSpear(stack);
     }
 
     private float getAttackProgress(ItemStack stack) {
@@ -144,8 +146,7 @@ public class SpearSwap extends BaseModule {
     }
 
     private IndexEntry<ItemStack> findBestLungeSpear() {
-        RegistryEntry<Enchantment> lunge =
-                RegistryUtils.getRegistryEntry(mc.world.getRegistryManager(), Enchantments.LUNGE);
+        RegistryEntry<Enchantment> lunge = RegistryUtils.getRegistryEntry(mc.world.getRegistryManager(), LUNGE);
         return InventoryUtils.findBestPlayerItem(
                 stack -> isPiercingWeapon(stack)
                         ? 2.0D * (lunge == null ? 0 : EnchantmentHelper.getLevel(lunge, stack))
@@ -171,16 +172,10 @@ public class SpearSwap extends BaseModule {
         if (!isPiercingWeapon(spear) || mc.interactionManager.isFlyingLocked()) {
             return false;
         }
-        if (ViaFabricPlusHooks.getInstance().getCurrentVersion().isLowerOrEqualTo(21, 9)) {
-            if (SpearEnhance.INSTANCE.onPiercing(() -> 0)) return true;
+        // 1.21.4 has no piercing weapon component, the stab can only be sent as a raw packet
+        if (!SpearEnhance.INSTANCE.onPiercing(() -> 0)) {
             return false;
         }
-
-        PiercingWeaponComponent piercing = spear.get(DataComponentTypes.PIERCING_WEAPON);
-        if (piercing == null) {
-            return false;
-        }
-        mc.interactionManager.attackWithPiercingWeapon(piercing);
         mc.player.swingHand(Hand.MAIN_HAND);
         return true;
     }

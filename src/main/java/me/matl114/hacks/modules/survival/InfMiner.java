@@ -1515,8 +1515,6 @@ public class InfMiner extends BaseModule {
                 DataComponentTypes.CONSUMABLE,
                 DataComponentTypes.USE_COOLDOWN,
                 DataComponentTypes.TOOL,
-                DataComponentTypes.WEAPON,
-                DataComponentTypes.BLOCKS_ATTACKS,
                 DataComponentTypes.MAX_DAMAGE,
                 DataComponentTypes.EQUIPPABLE,
                 DataComponentTypes.ATTRIBUTE_MODIFIERS,
