@@ -1,6 +1,7 @@
 package me.matl114.events;
 
 import java.util.*;
+import javax.annotation.Nullable;
 import lombok.Getter;
 import lombok.Setter;
 import me.matl114.events.annotations.Broadcast;
@@ -71,6 +72,7 @@ public class RenderListener {
         }
     }
 
+    @Nullable
     public static ItemModel getCustomModelOf(Identifier identifier) {
         return getModelOf(identifier);
     }
