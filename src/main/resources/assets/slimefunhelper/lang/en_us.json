@@ -897,6 +897,8 @@
 	"spear-module.render-kinetic-players": "渲染戳刺中玩家",
 	"spear-module.replace-via-spear-model": "长矛模型替换",
 	"spear-module.fix-old-version-spear": "修复旧版长矛渲染",
+	"spear-module.fix-old-version-spear-use": "修复旧版长矛使用",
+	"spear-module.fix-old-version-spear-use.tooltips": "低版本协议下长矛显示为剑,客户端不会进入使用状态\n按住时会不断发送使用包并重置蓄力时间\n启用后客户端立即进入使用状态,避免重复发包",
 	"spear-module.fix-old-version-spear-piercing": "修复旧版长矛左键",
 	"spear-module.fix-old-version-spear-sound": "修复旧版长矛音效",
 	"spear-module.render-kinetic-players-color": "渲染颜色",

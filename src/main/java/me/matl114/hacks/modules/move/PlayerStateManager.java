@@ -1369,7 +1369,7 @@ public class PlayerStateManager extends BaseModule {
                     && eventDataUpdate.metadata().value() instanceof Number lst) {
                 byte byteValue = lst.byteValue();
                 PlayerStatus status = getOrCreateStatus(pl);
-                boolean useItem = (byteValue & VDataFlag.USING_ITEM_FLAG_INDEX) > 0;
+                boolean useItem = (byteValue & (1 << VDataFlag.USING_ITEM_FLAG_INDEX)) > 0;
                 if (!useItem && pl.isUsingItem()) {
                     // cancel use metadata
                     ItemStack lastUsing = status.lastUsing;
@@ -1379,6 +1379,7 @@ public class PlayerStateManager extends BaseModule {
                                 () -> {
                                     ItemStack handItem = pl.getStackInHand(lastHand);
                                     if ((lastUsing.getCount() > 1
+                                                    && handItem.getCount() < lastUsing.getCount()
                                                     && ItemStack.areItemsAndComponentsEqual(lastUsing, handItem))
                                             || (lastUsing.getCount() <= 1
                                                     && handItem.getItem() != lastUsing.getItem())) {
