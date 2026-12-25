@@ -39,7 +39,6 @@ import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.file.FileStorage;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.CollisionUtil;
-import me.matl114.utils.Debug;
 import me.matl114.utils.render.RenderCollector;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.BlockPos;
@@ -95,6 +94,9 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             .defaultValue(80.0D)
             .validator(Configs.doubleRange(-90.0D, 90.0D))
             .build();
+
+    public final FlagRef conditionalSprint =
+            flagBuilder(root.add("conditional-sprint"), true).build();
 
     public final FlagRef sneak = flagBuilder(root.add("sneak")).build();
 
@@ -416,8 +418,6 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
                 // not kept)
                 if (!mc.player.isOnGround()) {
                     ElytraExtra.INSTANCE.checkStartFallFlying(false);
-                } else {
-                    Debug.info("still onGround");
                 }
             }
         }
@@ -425,7 +425,6 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             if (mc.player.isOnGround()) {
                 flushImmediately();
             }
-
         } else {
             flushImmediately();
         }
@@ -705,19 +704,24 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     public void applyAfterInputTick(Event<LegalMovementManager> movementManagerEvent) {
         var re = PlayerInputUtils.of(mc.player);
         if (climbingStep && !mc.player.isFallFlying()) {
-            re.jump(true).sprint(true).forward(true).sneak(false).applyInput(mc.player);
-            mc.player.setSprinting(true);
+            // do not sprint when climbing, may trigger simulation
+            re.jump(true).forward(true).sneak(false).applyInput(mc.player);
         } else if (workThisTick) {
             if (mc.player.isOnGround()) {
                 re.jump(true).sprint(true).forward(true).sneak(sneak.get()).applyInput(mc.player);
                 mc.player.setSprinting(true);
+                if (usePacketQueue.get()) {
+                    startQueue();
+                }
             } else {
-                re.sprint(true).jump(false).forward(true).sneak(sneak.get()).applyInput(mc.player);
+                re.sprint(!conditionalSprint.get())
+                        .jump(false)
+                        .forward(!conditionalSprint.get())
+                        .sneak(sneak.get())
+                        .applyInput(mc.player);
             }
         }
         // leaving ground tick
-        if (workThisTick && usePacketQueue.get() && mc.player.isOnGround() && re.jump()) {
-            startQueue();
-        }
+
     }
 }
