@@ -17,10 +17,6 @@ import me.matl114.events.PacketManager;
 import me.matl114.events.channels.EventChannel;
 import me.matl114.events.impl.EventContainer;
 import me.matl114.events.impl.MetadataUpdate;
-import me.matl114.events.packets.PacketGateOut;
-import me.matl114.events.packets.PacketQueueStatus;
-import me.matl114.events.packets.PacketStorage;
-import me.matl114.events.packets.PacketStorageRecvImpl;
 import me.matl114.hacks.CombatTasks;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.MovTasks;
@@ -41,15 +37,19 @@ import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
+import me.matl114.hacks.utils.move.FireworkDelayManager;
 import me.matl114.hacks.utils.move.elytra.ArmorGlideHandler;
 import me.matl114.hacks.utils.move.elytra.AutoSwitchElytraHandler;
+import me.matl114.hacks.utils.move.elytra.ElytraDelayResetManager;
 import me.matl114.hacks.utils.move.elytra.ElytraGlideBlinkPostHandler;
 import me.matl114.hacks.utils.move.elytra.ElytraGlideBlinkPreHandler;
 import me.matl114.hacks.utils.move.elytra.ElytraHandler;
+import me.matl114.hacks.utils.move.elytra.KeepGlideDelayResetHandler;
 import me.matl114.hacks.utils.move.elytra.QueueResetHandler;
 import me.matl114.hacks.utils.move.elytra.UnbreakableElytraHandler;
 import me.matl114.hacks.utils.tasks.StateExecutor;
 import me.matl114.hacks.utils.tasks.TimerExecutor;
+import me.matl114.hacks.utils.transaction.PacketGateOut;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
@@ -71,12 +71,9 @@ import net.minecraft.entity.projectile.FireworkRocketEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.PlayPackets;
-import net.minecraft.network.packet.c2s.common.CommonPongC2SPacket;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
 import net.minecraft.network.packet.c2s.play.TeleportConfirmC2SPacket;
-import net.minecraft.network.packet.s2c.common.CommonPingS2CPacket;
 import net.minecraft.network.packet.s2c.play.*;
 import net.minecraft.util.math.*;
 import org.apache.commons.lang3.mutable.MutableInt;
@@ -112,6 +109,12 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     public ArmorGlideHandler armorGlideHandler;
     // lowest priority first: every handler event is handled in this order
     private ArrayList<ElytraHandler> handlers = new ArrayList<>();
+
+    /** 停飞同步延后的共用扣包和放行；其他模块在这里注册自己的 {@code DelayHandler}。 */
+    public final ElytraDelayResetManager delayResetManager = new ElytraDelayResetManager(this);
+
+    /** 延后最后一个烟花的移除；其他模块在这里注册自己的 {@code DelayHandler}。 */
+    public final FireworkDelayManager fireworkDelayManager = new FireworkDelayManager(this);
 
     /** Recreates every handler from the factories, dropping all their state. */
     public void rebuildHandlers() {
@@ -272,6 +275,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             .validator(Configs.intHigher(0))
             .build();
 
+    /** Whether a requested reset (armor swap, {@link QueueResetHandler}) also takes part in the delay. */
+    public final FlagRef fallFlyingResetDelayArmorSwap =
+            flagBuilder(fallFlyingResetDelay.add("delay-armor-swap")).build();
+
     public final IntRef armorGlideStopFlyingDelayTicks = intBuilder(armorFlyPath.add("delay-ticks"))
             .defaultValue(1)
             .validator(Configs.intRange(0, 1000))
@@ -294,9 +301,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     public final IntRef maxBlinkTicks =
             intBuilder(elytraBlink.add("max-blink-ticks")).defaultValue(12).build();
 
-    public final FlagRef blinkDelayInBound =
-            flagBuilder(elytraBlink.add("blink-delay-in-bound")).build();
-
     public final FlagRef blinkAutoSneakResync =
             flagBuilder(elytraBlink.add("blink-sneak-auto-resync"), true).build();
 
@@ -304,6 +308,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             flagBuilder(elytraBlink.add("blink-freeze-when-wait")).build();
     // public final FlagRef useFireworks =
     //        flagBuilder(Configs.MOV_CONFIG, ELYTRA_FLIGHT_CONTROL_FIREWORKS).build();
+
+    private final KeepGlideDelayResetHandler keepGlideDelayReset = new KeepGlideDelayResetHandler(this);
 
     @Override
     public void registerAll() {
@@ -316,6 +322,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         registerHandlerFactory(ElytraGlideBlinkPreHandler::new);
         registerHandlerFactory(AutoSwitchElytraHandler::new);
         registerHandlerFactory(ElytraGlideBlinkPostHandler::new);
+        delayResetManager.registerHandler(keepGlideDelayReset);
         registerListener(Listener.getPlayerInitConfiguration(), this::onPlayerInit);
         registerListener(Listener.getPreTick(), this::onPreTick);
         registerListener(
@@ -347,17 +354,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         registerListener(
                 Listener.getPacketPoint().getChannel(TeleportConfirmC2SPacket.class), this::onAcceptTeleportation);
         registerListener(Listener.getPostTick(), this::onFallFlyingSyncTimeout);
-        registerListener(PacketManager.getPacketQueueInEvent(), this::onFireworkRemoval);
-        registerListener(PacketManager.getPacketQueueInEvent(), this::onFallFlyingResetDelay);
-        registerListener(PacketManager.getWorldShutdownEvent(), this::onPacketQueueFlush);
-        registerListener(
-                Listener.getPacketPreHandlePoint().getChannel(CommonPingS2CPacket.class),
-                this::onPacketPing,
-                Integer.MIN_VALUE);
-        registerListener(
-                Listener.getPacketPoint().getChannel(CommonPongC2SPacket.class), this::onPacketPong, Integer.MIN_VALUE);
+        // same priority, called in registration order: the firework delay comes first
+        fireworkDelayManager.registerAll();
+        delayResetManager.registerAll();
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvents);
-        registerListener(PacketManager.getPacketQueueInEvent(), this::onArmorGlidePost, Integer.MAX_VALUE);
         methodBlinkGate.registerAll();
         moduleBlinkGate.registerAll();
     }
@@ -365,6 +365,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     @Override
     public void unregisterAll() {
         super.unregisterAll();
+        fireworkDelayManager.unregisterAll();
+        delayResetManager.unregisterAll();
         methodBlinkGate.unregisterAll();
         moduleBlinkGate.unregisterAll();
     }
@@ -1164,9 +1166,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             }
         }
         if (mc.player.isFallFlying() && duringElytraGlideBlinkTransaction) {
-            if (blinkDelayInBound.get()) {
-                PlayerInputManager.INSTANCE.addSneakModifier(Integer.MAX_VALUE, Tasks.getTick() % 4 < 2, 1);
-            }
             if (blinkFreezeWhenWait.get() && elytraBlinkEnable.get() && this.elytraGlideWaitUntilStateResync) {
                 FloatingUtils.INSTANCE.setGrimFloatingTick(true);
             }
@@ -1422,13 +1421,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         overrideElytraMotion = null;
         nextRequestVelocity = null;
 
-        currentDelayingArmorGlide = false;
-        lastTransactionRecv = Integer.MIN_VALUE;
-        currentDelayingLastTransaction = null;
-        acceptFireworkRemovalDuringDelay = false;
-        delayQueuedStopGlidingCount = 0;
-        currentDelayingLock = null;
-        lastStartDelayOrReleaseMs = 0L;
+        delayResetManager.reset();
+        fireworkDelayManager.reset();
         elytraGlideBlinkQueueStartTick = -1;
         methodBlinkGate.flush();
         moduleBlinkGate.flush();
@@ -1509,12 +1503,9 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             FireworkExtra.INSTANCE.onHasFirework();
             int level = getRocketLevel(rocket);
             FireworkExtra.FireworkTimer timer = FireworkExtra.INSTANCE.timerVanilla;
-            boolean onFireworkDelay = currentDelayingLock != null;
-            boolean onEndFireworkDelay = lastStartDelayOrReleaseMs > 0
-                    && (lastStartDelayOrReleaseMs + FireworkExtra.INSTANCE.fireworksDelayMS.get() - 50L)
-                            < System.currentTimeMillis();
-            boolean delayingRemovalPacketScheduleLaunchAhead = (onFireworkDelay && onEndFireworkDelay)
-                    || (currentDelayingArmorGlide && acceptFireworkRemovalDuringDelay);
+            boolean delayingRemovalPacketScheduleLaunchAhead =
+                    FireworkExtra.INSTANCE.fireworkLagHandler.canLaunchAhead()
+                            || (delayResetManager.isDelaying() && delayResetManager.isFireworkRemovalHeld());
             if (!isCurrentWaitingFireworkLaunch()) {
                 if (!anyAliveRocket() && getTickSinceLastFirework() >= 1) {
                     // time limit, do not double
@@ -1548,174 +1539,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         }
     }
 
-    boolean currentDelayingArmorGlide;
-    Integer lastTransactionRecv = Integer.MIN_VALUE;
-    volatile Integer currentDelayingLastTransaction = null;
-    boolean acceptFireworkRemovalDuringDelay = false;
-
-    public void onFallFlyingResetDelay(Event<PacketStorage.Recv> event) {
-        if (PacketManager.isAsyncOrNotTransactionS2CPacket(event.context.packetType())) {
-            return;
-        }
-        if (event.context instanceof PacketStorageRecvImpl impl
-                && impl.packet() instanceof CommonPingS2CPacket pingPacket) {
-            lastTransactionRecv = pingPacket.getParameter();
-        }
-        boolean elytraBlink = blinkDelayInBound.get() && elytraBlinkEnable.get() && duringElytraGlideBlinkTransaction;
-        boolean notWorking =
-                checkNull() || !((shouldDelayOnFallFlyingReset() && fallFlyingResetDelayEnable.get()) || elytraBlink);
-        if (currentDelayingArmorGlide) {
-            event.cancel();
-
-            if (event.context instanceof PacketStorageRecvImpl impl
-                    && event.context.getStatus() == PacketQueueStatus.FLUSH
-                    && containsFireworkRemoval(impl.packet())) {
-                acceptFireworkRemovalDuringDelay = true;
-            }
-            boolean continue1 = shouldDelayOnFallFlyingReset()
-                    && fallFlyingResetDelayEnable.get()
-                    && Tasks.getTick() - PlayerStateManager.INSTANCE.lastStartGlidingTick
-                            < fallFlyingResetMaxDelayTicks.get();
-            boolean continue2 = elytraBlink && (!elytraGlideWaitUntilStateResync || delayQueuedStopGlidingCount <= 0);
-            if (notWorking
-                    || PacketManager.isDisconnectOrRespawn(event.context.packetType())
-                    || (!continue1 && !continue2)
-                    || ((event.context instanceof PacketStorageRecvImpl impl
-                            && impl.packet() instanceof EntityStatusS2CPacket status
-                            && status.getEntity(mc.world) == mc.player
-                            && status.getStatus() == EntityStatuses.USE_TOTEM_OF_UNDYING))) {
-                currentDelayingArmorGlide = false;
-                currentDelayingLastTransaction = null;
-                acceptFireworkRemovalDuringDelay = false;
-                PacketManager.scheduleImmediateFlush();
-            }
-            return;
-        }
-        if (notWorking) {
-            return;
-        }
-
-        // give enough time to peek the transaction packet before metadata update comes, and 10ms isn't a big deal
-        if (event.context.timestampMS() > System.currentTimeMillis() - 10) {
-            event.cancel();
-        }
-        if (event.context instanceof PacketStorageRecvImpl impl) {
-            Iterable<EntityTrackerUpdateS2CPacket> list;
-            if (impl.packet() instanceof EntityTrackerUpdateS2CPacket update && update.id() == mc.player.getId()) {
-                list = List.of(update);
-            } else if (impl.packet() instanceof BundleS2CPacket bundle) {
-                List<EntityTrackerUpdateS2CPacket> list0 = new ArrayList<>();
-                for (var re : bundle.getPackets()) {
-                    if (re instanceof EntityTrackerUpdateS2CPacket update && update.id() == mc.player.getId()) {
-                        list0.add(update);
-                    }
-                }
-                if (list0.isEmpty()) return;
-                list = list0;
-            } else {
-                return;
-            }
-            Boolean finalGlidingOverrideState = null;
-            for (var update : list) {
-                for (var re : update.trackedValues()) {
-                    if (re.id() == VDataFlag.ID_FLAGS) {
-                        byte data = (byte) re.value();
-                        finalGlidingOverrideState = ((data & (1 << VDataFlag.FALL_FLYING_FLAG_INDEX)) != 0);
-                    }
-                }
-            }
-            if (finalGlidingOverrideState == Boolean.FALSE) {
-                boolean queue1 = shouldDelayOnFallFlyingReset()
-                        && fallFlyingResetDelayEnable.get()
-                        && Tasks.getTick() - PlayerStateManager.INSTANCE.lastStartGlidingTick
-                                < fallFlyingResetMaxDelayTicks.get();
-                boolean queue2 = elytraBlink && (delayQueuedStopGlidingCount <= 0);
-                if (queue1 || queue2) {
-                    currentDelayingArmorGlide = true;
-                    if (lastTransactionRecv != null) {
-                        // directly add queue, without going the event, invoke the callback directly to skip QueueIn
-                        // Event
-                        PacketManager.addToQueueIn(new PacketStorageRecvImpl(
-                                new CommonPingS2CPacket(lastTransactionRecv),
-                                event.context.timestampMS(),
-                                impl.connection(),
-                                impl.callback()));
-                        currentDelayingLastTransaction = lastTransactionRecv;
-                    }
-                    event.cancel();
-                }
-            }
-        }
-    }
-
-    int delayQueuedStopGlidingCount = 0;
-
-    public void onArmorGlidePost(Event<PacketStorage.Recv> eventPost) {
-        if (checkNull()) return;
-        if (eventPost.context instanceof PacketStorageRecvImpl impl) {
-            Iterable<EntityTrackerUpdateS2CPacket> list;
-            if (impl.packet() instanceof EntityTrackerUpdateS2CPacket update && update.id() == mc.player.getId()) {
-                list = List.of(update);
-            } else if (impl.packet() instanceof BundleS2CPacket bundle) {
-                List<EntityTrackerUpdateS2CPacket> list0 = new ArrayList<>();
-                for (var re : bundle.getPackets()) {
-                    if (re instanceof EntityTrackerUpdateS2CPacket update && update.id() == mc.player.getId()) {
-                        list0.add(update);
-                    }
-                }
-                if (list0.isEmpty()) return;
-                list = list0;
-            } else {
-                return;
-            }
-            Boolean finalGlidingOverrideState = null;
-            for (var update : list) {
-                for (var re : update.trackedValues()) {
-                    if (re.id() == VDataFlag.ID_FLAGS) {
-                        byte data = (byte) re.value();
-                        finalGlidingOverrideState = ((data & (1 << VDataFlag.FALL_FLYING_FLAG_INDEX)) != 0);
-                    }
-                }
-            }
-            if (finalGlidingOverrideState == Boolean.FALSE) {
-                if (eventPost.context.getStatus() == PacketQueueStatus.FLUSH) {
-                    delayQueuedStopGlidingCount += 1;
-                }
-                if (!eventPost.isCancelled()) {
-                    delayQueuedStopGlidingCount -= 1;
-                    delayQueuedStopGlidingCount = Math.max(0, delayQueuedStopGlidingCount);
-                }
-            }
-        }
-    }
-
-    public void onPacketPing(Event<CommonPingS2CPacket> event) {
-        if (checkNull()) return;
-        if (event.isCancelled()) return;
-        Integer sendTrans = currentDelayingLastTransaction;
-        if (sendTrans != null && event.context.getParameter() == sendTrans) {
-            currentDelayingLastTransaction = null;
-            event.cancel();
-        }
-    }
-
-    public void onPacketPong(Event<CommonPongC2SPacket> event) {
-        if (checkNull()) return;
-        if (event.isCancelled()) return;
-        if (lastTransactionRecv != null && lastTransactionRecv == event.context.getParameter()) {
-            lastTransactionRecv = null;
-        }
-        Integer sendTrans = currentDelayingLastTransaction;
-        if (sendTrans != null && sendTrans == event.context.getParameter()) {
-            currentDelayingLastTransaction = null;
-            event.cancel();
-        }
-    }
-
-    Object currentDelayingLock = null;
-    Long lastStartDelayOrReleaseMs = 0L;
-
-    private boolean containsFireworkRemoval(Packet<?> packet) {
+    public boolean containsFireworkRemoval(Packet<?> packet) {
         FireworkRocketEntity lastEntity = recordedWorldFireworkRockets.stream()
                 .filter(EntityUtils::isEntityValid)
                 .findFirst()
@@ -1750,49 +1574,13 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         return destroyS2C != null;
     }
 
-    public void onFireworkRemoval(Event<PacketStorage.Recv> eventRemoval) {
-        if (eventRemoval.isCancelled()) return;
-        if (PacketManager.isAsyncOrNotTransactionS2CPacket(eventRemoval.context.packetType())) {
-            return;
-        }
-        boolean notWork = checkNull() || !FireworkExtra.INSTANCE.fireworksLagDelay.get() || !mc.player.isFallFlying();
-
-        if (currentDelayingLock != null) {
-            eventRemoval.cancel();
-            if (notWork
-                    || PacketManager.isDisconnectOrRespawn(eventRemoval.context.packetType())
-                    || eventRemoval.context.packetType() == PlayPackets.PLAYER_POSITION
-                    || eventRemoval.context.timestampMS()
-                            > lastStartDelayOrReleaseMs + FireworkExtra.INSTANCE.fireworksDelayMS.get()) {
-                currentDelayingLock = null;
-                PacketManager.scheduleImmediateFlush();
-            }
-            return;
-        }
-        if (notWork) {
-            return;
-        }
-
-        // restart a lock
-        if (eventRemoval.context.timestampMS()
-                        > lastStartDelayOrReleaseMs + FireworkExtra.INSTANCE.fireworksDelayMS.get() + 50
-                && eventRemoval.context instanceof PacketStorageRecvImpl impl
-                && recordedWorldFireworkRockets.stream()
+    /** 只剩一个有效的烟花，并且这个包会移除它。 */
+    public boolean isLastFireworkRemoval(Packet<?> packet) {
+        return recordedWorldFireworkRockets.stream()
                                 .filter(EntityUtils::isEntityValid)
                                 .count()
-                        == 1) {
-
-            if (containsFireworkRemoval(impl.packet())) {
-                eventRemoval.cancel();
-                currentDelayingLock = new byte[0];
-                lastStartDelayOrReleaseMs = System.currentTimeMillis();
-            }
-        }
-    }
-
-    public void onPacketQueueFlush() {
-        currentDelayingLock = null;
-        lastStartDelayOrReleaseMs = 0L;
+                        == 1
+                && containsFireworkRemoval(packet);
     }
 
     int elytraGlideBlinkQueueStartTick = -1;
