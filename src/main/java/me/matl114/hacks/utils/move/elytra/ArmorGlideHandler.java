@@ -34,7 +34,7 @@ public class ArmorGlideHandler implements ElytraHandler {
 
     @Override
     public int priority() {
-        return 300;
+        return 0;
     }
 
     public boolean isCurrentArmorGlidingEnable() {
