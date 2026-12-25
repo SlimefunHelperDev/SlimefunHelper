@@ -22,7 +22,7 @@ import net.minecraft.entity.EquipmentSlot;
  * cannot glide on; on a reset the pre handler queued, it then keeps or sends the queue.
  */
 public class ElytraGlideBlinkPostHandler implements ElytraHandler {
-    public static final int PRIORITY = 500;
+    public static final int PRIORITY = Integer.MAX_VALUE;
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
     private final ElytraExtra extra;
