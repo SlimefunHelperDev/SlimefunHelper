@@ -8,6 +8,7 @@ import me.matl114.events.PacketManager;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
+import me.matl114.hacks.modules.mine.MineExtra;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
@@ -15,6 +16,7 @@ import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
 import net.minecraft.entity.EntityStatuses;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
 import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
@@ -41,6 +43,8 @@ public class InvDesyncFix extends BaseModule {
 
     public final FlagRef finishUseFix = flagBuilder(root.add("finish-use")).build();
 
+    public final FlagRef finishMineFix = flagBuilder(root.add("finish-mine")).build();
+
     public final FlagRef totemFix = flagBuilder(root.add("totem-fix")).build();
 
     public final FlagRef fastSync = flagBuilder(root.add("fast-sync")).build();
@@ -51,6 +55,10 @@ public class InvDesyncFix extends BaseModule {
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class),
                 this::onUseItem,
+                Integer.MAX_VALUE - 10);
+        registerListener(
+                Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class),
+                this::onFinishMine,
                 Integer.MAX_VALUE - 10);
         registerListener(
                 Listener.getPacketPoint().getChannel(ScreenHandlerSlotUpdateS2CPacket.class),
@@ -85,6 +93,22 @@ public class InvDesyncFix extends BaseModule {
                 PacketManager.schedulePostScheduleCallback(
                         event.context, useItemFix.get() ? this::nextRevision : this::makeDesync);
             }
+        }
+    }
+
+    /** The server damages the tool when a block breaks: on STOP, or already on START for an instant break. */
+    private void onFinishMine(Event<PlayerActionC2SPacket> event) {
+        if (checkNull() || event.isCancelled()) return;
+        if (!enable.get() || !finishMineFix.get()) return;
+        boolean finished =
+                switch (event.context.getAction()) {
+                        // the server ignores a STOP for any other block, e.g. the ones of FakeBlockManager
+                    case STOP_DESTROY_BLOCK -> MineExtra.INSTANCE.isCurrentMiningPos(event.context.getPos());
+                    case START_DESTROY_BLOCK -> MineExtra.isInstantBreak(event.context);
+                    default -> false;
+                };
+        if (finished) {
+            PacketManager.schedulePostScheduleCallback(event.context, this::makeDesync);
         }
     }
 

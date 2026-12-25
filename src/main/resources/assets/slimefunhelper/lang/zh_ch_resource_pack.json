@@ -120,6 +120,7 @@
 	"widget.click-gui.module-name.Interaction.SelfTrap": "SelfTrap",
 	"widget.click-gui.module-name.Interaction.AutoRide": "自动骑乘",
 	"widget.click-gui.module-name.Interaction.AutoEat": "自动进食",
+	"widget.click-gui.module-name.Interaction.BlinkEat": "延迟进食",
 	"widget.click-gui.module-name.Interaction.AutoUse": "自动使用",
 	"widget.click-gui.module-name.Interaction.GuiInteract": "界面交互",
 	"widget.click-gui.module-name.Interaction.InteractManager": "交互管理器",
