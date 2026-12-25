@@ -9,10 +9,6 @@ import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
 import me.matl114.events.RenderListener;
 import me.matl114.events.impl.Render3D;
-import me.matl114.events.packets.PacketGateOut;
-import me.matl114.events.packets.PacketQueueStatus;
-import me.matl114.events.packets.PacketStorage;
-import me.matl114.events.packets.PacketStorageRecvImpl;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.MovTasks;
@@ -27,9 +23,11 @@ import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.Pos3;
 import me.matl114.hacks.utils.entity.EntityMovementStatus;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
+import me.matl114.hacks.utils.move.elytra.LandingDelayResetHandler;
 import me.matl114.hacks.utils.move.goal.GoalNearBlockPos;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hacks.utils.tasks.TimerExecutor;
+import me.matl114.hacks.utils.transaction.PacketGateOut;
 import me.matl114.hooks.BaritoneHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.FileManager;
@@ -43,15 +41,7 @@ import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.CollisionUtil;
 import me.matl114.utils.Debug;
 import me.matl114.utils.render.RenderCollector;
-import me.matl114.versioned.api.VDataFlag;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.EntityStatuses;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.c2s.common.CommonPongC2SPacket;
-import net.minecraft.network.packet.s2c.common.CommonPingS2CPacket;
-import net.minecraft.network.packet.s2c.play.BundleS2CPacket;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-import net.minecraft.network.packet.s2c.play.EntityTrackerUpdateS2CPacket;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
@@ -135,13 +125,13 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     private static final int LANDING_HISTORY_SIZE = 32;
     private final Deque<Double> landingHeights = new ArrayDeque<>(LANDING_HISTORY_SIZE);
     private BlockPos pendingPlace;
-    // 本 tick 移动之后的 onGround，给 event loop 上的滑翔重置延迟判定读取。主线程写：本 tick 移动之前沿用上一刻 postModify
-    // 算出的预测值，移动之后（applyAfterTravelTick）改为真实值，postModify 再换成下一 tick 的预测值
+    // 下面两个字段在主线程写，给 event loop 判断玩家是否着地，见 isOnGroundOrPredicted。写的时候先写 tick 再写预测值：event loop
+    // 看到新的预测值时，一定也能看到新的 tick
+    // 最近一次 postModify 的 tick：还是当前 tick 时，直接读玩家真实的 onGround
+    private volatile int onGroundUpdateTick;
+    // postModify 算出的下一 tick 的 onGround，从下一 tick 开始用到它的 postModify
     private volatile boolean nextWillOnGround;
-    private boolean delayingGlideReset;
-    private int glideResetStartTick;
-    private volatile Integer lastTransactionRecv = Integer.MIN_VALUE;
-    private volatile Integer delayingLastTransaction;
+    private final LandingDelayResetHandler landingDelayReset = new LandingDelayResetHandler(this);
 
     private boolean workThisTick;
     private static final int AVOID_OBSTACLE_YAW_RANGE = 50;
@@ -184,9 +174,8 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         super.addCustomWidgets(acceptor, dx, dy, dblank, factory);
         NBTRef<OptionalPrimitive<Pos3>> destinationRef = new NBTRef<>(goals.optionalDestination());
         destinationRef.addUpdateListener(this::setDestination);
-        acceptor.accept(destinationRef
-                .createKeyValue(DESTINATION_TRANSLATION_KEY)
-                .generateKeyValueInput(factory, 0, dblank, indexWidth, blankWidth, dx - indexWidth - blankWidth, dy));
+        acceptor.accept(createCustomKeyValueInput(
+                destinationRef.createKeyValue(DESTINATION_TRANSLATION_KEY), 0, dblank, dx, dy, factory));
     }
 
     @Override
@@ -194,18 +183,8 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         super.registerAll();
         MovementManager.registerMovementPipeline(this);
         packetGate.registerAll();
-        // run after ElytraExtra#onArmorGlideDelay so an armor glide delay already in progress takes precedence
-        registerListener(PacketManager.getPacketQueueInEvent(), this::onGlideResetDelay, 1);
-        registerListener(
-                Listener.getPacketPreHandlePoint().getChannel(CommonPingS2CPacket.class),
-                this::onTransactionPing,
-                Integer.MIN_VALUE);
-        registerListener(
-                Listener.getPacketPoint().getChannel(CommonPongC2SPacket.class),
-                this::onTransactionPong,
-                Integer.MIN_VALUE);
+        ElytraExtra.INSTANCE.delayResetManager.registerHandler(landingDelayReset);
         registerListener(Listener.getTeleportationConfirm(), this::onTeleportConfirm);
-        registerListener(PacketManager.getWorldShutdownEvent(), this::onPacketFlush);
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvents);
     }
@@ -214,6 +193,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     public void unregisterAll() {
         super.unregisterAll();
         packetGate.unregisterAll();
+        ElytraExtra.INSTANCE.delayResetManager.unregisterHandler(landingDelayReset);
     }
 
     private void onRender3D(Event<Render3D> event) {
@@ -239,13 +219,6 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     // 之前请求、还没生效的 startQueue 也随之作废。没在扣包时 stopQueue 什么都不做
     private void onTeleportConfirm() {
         flushImmediately();
-    }
-
-    // 扣包状态由 packetGate 自己在离开世界时复位
-    public void onPacketFlush() {
-        delayingGlideReset = false;
-        lastTransactionRecv = Integer.MIN_VALUE;
-        delayingLastTransaction = null;
     }
 
     // 这个模块的出站层优先级：模块级分段里按模块名取的固定值
@@ -452,9 +425,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             if (mc.player.isOnGround()) {
                 flushImmediately();
             }
-            if (re.jump()) {
-                startQueue();
-            }
+
         } else {
             flushImmediately();
         }
@@ -625,97 +596,20 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         return diff <= 10 ? nearest : yaw;
     }
 
-    private void onGlideResetDelay(Event<PacketStorage.Recv> event) {
-        if (PacketManager.isAsyncOrNotTransactionS2CPacket(event.context.packetType())) return;
-        if (event.context instanceof PacketStorageRecvImpl impl
-                && impl.packet() instanceof CommonPingS2CPacket pingPacket) {
-            lastTransactionRecv = pingPacket.getParameter();
-        }
-
-        boolean notWorking = !shouldDelayGlideReset();
-        if (delayingGlideReset) {
-            event.cancel();
-            boolean continueDelay = Tasks.getTick() - glideResetStartTick
-                    < glideResetMaxDelayTicks.get().getValue();
-            if (notWorking
-                    || !continueDelay
-                    || PacketManager.isDisconnectOrRespawn(event.context.packetType())
-                    || (event.context instanceof PacketStorageRecvImpl impl
-                            && impl.packet() instanceof EntityStatusS2CPacket status
-                            && status.getEntity(mc.world) == mc.player
-                            && status.getStatus() == EntityStatuses.USE_TOTEM_OF_UNDYING)) {
-                delayingGlideReset = false;
-                delayingLastTransaction = null;
-                PacketManager.scheduleImmediateFlush();
-            }
-            return;
-        }
-        // only a true -> false transition is a glide reset; ElytraExtra handles it if it is already delaying
-        if (notWorking || !mc.player.isFallFlying() || ElytraExtra.INSTANCE.currentDelayingArmorGlide) return;
-
-        // give enough time to peek the transaction packet before metadata update comes, and 10ms isn't a big deal
-        if (event.context.timestampMS() > System.currentTimeMillis() - 10) {
-            event.cancel();
-        }
-        // only capture fresh packets, so a packet released by this module is not captured again
-        if (event.context.getStatus() == PacketQueueStatus.FLUSH
-                && event.context instanceof PacketStorageRecvImpl impl
-                && Boolean.FALSE.equals(readGlideFlag(impl.packet(), mc.player.getId()))) {
-            delayingGlideReset = true;
-            glideResetStartTick = Tasks.getTick();
-            Integer lastTransaction = lastTransactionRecv;
-            if (lastTransaction != null) {
-                PacketManager.addToQueueIn(new PacketStorageRecvImpl(
-                        new CommonPingS2CPacket(lastTransaction),
-                        event.context.timestampMS(),
-                        impl.connection(),
-                        impl.callback()));
-                delayingLastTransaction = lastTransaction;
-            }
-            event.cancel();
-        }
-    }
-
-    private void onTransactionPing(Event<CommonPingS2CPacket> event) {
-        if (checkNull() || event.isCancelled()) return;
-        Integer delayingTransaction = delayingLastTransaction;
-        if (delayingTransaction != null && event.context.getParameter() == delayingTransaction) {
-            delayingLastTransaction = null;
-            event.cancel();
-        }
-    }
-
-    private void onTransactionPong(Event<CommonPongC2SPacket> event) {
-        if (checkNull() || event.isCancelled()) return;
-        Integer lastTransaction = lastTransactionRecv;
-        if (lastTransaction != null && lastTransaction == event.context.getParameter()) {
-            lastTransactionRecv = null;
-        }
-    }
-
-    private static Boolean readGlideFlag(Packet<?> packet, int playerId) {
-        Boolean flag = null;
-        if (packet instanceof EntityTrackerUpdateS2CPacket update && update.id() == playerId) {
-            for (var entry : update.trackedValues()) {
-                if (entry.id() == VDataFlag.ID_FLAGS && entry.value() instanceof Byte flags) {
-                    flag = (flags & (1 << VDataFlag.FALL_FLYING_FLAG_INDEX)) != 0;
-                }
-            }
-        } else if (packet instanceof BundleS2CPacket bundle) {
-            for (var child : bundle.getPackets()) {
-                Boolean childFlag = readGlideFlag(child, playerId);
-                if (childFlag != null) flag = childFlag;
-            }
-        }
-        return flag;
-    }
-
-    private boolean shouldDelayGlideReset() {
+    /** 给 {@link LandingDelayResetHandler} 读取：延迟落地重飞是否生效，并且 {@link #isOnGroundOrPredicted}。 */
+    public boolean shouldDelayGlideReset() {
         return !checkNull()
                 && enable.get()
                 && workThisTick
                 && glideResetMaxDelayTicks.get().isPresent()
-                && nextWillOnGround;
+                && isOnGroundOrPredicted();
+    }
+
+    // 任意线程可读：当前 tick 已经 postModify 就用真实的 onGround，已经进入新的 tick 但还没 postModify 就用上一 tick 对它的预测
+    private boolean isOnGroundOrPredicted() {
+        if (Tasks.getTick() != onGroundUpdateTick) return nextWillOnGround;
+        var player = mc.player;
+        return player != null && player.isOnGround();
     }
 
     @Override
@@ -749,15 +643,14 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         }
         updateGhostLanding(player, nextMove);
 
-        if (workThisTick && nextMove != null && glideResetMaxDelayTicks.get().isPresent()) {
-            nextWillOnGround = new EntityMovementStatus<>(player).absMove(nextMove).onGround;
-        } else {
-            nextWillOnGround = false;
-        }
         // the ghost block placed next tick makes us land on it
-        if (pendingPlace != null) {
-            nextWillOnGround = true;
-        }
+        boolean willOnGround = pendingPlace != null
+                || (workThisTick
+                        && nextMove != null
+                        && glideResetMaxDelayTicks.get().isPresent()
+                        && new EntityMovementStatus<>(player).absMove(nextMove).onGround);
+        onGroundUpdateTick = Tasks.getTick();
+        nextWillOnGround = willOnGround;
     }
 
     // postModify 时判断这一 tick 的移动是否被暂停：位置和 tick 开始时相同，即移动被取消（FloatingUtils 等取消了 travel），
@@ -765,13 +658,6 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     private static boolean isMovementPaused(LegalMovementManager movement) {
         var start = movement.playerStatus;
         return start != null && start.pos != null && mc.player.getPos().squaredDistanceTo(start.pos) < 1.0E-10D;
-    }
-
-    // 本 tick 的移动已经完成：判定改用真实的 onGround
-    @Override
-    public void applyAfterTravelTick(Event<LegalMovementManager> movementManagerEvent, Event<Vec3d> moveEvent) {
-        if (!enable.get() || checkNull()) return;
-        nextWillOnGround = mc.player.isOnGround();
     }
 
     private void updateGhostLanding(ClientPlayerEntity player, Vec3d nextMove) {
@@ -828,6 +714,10 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             } else {
                 re.sprint(true).jump(false).forward(true).sneak(sneak.get()).applyInput(mc.player);
             }
+        }
+        // leaving ground tick
+        if (workThisTick && usePacketQueue.get() && mc.player.isOnGround() && re.jump()) {
+            startQueue();
         }
     }
 }
