@@ -1846,6 +1846,9 @@ public class InteractionTasks {
     private static AutoRide autoRide;
 
     @Getter
+    private static BlinkEat blinkEat;
+
+    @Getter
     private static AutoEat autoEat;
 
     @Getter
@@ -1871,6 +1874,7 @@ public class InteractionTasks {
         autoSlab = new AutoSlab().register(m);
         noInteract = new NoInteract().register(m);
         autoRide = new AutoRide().register(m);
+        blinkEat = new BlinkEat().register(m);
         autoEat = new AutoEat().register(m);
         autoUse = new AutoUse().register(m);
         interactTweaks = new InteractTweaks().register(m);
