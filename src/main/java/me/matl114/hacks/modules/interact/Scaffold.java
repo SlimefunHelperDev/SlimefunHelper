@@ -235,6 +235,8 @@ public class Scaffold extends BaseModule {
         BlockPos start = target.toImmutable();
         queue.add(start);
         visited.add(start);
+        // air place needs no supporting block: only the target itself is tried
+        boolean expandSearch = !placeOption.get().airPlace();
         boolean positionPlaceCheck = !placeOption.get().positionPlace();
         while (!queue.isEmpty()) {
             BlockPos current = queue.remove();
@@ -245,6 +247,9 @@ public class Scaffold extends BaseModule {
                     path.add(step.toImmutable());
                 }
                 return path;
+            }
+            if (!expandSearch) {
+                return null;
             }
 
             for (Direction direction : PATH_DIRECTIONS) {
