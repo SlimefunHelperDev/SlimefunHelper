@@ -166,6 +166,7 @@ public class ElytraBot extends BaseModule {
     public final NBTRef<OptionalPrimitive<Double>> appendPostRotate = builder(
                     attackMace.add("mace-post-rotation-fix"), OptionalPrimitive.DOUBLE_TYPE)
             .defaultValue(new OptionalPrimitive<>(false, NBTTypes.DOUBLE_TYPE, 6.0))
+            .show(() -> mode.get().isIn(Mode.MACE_ARUA))
             .build();
 
     public final FlagRef maceAttackConsiderUse = flagBuilder(attackMace.add("mace-combat-consider-use"))

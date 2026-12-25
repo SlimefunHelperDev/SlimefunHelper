@@ -460,6 +460,11 @@ public class Listener {
     @Broadcast
     private static final EventChannel<SlowMovement> playerSlowedByBlockPoint = new EventChannel<>();
 
+    // fired every tick after the input tick, also when no item is used; listeners change the content
+    @Getter
+    @Broadcast
+    private static final EventChannel<ItemSlowDown> playerItemSlowDownPoint = new EventChannel<>();
+
     @Getter
     @Cancelable
     @Modifiable

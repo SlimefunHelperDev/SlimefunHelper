@@ -154,24 +154,19 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         return super.getAttributeValue(attribute);
     }
 
-    @ModifyExpressionValue(
-            method = "applyMovementSpeedFactors",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
-    private boolean noSlowUsingItem(boolean original) {
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
+    @WrapOperation(
+            method = "tickMovement",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;canStartSprinting()Z"))
+    private boolean fixDuplicateSprintPacketTicks(ClientPlayerEntity instance, Operation<Boolean> original) {
+        if (DisablerManager.INSTANCE.duplicatedSprintFix.get()
+                && DisablerManager.INSTANCE.hasAnySprintPacketAlreadyOrPending
+                && !PlayerStateManager.INSTANCE.lastSprint) {
             return false;
         }
-        return original;
-    }
-
-    @ModifyExpressionValue(
-            method = "isBlockedFromSprinting",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
-    private boolean noSlowUsingItemDoNotBlockSprint(boolean original) {
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
-            return false;
-        }
-        return original;
+        return original.call(instance);
     }
 
     @WrapOperation(
@@ -182,16 +177,8 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
                             target = "Lnet/minecraft/client/network/ClientPlayerEntity;canStartSprinting()Z"))
     private boolean canStartSprintAddConditionWrapperBecauseOfViaFabricShit(
             ClientPlayerEntity instance, Operation<Boolean> original) {
-        if (DisablerManager.INSTANCE.duplicatedSprintFix.get()
-                && DisablerManager.INSTANCE.hasAnySprintPacketAlreadyOrPending
-                && !PlayerStateManager.INSTANCE.lastSprint) {
-            return false;
-        }
+
         // fix viafabric
-        boolean v = usingItem;
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
-            usingItem = false;
-        }
         PlayerInputUtils.Input playerInput = PlayerInputUtils.of(this.input);
         Vec2f movementVector = this.input.movementVector;
         if (shouldDirectionalSprint()) {
@@ -205,7 +192,6 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         try {
             return original.call(instance);
         } finally {
-            usingItem = v;
             playerInput.applyInput(this.input);
             this.input.movementVector = movementVector;
         }
@@ -220,10 +206,7 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
     private boolean canStopSprintAddConditionWrapperBecauseOfViaFabricShit(
             ClientPlayerEntity instance, Operation<Boolean> original) {
         // fix viafabric
-        boolean v = usingItem;
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
-            usingItem = false;
-        }
+
         PlayerInputUtils.Input playerInput = PlayerInputUtils.of(this.input);
         Vec2f movementVector = this.input.movementVector;
         PlayerInputUtils.Input clone = playerInput.clone();
@@ -234,7 +217,6 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         try {
             return original.call(instance);
         } finally {
-            usingItem = v;
             playerInput.applyInput(this.input);
             this.input.movementVector = movementVector;
         }
@@ -248,11 +230,6 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
                             target = "Lnet/minecraft/client/network/ClientPlayerEntity;shouldStopSwimSprinting()Z"))
     private boolean canStopSprintSwimAddConditionWrapperBecauseOfViaFabricShit(
             ClientPlayerEntity instance, Operation<Boolean> original) {
-        // fix viafabric
-        boolean v = usingItem;
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
-            usingItem = false;
-        }
         PlayerInputUtils.Input playerInput = PlayerInputUtils.of(this.input);
         Vec2f movementVector = this.input.movementVector;
         PlayerInputUtils.Input clone = playerInput.clone();
@@ -266,7 +243,6 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         try {
             return original.call(instance);
         } finally {
-            usingItem = v;
             playerInput.applyInput(this.input);
             this.input.movementVector = movementVector;
         }

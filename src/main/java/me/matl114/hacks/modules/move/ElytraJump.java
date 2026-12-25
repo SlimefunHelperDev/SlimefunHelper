@@ -409,7 +409,6 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
             clearRoadPath();
         }
 
-        var re = PlayerInputUtils.of(mc.player);
         if (climbingStep && !mc.player.isFallFlying()) {
             // do not start fallflying
         } else if (workThisTick) {
