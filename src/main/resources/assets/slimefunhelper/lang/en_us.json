@@ -1370,7 +1370,7 @@
 	"elytra.elytra-flight-legit.elytra-jump.axis-strict": "轴向自动吸附",
 	"elytra.elytra-flight-legit.elytra-jump.queue-packets": "2b2t无限耐久",
 	"elytra.elytra-flight-legit.elytra-jump.max-delay-ticks": "延迟落地重飞",
-	"elytra.elytra-flight-legit.elytra-jump.max-delay-ticks.tooltips": "当前着地或预计下一刻着地时，暂缓处理服务端的鞘翅停飞同步，数值为最大延后刻数。当前和下一刻都不在地面，或达到最大延后刻数后恢复处理。\n其他功能也在延后停飞同步时，全部允许后才恢复处理。",
+	"elytra.elytra-flight-legit.elytra-jump.max-delay-ticks.tooltips": "当前着地或预计下一刻着地时，暂缓处理服务端的鞘翅停飞同步，数值为最大延后刻数。离开着地窗口或达到最大延后刻数后恢复处理。\n其他功能也在延后停飞同步时，全部允许后才恢复处理。",
 	"elytra.elytra-flight-legit.elytra-jump.ghost-landing": "幽灵落地",
 	"elytra.elytra-flight-legit.elytra-jump.ghost-landing.tooltips": "滑翔中预计下一刻穿过落地高度时，在当前位置下方放置补偿方块用于落地。路线锁定时使用锁定高度，否则使用最近32次着地中最常见的高度。",
 	"velocity-management.antikb.enable": "反击退",
