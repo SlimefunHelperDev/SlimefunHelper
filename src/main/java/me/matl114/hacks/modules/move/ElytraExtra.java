@@ -1771,7 +1771,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     public void applyBeforeInputPacketModify(Event<LegalMovementManager> movementManagerEvent) {}
 
     int nextTickIsOnGroundTick = 0;
-    boolean nextTickIsOnGroundWaitResyncTick = false;
+    int nextTickIsOnGroundWaitResyncTick = 0;
     TimerExecutor noGroundPeriod = new TimerExecutor();
     int lastLagBackTick = 0;
 
@@ -1823,7 +1823,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         if (player.isFallFlying()
                 && noFallLanding.get()
                 && nextTickIsOnGroundTick == 0
-                && !nextTickIsOnGroundWaitResyncTick
+                && nextTickIsOnGroundWaitResyncTick <= 0
                 && noFallModule.entityStage == 1
                 && (player.getY() <= noFallModule.lastOnGroundHeight - noFallModule.safeDistance)) {
             if (MovTasks.getElytraJump().enable.get()) {
@@ -1842,7 +1842,7 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                         noGroundPeriod.mark();
                     } else {
                         if (hasPendingFallFlyingReset()) {
-                            nextTickIsOnGroundWaitResyncTick = true;
+                            nextTickIsOnGroundWaitResyncTick = 4;
                         } else {
                             nextTickIsOnGroundTick = 3;
                         }
@@ -1850,9 +1850,9 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 }
             }
         }
-        if (fireworkNoFall && (nextTickIsOnGroundTick != 0 || nextTickIsOnGroundWaitResyncTick)) {
+        if (fireworkNoFall && (nextTickIsOnGroundTick != 0 || nextTickIsOnGroundWaitResyncTick > 0)) {
             nextTickIsOnGroundTick = 0;
-            nextTickIsOnGroundWaitResyncTick = false;
+            nextTickIsOnGroundWaitResyncTick = 0;
             mc.player.setPosition(mc.player
                     .getPos()
                     .withAxis(Direction.Axis.Y, movementManagerEvent.context.playerStatus.pos.y + 0.01));
@@ -1864,24 +1864,29 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
 
         if (nextTickIsOnGroundTick > 0) {
             noGroundPeriod.mark();
-            var playerStatus = movementManagerEvent.context.playerStatus;
-            float bestPitch = -90.0F;
-            double maxVerticalVelocity = Double.NEGATIVE_INFINITY;
-            for (int pitch = -90; pitch <= 0; pitch++) {
-                Vec3d velocity = EntityUtils.calculateGlidingVelocity(
-                        player, playerStatus.vec, pitch, player.getYaw(), !player.hasNoGravity());
-                if (velocity.y > maxVerticalVelocity) {
-                    maxVerticalVelocity = velocity.y;
-                    bestPitch = pitch;
+            if (anyAliveRocket()) {
+                player.setPitch(-90.0F);
+                nextTickIsOnGroundTick = Math.min(2, nextTickIsOnGroundTick);
+            } else {
+                var playerStatus = movementManagerEvent.context.playerStatus;
+                float bestPitch = -90.0F;
+                double maxVerticalVelocity = Double.NEGATIVE_INFINITY;
+                for (int pitch = -90; pitch <= 0; pitch++) {
+                    Vec3d velocity = EntityUtils.calculateGlidingVelocity(
+                            player, playerStatus.vec, pitch, player.getYaw(), !player.hasNoGravity());
+                    if (velocity.y > maxVerticalVelocity) {
+                        maxVerticalVelocity = velocity.y;
+                        bestPitch = pitch;
+                    }
                 }
+                player.setPitch(bestPitch);
             }
-            player.setPitch(bestPitch);
             player.setOnGround(false);
             movementManagerEvent.context.resetPos();
             movementManagerEvent.context.markForResetRot();
             FloatingUtils.INSTANCE.setGrimFloatingTick(true);
         }
-        if (nextTickIsOnGroundWaitResyncTick) {
+        if (nextTickIsOnGroundWaitResyncTick > 0) {
             noGroundPeriod.mark();
             if (player.isOnGround()) {
                 player.setOnGround(false);
@@ -1891,11 +1896,19 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 FloatingUtils.INSTANCE.setGrimFloatingTick(true);
             }
             if (player.getY() > movementManagerEvent.context.playerStatus.pos.y + 1E-7) {
-                nextTickIsOnGroundWaitResyncTick = false;
-            } else if (!hasPendingFallFlyingReset()) {
-                nextTickIsOnGroundWaitResyncTick = false;
+                nextTickIsOnGroundWaitResyncTick = 0;
+            } else if (!hasPendingFallFlyingReset() && !isThisTickGlideMovementServerSideGlide()) {
+                nextTickIsOnGroundWaitResyncTick = 0;
             } else if (isThisTickGlideMovementServerSideGlide()) {
-                nextTickIsOnGroundWaitResyncTick = false;
+                if (anyAliveRocket()) {
+                    player.setPitch(-90.0F);
+                    movementManagerEvent.context.markForResetRot();
+                    FloatingUtils.INSTANCE.setGrimFloatingTick(true);
+                    nextTickIsOnGroundWaitResyncTick = Math.min(nextTickIsOnGroundWaitResyncTick, 3);
+                    nextTickIsOnGroundWaitResyncTick -= 1;
+                }
+            } else if (!anyAliveRocket() && nextTickIsOnGroundWaitResyncTick > 0) {
+                --nextTickIsOnGroundWaitResyncTick;
             }
         }
     }
