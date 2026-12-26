@@ -23,6 +23,7 @@ import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.Pos3;
 import me.matl114.hacks.utils.entity.EntityMovementStatus;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
+import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.move.elytra.LandingDelayResetHandler;
 import me.matl114.hacks.utils.move.goal.GoalNearBlockPos;
 import me.matl114.hacks.utils.render.RenderCollectors;
@@ -310,16 +311,13 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         // 2 blocks lower
         if (workThisTick) {
             if (mc.player.isFallFlying() || lastFallFly) {
-                if (mc.player.getVelocity().y >= 0) {
-                    mc.player.setPitch((float) pitch.get());
-                } else {
-                    mc.player.setPitch((float) pitch.get());
+                // compat RotationManager utils
+                Float yaw = null;
+                if (axisStrict.get()) {
+                    yaw = PlayerStateManager.getPlayerYawSafe(mc.player, axis(mc.player.getYaw()));
                 }
+                RotationManager.INSTANCE.push(RotationManager.ofDirection(new Rotation((float) pitch.get(), yaw)));
             }
-            if (axisStrict.get()) {
-                PlayerStateManager.setPlayerYawSafe(mc.player, axis(mc.player.getYaw()));
-            }
-            movementManagerEvent.context.markForResetRot();
         }
 
         if (routeLock.get() && route == null) {
