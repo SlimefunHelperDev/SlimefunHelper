@@ -1201,6 +1201,10 @@ public class PlayerStateManager extends BaseModule {
         setPlayerYawSafe(entity, (float) Math.toDegrees(Math.atan2(-vec2f.x, vec2f.y)));
     }
 
+    public static float getPlayerYawSafe(PlayerEntity player, float yaw) {
+        return EntityUtils.getSafeYaw(INSTANCE.lastYaw, yaw);
+    }
+
     public static void setPlayerRotationSafe(PlayerEntity entity, Vec3d vec) {
         vec = vec.normalize();
         EntityUtils.setEntityPitchSafe(entity, (float) Math.toDegrees(Math.asin(-vec.y)));
