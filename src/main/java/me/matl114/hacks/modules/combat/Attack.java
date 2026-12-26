@@ -25,6 +25,7 @@ import me.matl114.hacks.modules.move.LegacySnapRotManager;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.move.RotationManager;
+import me.matl114.hacks.modules.task.PacketOrderManager;
 import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.PlayerInputUtils;
@@ -563,7 +564,7 @@ public class Attack extends BaseModule {
         // ClientCommandC2SPacket.Mode.STOP_SPRINTING));
         //        }
         mc.interactionManager.attackEntity(mc.player, target);
-        if (swing) {
+        if (swing && PacketOrderManager.INSTANCE.shouldAddAttackPostSwing()) {
             mc.player.swingHand(Hand.MAIN_HAND);
         }
         // we use event to handle shield predict
@@ -1309,6 +1310,10 @@ public class Attack extends BaseModule {
                     .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_FALL_FLYING));
             PacketManager.schedulePostScheduleCallback(interactPacket.context, () -> {
                 if (mode.isIn(MaceMode.PACKET)) {
+                    // attack -> swing -> start gliding, the regular swing of the attack is skipped
+                    if (PacketOrderManager.INSTANCE.shouldAddAttackPostSwing()) {
+                        mc.player.swingHand(Hand.MAIN_HAND);
+                    }
                     mc.getNetworkHandler()
                             .sendPacket(new ClientCommandC2SPacket(
                                     mc.player, ClientCommandC2SPacket.Mode.START_FALL_FLYING));

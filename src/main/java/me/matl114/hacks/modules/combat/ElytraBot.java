@@ -1866,8 +1866,7 @@ public class ElytraBot extends BaseModule {
                     && (!base.ceilingSkipWhenSpear.get() || !SpearEnhance.isHoldingSpear(mc.player))) {
                 return STATE_CEILING_FOLLOW;
             }
-            double horizontalMovement = targetPos.subtract(base.getCurrentPos()).horizontalLength();
-            currentTargetUpFly = base.getCurrentPos().y + horizontalMovement * 1.0F < targetPos.y;
+            currentTargetUpFly = base.getCurrentPos().y <= targetPos.y;
             tryPreSwapArmorForAttack();
             boolean mayAttack = shouldAttackSimple() || shouldAttackMace();
             // use real bounding box for hit
