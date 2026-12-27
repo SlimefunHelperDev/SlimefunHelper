@@ -1173,8 +1173,8 @@ public class Attack extends BaseModule {
         Vec3d top = movementStack.peekLast().vec3d();
         if (alreadAtTarget) {
             return true;
-        } else if (target.getBoundingBox().squaredMagnitude(top.add(0, mc.player.getStandingEyeHeight(), 0))
-                <= MathUtils.s2(CombatTasks.getCombatExtra().getAttackRange())) {
+        } else if (TargetSelector.INSTANCE.isWithinAttackRange(
+                top, target, CombatTasks.getCombatExtra().getAttackRange())) {
             return true;
         } else return false;
     }
@@ -1256,9 +1256,7 @@ public class Attack extends BaseModule {
         }
         // todo: get this better
 
-        else if (settings.useTp()
-                && target.getBoundingBox().squaredMagnitude(vec3d.add(0, mc.player.getStandingEyeHeight(), 0))
-                        > MathUtils.s2(commonAttackRange)) {
+        else if (settings.useTp() && !TargetSelector.INSTANCE.isWithinAttackRange(vec3d, target, commonAttackRange)) {
 
             List<Vec3d> sequence =
                     MovTasks.tpAttackSearch(vec3d, target.getBoundingBox(), commonAttackRange - 0.25, 135, 1);

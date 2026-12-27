@@ -14,6 +14,7 @@ import me.matl114.hacks.utils.config.*;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.FireworkDelayManager;
+import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.tasks.TimerExecutor;
 import me.matl114.hacks.utils.transaction.DelayHandler;
 import me.matl114.managers.Configs;
@@ -171,6 +172,11 @@ public class FireworkExtra extends BaseModule {
         return fireworkBoxEnabled.get()
                 && fireworkVelocityEnable.get()
                 && (shouldCancel || !fireworkVelocityOnlyHitKb.get());
+    }
+
+    /** An empty component of {@code rotation} falls back to the player's current client rotation. */
+    public void sendUsePacket(Rotation rotation, Predicate<ItemStack> predicate) {
+        sendUsePacket(rotation.getPitch(mc.player.getPitch()), rotation.getYaw(mc.player.getYaw()), predicate);
     }
 
     public void sendUsePacket(float pitch, float yaw, Predicate<ItemStack> predicate) {

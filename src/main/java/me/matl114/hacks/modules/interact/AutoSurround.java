@@ -434,7 +434,7 @@ public class AutoSurround extends BaseModule {
                                 null, MathUtils.getBlockBox(test), (e) -> e instanceof EndCrystalEntity)) {
                             if (entity instanceof EndCrystalEntity endend) {
                                 attack = true;
-                                if (!CombatManager.INSTANCE.attackCrystal(endend)) {
+                                if (CombatManager.INSTANCE.attackCrystal(endend).isDelayedFinish()) {
                                     break;
                                 }
                             }
