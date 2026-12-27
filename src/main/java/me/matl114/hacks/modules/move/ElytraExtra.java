@@ -421,6 +421,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         return checkStartFallFlying(true);
     }
 
+    public boolean checkStartFallFlying(boolean keepSwitchTransaction) {
+        return checkStartFallFlying(true, keepSwitchTransaction);
+    }
+
     /**
      * Takes off like the vanilla jump: {@link ClientPlayerEntity#checkGliding()} first, which starts the gliding
      * client side and fires {@link Listener#getPlayerSwitchFallFlying()} (auto switch, armor fly, the takeoff
@@ -438,23 +442,27 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
      * handler made the takeoff possible and it fails only for want of an elytra on the chest, {@link
      * #onCheckStartAutoSwitch} swaps one in from the inventory, whatever the auto switch setting.
      *
+     * @param autoSwitchFallback autoSwitch elytra in fallback condition, if the only condition not satisfied is elytra
      * @param keepSwitchTransaction true: a successful takeoff keeps {@link #autoSwitchTransaction}, so the chest item
      *     goes back once the player stops gliding. False: a successful takeoff clears it, whoever swapped the elytra in
      *     (this method or the auto switch setting), so the elytra stays on the chest
      * @return true when the packet was sent
      */
-    public boolean checkStartFallFlying(boolean keepSwitchTransaction) {
+    public boolean checkStartFallFlying(boolean autoSwitchFallback, boolean keepSwitchTransaction) {
         if (checkNull()) return false;
         ClientPlayerEntity player = mc.player;
         // early stop: these rule the takeoff out whatever the chest holds
         if (player.isFallFlying() || !canContinueGliding()) return false;
-        boolean previous = CHECK_START_AUTO_SWITCH.get();
-        CHECK_START_AUTO_SWITCH.set(true);
+        if (autoSwitchFallback) {
+            CHECK_START_AUTO_SWITCH.set(true);
+        }
         boolean gliding;
         try {
             gliding = player.checkGliding();
         } finally {
-            CHECK_START_AUTO_SWITCH.set(previous);
+            if (autoSwitchFallback) {
+                CHECK_START_AUTO_SWITCH.set(false);
+            }
         }
         if (!gliding) return false;
         boolean sent = tryStartFallFlying();
