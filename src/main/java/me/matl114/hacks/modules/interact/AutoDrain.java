@@ -183,7 +183,7 @@ public class AutoDrain extends BaseModule {
 
     private void onPreInputEvent() {
         if (!enable.get() || !checkInteract()) return;
-        if (++timer < delay.get()) return;
+        if (++timer < delay.get() || !PlayerStateManager.INSTANCE.canSendInteractPacket()) return;
         timer = 0;
         tickDrain();
     }
@@ -207,7 +207,7 @@ public class AutoDrain extends BaseModule {
                 .sorted(Comparator.comparingInt(BlockPos::getY).reversed())
                 .toList();
         for (BlockPos pos : topDown) {
-            if (filled.size() >= blockLimit) break;
+            if (filled.size() >= blockLimit || !PlayerStateManager.INSTANCE.canSendInteractPacket()) break;
             InteractResult result = drainWithBlock(pos);
             if (result == null) continue;
             if (result.isSuccess()) {
@@ -221,7 +221,7 @@ public class AutoDrain extends BaseModule {
         int limit = getMultiply(true);
         int count = filled.size();
         for (BlockPos pos : sources) {
-            if (count >= limit) break;
+            if (count >= limit || !PlayerStateManager.INSTANCE.canSendInteractPacket()) break;
             if (!filled.contains(pos) && isTargetLiquid(pos) && drainWithBucket(pos)) {
                 ++count;
             }

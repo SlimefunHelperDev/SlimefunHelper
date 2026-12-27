@@ -172,6 +172,11 @@ public class PlayerStateManager extends BaseModule {
         }
     }
 
+    /** 当前计数窗口内是否还能发送交互包，再发也不会超过服务端的交互包上限。 */
+    public boolean canSendInteractPacket() {
+        return getInteractPacketCount() < ServerFeature.INSTANCE.interactPacketLimit.get();
+    }
+
     public PlayerStateManager() {
         super("PlayerStateManager");
         INSTANCE = this;
