@@ -38,6 +38,7 @@ import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
 import me.matl114.hacks.utils.move.FireworkDelayManager;
+import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.move.elytra.ArmorGlideHandler;
 import me.matl114.hacks.utils.move.elytra.AutoSwitchElytraHandler;
 import me.matl114.hacks.utils.move.elytra.ElytraDelayResetManager;
@@ -1021,7 +1022,10 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
 
     StateExecutor rocketFlush = new StateExecutor();
 
-    /** Flushes the delayed rockets in this tick's post modify stage. */
+    /**
+     * Flushes the delayed rockets in this movement tick: before its packets, or after them while the server may still
+     * see the player sprinting, see {@link #onBeforePacket}.
+     */
     public void requestRocketFlush() {
         rocketFlush.state(true);
     }
@@ -1036,15 +1040,13 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
         flushing = true;
         int selected = InventoryUtils.getSelectedSlot();
         try {
-            float lastYaw = PlayerStateManager.INSTANCE.lastYaw;
-            float lastPitch = PlayerStateManager.INSTANCE.lastPitch;
             while (!delayQueue.isEmpty()) {
                 var packetEntry = delayQueue.poll();
                 if (!packetEntry.isEmpty()) {
                     FireworkExtra.INSTANCE.sendUsePacket(
-                            lastYaw, lastPitch, (stack) -> ItemStack.areItemsAndComponentsEqual(stack, packetEntry));
+                            Rotation.EMPTY, (stack) -> ItemStack.areItemsAndComponentsEqual(stack, packetEntry));
                 } else {
-                    FireworkExtra.INSTANCE.sendUsePacket(lastYaw, lastPitch, this::canBeUsedAsFireworks);
+                    FireworkExtra.INSTANCE.sendUsePacket(Rotation.EMPTY, this::canBeUsedAsFireworks);
                 }
             }
         } finally {
@@ -1714,7 +1716,13 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
             }
         }
 
-        // avoid packet Order conflict
+        boolean startFallFlyingThisTick = this.manuallySwitchTick == Tasks.getTick();
+        // lowest priority first
+        for (ElytraHandler handler : handlers) {
+            handler.onPostMove(movementManagerEvent, startFallFlyingThisTick);
+        }
+
+        // the rockets onBeforePacket left because of sprinting; avoid packet Order conflict
         rocketFlush.state(false, () -> {
             if (ViaFabricPlusHooks.isSupportEndTick() && PacketOrderManager.INSTANCE.sprinting) {
                 PostManager.INSTANCE.addNextTransactionAction((v) -> {
@@ -1724,17 +1732,6 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 flushRockets();
             }
         });
-
-        if (this.postTickSwapWithChestSlot != -1) {
-            final int idx = this.postTickSwapWithChestSlot;
-            switchSlotToArmor(idx);
-            this.postTickSwapWithChestSlot = -1;
-        }
-        boolean startFallFlyingThisTick = this.manuallySwitchTick == Tasks.getTick();
-        // lowest priority first: armor glide, then the blink post handler
-        for (ElytraHandler handler : handlers) {
-            handler.onPostMove(movementManagerEvent, startFallFlyingThisTick);
-        }
     }
 
     @Override
@@ -1775,7 +1772,41 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
     }
 
     @Override
-    public void applyBeforeInputPacketModify(Event<LegalMovementManager> movementManagerEvent) {}
+    public void applyBeforeInputPacketModify(Event<LegalMovementManager> movementManagerEvent) {
+        // in a vehicle, called instead of applyBeforeMovementPacketModify
+        onBeforePacket(movementManagerEvent);
+    }
+
+    /**
+     * Before the packets of this movement tick: flushes the rockets, swaps the chest item back after a takeoff and calls
+     * the handlers.
+     */
+    private void onBeforePacket(Event<LegalMovementManager> movementManagerEvent) {
+        // before the chest swap: the server only accepts a rocket while it sees the player gliding.
+        // Sprinting: the stop sprinting packet is only sent after this. Until then Grim cancels the click that takes a
+        // rocket from the inventory (MultiActionsC), and after a sprint packet it cancels the use until the next
+        // movement packet (PacketOrderF), so postModify flushes them
+        PlayerInputUtils.Input oldInput = PlayerInputUtils.of(mc.player);
+        if (this.postTickSwapWithChestSlot != -1) {
+            final int idx = this.postTickSwapWithChestSlot;
+            switchSlotToArmor(idx);
+            this.postTickSwapWithChestSlot = -1;
+        }
+        boolean startFallFlyingThisTick = this.manuallySwitchTick == Tasks.getTick();
+        // lowest priority first
+        for (ElytraHandler handler : handlers) {
+            handler.onBeforePacket(movementManagerEvent, startFallFlyingThisTick);
+        }
+        if (!PlayerStateManager.INSTANCE.lastSprint && !PacketOrderManager.INSTANCE.sprinting) {
+            rocketFlush.state(false, this::flushRockets);
+        }
+        if (startFallFlyingThisTick
+                && (!Objects.equals(oldInput, PlayerInputUtils.of(mc.player))
+                        || !Objects.equals(oldInput, PlayerStateManager.INSTANCE.lastInput))) {
+            oldInput.applyInput(mc.player);
+            ClientPlayerEntityAccess.of(mc.player).resyncInput();
+        }
+    }
 
     int nextTickIsOnGroundTick = 0;
     int nextTickIsOnGroundWaitResyncTick = 0;
@@ -1918,6 +1949,8 @@ public class ElytraExtra extends BaseModule implements LegalMovementManager.Move
                 --nextTickIsOnGroundWaitResyncTick;
             }
         }
+        // last: the code above still sees the armor glide state of the movement
+        onBeforePacket(movementManagerEvent);
     }
 
     private boolean tryRescheduleElytraMove(Event<LegalMovementManager> movementManagerEvent) {

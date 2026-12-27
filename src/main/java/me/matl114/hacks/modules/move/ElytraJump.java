@@ -148,6 +148,10 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
     public final FlagRef ghostLandingEnable =
             flagBuilder(ghostLanding.addEnable()).build();
 
+    public final KeyBindRef ghostLandingHotkey = toggleHotkey(
+                    ghostLanding.addHotkey(), new MultiKeyBind(), ghostLanding.addEnable())
+            .build();
+
     public final FlagRef ghostLandingAllowRise =
             flagBuilder(ghostLanding.add("allow-rise")).build();
 
