@@ -1444,6 +1444,8 @@
 	"interact-fix.client-using-state-fix": "修复客户端使用状态异常",
 	"interact-fix.allow-ride-interact": "允许骑乘时交互",
 	"interact-fix.use-grim-expand-eye-height": "Grim眼高扩展",
+	"interact-fix.recent-non-air-detection": "近期非空气检测",
+	"interact-fix.recent-non-air-detection.tooltips": "方块刚被服务端确认包更新成空气或液体时，短时间内仍允许点击该位置自身来放置",
 	"interact-fix.gui-interact.enable": "界面交互",
 	"interact-fix.gui-interact.enable.tooltips": "允许在打开界面的时候保留交互按键",
 	"interact-fix.gui-interact.hotkey": "界面交互",

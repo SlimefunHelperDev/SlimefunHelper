@@ -729,6 +729,10 @@ public class PlayerStateManager extends BaseModule {
         // force resync
         if (isRotationDifferent()) {
             ClientPlayerEntityAccess.of(mc.player).setLastRot(lastPitch, lastYaw);
+        } else if (EntityUtils.isRotationDifferent(
+                lastServerSidePitch, mc.player.getPitch(), lastServerSideYaw, mc.player.getYaw())) {
+            // a use item packet moved the server side rotation away from the last movement packet
+            ClientPlayerEntityAccess.of(mc.player).setLastRot(lastServerSidePitch, lastServerSideYaw);
         }
     }
 
