@@ -104,13 +104,11 @@ public class InteractionTasks {
     }
 
     /**
-     * Uses the item in {@code hand} while facing {@code rotation}. An empty component keeps the rotation last sent to
-     * the server, so {@link Rotation#EMPTY} uses the item without any rotation requirement.
+     * Uses the item in {@code hand} while facing {@code rotation}. An empty component falls back to the
+     * player's current client rotation, so {@link Rotation#EMPTY} uses the item exactly where the player looks.
      */
     public static ActionResult interactItem(Hand hand, Rotation rotation) {
-        PlayerStateManager state = PlayerStateManager.INSTANCE;
-        return interactItem(
-                hand, rotation.getPitch(state.lastServerSidePitch), rotation.getYaw(state.lastServerSideYaw));
+        return interactItem(hand, rotation.getPitch(mc.player.getPitch()), rotation.getYaw(mc.player.getYaw()));
     }
 
     public static boolean interactItem(Hand hand, float pitch, float yaw, boolean realInteract, boolean swingHand) {

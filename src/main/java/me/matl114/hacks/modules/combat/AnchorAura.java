@@ -760,12 +760,12 @@ public class AnchorAura extends BaseModule {
             }
             Double damage = entry.getValue();
             if (damage == null) continue;
+            // only the damage exceeding the last hit is dealt during invulnerability
+            // not positive when the new damage does not exceed the last one
             double adjustedDamage = Math.min(
-                    Math.min(
-                            (damage.floatValue() - DamageUtils.getRawDamageByDifficulty(mc.world, tracker.lastDamage))
-                                    * invulnerabilityDamageMultiplier.get(),
-                            damage),
-                    0);
+                    (damage.floatValue() - DamageUtils.getRawDamageByDifficulty(mc.world, tracker.lastDamage))
+                            * invulnerabilityDamageMultiplier.get(),
+                    damage);
             entry.setValue(adjustedDamage);
         }
         return adjustedDamageMap;

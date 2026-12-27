@@ -307,7 +307,7 @@ public class ArmorGlideHandler implements ElytraHandler {
     }
 
     @Override
-    public void onPostMove(Event<LegalMovementManager> movementManagerEvent, boolean startFallFlyingThisTick) {
+    public void onBeforePacket(Event<LegalMovementManager> movementManagerEvent, boolean startFallFlyingThisTick) {
         // using elytra glide
         if (startFallFlyingThisTick
                 && extra.armorFly.get()

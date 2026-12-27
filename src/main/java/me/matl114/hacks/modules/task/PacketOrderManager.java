@@ -42,6 +42,10 @@ public class PacketOrderManager extends BaseModule {
                 this::onInteractBlock,
                 Integer.MAX_VALUE);
         registerListener(
+                Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class),
+                this::onInteractItem,
+                Integer.MAX_VALUE);
+        registerListener(
                 Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class),
                 this::onPlayerAction,
                 Integer.MAX_VALUE);
@@ -79,6 +83,15 @@ public class PacketOrderManager extends BaseModule {
 
     public void onInteractBlock() {
         placing = true;
+    }
+
+    public void onInteractItem() {
+        using = true;
+    }
+
+    /** Grim (PacketOrderG) cancels a hand swap while this is true, see {@link #onTick} for when it ends. */
+    public boolean isRightClicking() {
+        return placing || using || interacting;
     }
 
     public void onPlayerAction(Event<PlayerActionC2SPacket> event) {
