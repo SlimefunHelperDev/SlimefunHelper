@@ -321,8 +321,13 @@ public class InteractionTasks {
     }
 
     public static void finishInteractGhostHand(LegalInteractMode mode, Runnable callback) {
+        finishInteractGhostHand(mode.canMultiRotPlace(), callback);
+    }
+
+    /** {@code canMultiPlace} 为 true 时立即执行 {@code callback}，否则推迟到本 tick 末。 */
+    public static void finishInteractGhostHand(boolean canMultiPlace, Runnable callback) {
         if (callback == null) return;
-        if (!mode.canMultiRotPlace()) {
+        if (!canMultiPlace) {
             InvExtra.INSTANCE.pushPostTickGhostHandCallback(callback);
         } else {
             callback.run();
@@ -589,6 +594,16 @@ public class InteractionTasks {
         BlockState currentState = mc.world.getBlockState(pos);
         if (!currentState.isAir() && !currentState.isLiquid()) return true;
         return interactExtra.recentNonAirDetection.get() && sequencedActionManager.isRecentNonAirLiquid(pos);
+    }
+
+    /**
+     * 搜索得到的 {@code hitResult} 是否只因为 {@code target} 刚被 ack 更新成空气/液体才能点击它自身来放置
+     * （见 {@link #canInteractSelfPos}）。这个机会很快就会过期，应当立刻放置。
+     */
+    public static boolean isRecentNonAirPlacement(BlockPos target, BlockHitResult hitResult, boolean enableAirPlace) {
+        if (enableAirPlace || !hitResult.getBlockPos().equals(target)) return false;
+        BlockState currentState = mc.world.getBlockState(target);
+        return currentState.isAir() || currentState.isLiquid();
     }
 
     @Nonnull
@@ -1928,6 +1943,9 @@ public class InteractionTasks {
     private static Scaffold scaffold;
 
     @Getter
+    private static GhostScaffold ghostScaffold;
+
+    @Getter
     private static TpInteract tpInteract;
 
     @Getter
@@ -1979,6 +1997,7 @@ public class InteractionTasks {
         autoClick = new AutoClick().register(m);
         interact = new Interact().register(m);
         scaffold = new Scaffold().register(m);
+        ghostScaffold = new GhostScaffold().register(m);
         tpInteract = new TpInteract().register(m);
         airplace = new Airplace().register(m);
         autoSurround = new AutoSurround().register(m);

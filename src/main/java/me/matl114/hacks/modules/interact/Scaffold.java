@@ -104,30 +104,32 @@ public class Scaffold extends BaseModule {
     private int delayTick;
     private int lastOnGroundY;
 
-    private boolean placeBlock(int hand, BlockHitResult result) {
-        boolean offhandOk = offhand.get() || hand == 40;
-        if (!InteractionTasks.canHandleInteract(legalMode.get(), result)) {
+    static boolean placeBlock(
+            int hand,
+            BlockHitResult result,
+            LegalInteractMode mode,
+            GhostHandMode ghostHand,
+            boolean offhand,
+            boolean swingHand) {
+        boolean offhandOk = offhand || hand == 40;
+        if (!InteractionTasks.canHandleInteract(mode, result)) {
             return false;
         }
-        Runnable callback = InvExtra.INSTANCE.swapItemToHand(hand, offhandOk, ghostHand.get());
+        Runnable callback = InvExtra.INSTANCE.swapItemToHand(hand, offhandOk, ghostHand);
         if (callback == null) {
             return false;
         }
         try {
-            return InteractionTasks.handlePlaceMode(
-                            legalMode.get(),
-                            result,
-                            offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND,
-                            swingHand.get().swingHand())
+            return InteractionTasks.handlePlaceMode(mode, result, offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand)
                     .isFinished();
         } finally {
-            InteractionTasks.finishInteractGhostHand(legalMode.get(), callback);
+            InteractionTasks.finishInteractGhostHand(mode, callback);
         }
     }
 
-    private Set<Item> availableItemBlocks;
+    private static Set<Item> availableItemBlocks;
 
-    public int supplyBlock() {
+    static int supplyBlock(GhostHandMode ghostHand, boolean offhand) {
         if (availableItemBlocks == null) {
             availableItemBlocks = new HashSet<>();
             for (var item : Registries.ITEM) {
@@ -143,7 +145,7 @@ public class Scaffold extends BaseModule {
         }
         IndexEntry<ItemStack> stackEntry = InventoryUtils.findPlayerItem(
                 item -> availableItemBlocks.contains(item.getItem()),
-                ghostHand.get().getSearchSize(offhand.get()),
+                ghostHand.getSearchSize(offhand),
                 false,
                 false,
                 true,
@@ -170,12 +172,16 @@ public class Scaffold extends BaseModule {
         }
     }
 
-    private boolean tickPlace() {
-        int hand = supplyBlock();
-        if (hand < 0) {
-            return false;
-        }
+    /** The position under the feet that needs a block, or {@code null} when the player is supported or it is taken. */
+    static BlockPos findTarget(boolean keepY, int lastOnGroundY) {
+        return findTarget(keepY, lastOnGroundY, false);
+    }
 
+    /**
+     * When the feet are in the upper half of a block, there is no target unless {@code allowUpperHalf} is set: then it is
+     * the position below the feet.
+     */
+    static BlockPos findTarget(boolean keepY, int lastOnGroundY, boolean allowUpperHalf) {
         Vec3d playerPos = mc.player.getPos();
         Box boundingBox = mc.player.getBoundingBox();
         Box checkBox = new Box(
@@ -186,23 +192,40 @@ public class Scaffold extends BaseModule {
                 boundingBox.maxY,
                 playerPos.z + 0.0001);
         if (CollisionUtil.isBoxCollided(mc.world, mc.player, checkBox)) {
-            return false;
+            return null;
         }
         BlockPos current = BlockPos.ofFloored(playerPos);
         BlockPos target = BlockPos.ofFloored(playerPos.subtract(0, 0.5F, 0));
-        if (keepY.get() && target.getY() == lastOnGroundY) {
+        if (keepY && target.getY() == lastOnGroundY) {
             target = target.withY(lastOnGroundY - 1);
         }
         if (Objects.equals(current, target)) {
-            return false;
+            if (!allowUpperHalf) {
+                return null;
+            }
+            target = current.down();
         }
         BlockState targetState = mc.world.getBlockState(target);
         if (!targetState.isReplaceable()
                 || (!targetState.isAir()
                         && !targetState.getCollisionShape(mc.world, target).isEmpty())) {
+            return null;
+        }
+        return target;
+    }
+
+    private boolean tickPlace() {
+        int hand = supplyBlock(ghostHand.get(), offhand.get());
+        if (hand < 0) {
             return false;
         }
-        List<BlockPos> path = findPlacementPath(playerPos, target);
+        BlockPos target = findTarget(keepY.get(), lastOnGroundY);
+        if (target == null) {
+            return false;
+        }
+        Vec3d playerPos = mc.player.getPos();
+        List<BlockPos> path =
+                findPlacementPath(playerPos, target, placeOption.get(), expandInteractRange.get(), expandYDepth.get());
         if (path == null || path.isEmpty()) {
             return false;
         }
@@ -214,13 +237,19 @@ public class Scaffold extends BaseModule {
         int ccc = 0;
         for (var i = 0; i < cnt; ++i) {
             BlockPos next = path.get(i);
-            FlagEntry<BlockHitResult> hitResult = getPlacementResult(playerPos, next);
+            FlagEntry<BlockHitResult> hitResult = getPlacementResult(playerPos, next, placeOption.get());
             if (!InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
                 return false;
             }
             BlockHitResult hit = hitResult.val();
             if (hit != null) {
-                boolean completed = placeBlock(hand, hit);
+                boolean completed = placeBlock(
+                        hand,
+                        hit,
+                        legalMode.get(),
+                        ghostHand.get(),
+                        offhand.get(),
+                        swingHand.get().swingHand());
                 ccc++;
                 if (!completed) break;
             }
@@ -228,7 +257,12 @@ public class Scaffold extends BaseModule {
         return ccc > 0;
     }
 
-    private List<BlockPos> findPlacementPath(Vec3d playerPos, BlockPos target) {
+    /**
+     * Breadth-first search from {@code target} for the nearest position that can be placed now. The path starts at that
+     * position and ends at {@code target}, so its size is the number of placements needed.
+     */
+    static List<BlockPos> findPlacementPath(
+            Vec3d playerPos, BlockPos target, PlaceOption placeOption, int expandRange, int expandYDepth) {
         Queue<BlockPos> queue = new ArrayDeque<>();
         Map<BlockPos, BlockPos> previous = new HashMap<>();
         Set<BlockPos> visited = new HashSet<>();
@@ -236,11 +270,11 @@ public class Scaffold extends BaseModule {
         queue.add(start);
         visited.add(start);
         // air place needs no supporting block: only the target itself is tried
-        boolean expandSearch = !placeOption.get().airPlace();
-        boolean positionPlaceCheck = !placeOption.get().positionPlace();
+        boolean expandSearch = !placeOption.airPlace();
+        boolean positionPlaceCheck = !placeOption.positionPlace();
         while (!queue.isEmpty()) {
             BlockPos current = queue.remove();
-            FlagEntry<BlockHitResult> hitResult = getPlacementResult(playerPos, current);
+            FlagEntry<BlockHitResult> hitResult = getPlacementResult(playerPos, current, placeOption);
             if (InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
                 List<BlockPos> path = new ArrayList<>();
                 for (BlockPos step = current; step != null; step = previous.get(step)) {
@@ -254,7 +288,9 @@ public class Scaffold extends BaseModule {
 
             for (Direction direction : PATH_DIRECTIONS) {
                 BlockPos next = current.offset(direction);
-                if (!isWithinSearchBounds(next, start) || visited.contains(next) || !isPlaceableTarget(next)) {
+                if (!isWithinSearchBounds(next, start, expandRange, expandYDepth)
+                        || visited.contains(next)
+                        || !isPlaceableTarget(next)) {
                     continue;
                 }
                 if (positionPlaceCheck) {
@@ -273,24 +309,24 @@ public class Scaffold extends BaseModule {
         return null;
     }
 
-    private FlagEntry<BlockHitResult> getPlacementResult(Vec3d playerPos, BlockPos target) {
+    static FlagEntry<BlockHitResult> getPlacementResult(Vec3d playerPos, BlockPos target, PlaceOption placeOption) {
         if (!isPlaceableTarget(target)) {
             return null;
         }
-        return InteractionTasks.getPlaceSupportingResult(playerPos, target, mc.player.getFacing(), placeOption.get());
+        return InteractionTasks.getPlaceSupportingResult(playerPos, target, mc.player.getFacing(), placeOption);
     }
 
-    private boolean isPlaceableTarget(BlockPos pos) {
+    private static boolean isPlaceableTarget(BlockPos pos) {
         BlockState state = mc.world.getBlockState(pos);
         return (state.isAir() || state.isLiquid() || state.isReplaceable())
                 && InteractUtils.canCubePlace(mc.player, pos);
     }
 
-    private boolean isWithinSearchBounds(BlockPos pos, BlockPos target) {
+    private static boolean isWithinSearchBounds(BlockPos pos, BlockPos target, int expandRange, int expandYDepth) {
         int offsetX = pos.getX() - target.getX();
         int offsetY = pos.getY() - target.getY();
         int offsetZ = pos.getZ() - target.getZ();
-        int range = expandInteractRange.get() + 1;
-        return Math.abs(offsetX) + Math.abs(offsetZ) <= range && offsetY <= 0 && offsetY >= -expandYDepth.get();
+        int range = expandRange + 1;
+        return Math.abs(offsetX) + Math.abs(offsetZ) <= range && offsetY <= 0 && offsetY >= -expandYDepth;
     }
 }
