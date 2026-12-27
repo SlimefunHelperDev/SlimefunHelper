@@ -7,6 +7,7 @@ import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.config.AnimationOption;
@@ -236,6 +237,9 @@ public class Scaffold extends BaseModule {
         cnt = Math.min(cnt, path.size());
         int ccc = 0;
         for (var i = 0; i < cnt; ++i) {
+            if (!PlayerStateManager.INSTANCE.canSendInteractPacket()) {
+                break;
+            }
             BlockPos next = path.get(i);
             FlagEntry<BlockHitResult> hitResult = getPlacementResult(playerPos, next, placeOption.get());
             if (!InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
