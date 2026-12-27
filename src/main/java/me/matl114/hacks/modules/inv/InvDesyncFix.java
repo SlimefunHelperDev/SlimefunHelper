@@ -73,9 +73,10 @@ public class InvDesyncFix extends BaseModule {
         serverHandler.nextRevision();
     }
 
-    private void makeDesync() {
+    /** 把当前界面的 revision 偏移 {@code offset}，与服务端不一致时，下一次点击会让服务端重发整个界面。 */
+    public static void makeDesync(int offset) {
         var serverHandler = InvTasks.getCurrentHandler();
-        serverHandler.revision = (serverHandler.revision - 2) & 32767;
+        serverHandler.revision = (serverHandler.revision + offset) & 32767;
     }
 
     public void onUseItem(Event<PlayerInteractItemC2SPacket> event) {
@@ -91,7 +92,7 @@ public class InvDesyncFix extends BaseModule {
             if (!ItemStack.areEqual(stack, currentStack)
                     || InteractUtils.isInteractItemAcceptable(mc.world, mc.player, stack)) {
                 PacketManager.schedulePostScheduleCallback(
-                        event.context, useItemFix.get() ? this::nextRevision : this::makeDesync);
+                        event.context, useItemFix.get() ? this::nextRevision : () -> makeDesync(-2));
             }
         }
     }
@@ -108,7 +109,7 @@ public class InvDesyncFix extends BaseModule {
                     default -> false;
                 };
         if (finished) {
-            PacketManager.schedulePostScheduleCallback(event.context, this::makeDesync);
+            PacketManager.schedulePostScheduleCallback(event.context, () -> makeDesync(-2));
         }
     }
 
@@ -118,10 +119,10 @@ public class InvDesyncFix extends BaseModule {
             if (event.context.getStatus() == EntityStatuses.CONSUME_ITEM && finishUseFix.get()) {
                 // abort revision, force desync
                 // fix grim shit.
-                makeDesync();
+                makeDesync(-2);
             }
             if (event.context.getStatus() == EntityStatuses.USE_TOTEM_OF_UNDYING && totemFix.get()) {
-                makeDesync();
+                makeDesync(-2);
             }
         }
     }
