@@ -20,6 +20,7 @@ import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.mine.PacketMine;
 import me.matl114.hacks.modules.mine.QueueMine;
+import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.config.AnimationOption;
@@ -464,6 +465,17 @@ public class CrystalAura extends BaseModule {
                 }
             }
         }
+        // crystals placed but not spawned yet will be attackable soon, count them as existing
+        for (var pending : CombatManager.INSTANCE.pendingCrystalSummons) {
+            BlockPos basePos = pending.val();
+            if (!isBasePlacedCrystalInAttackRange(basePos)) {
+                continue;
+            }
+            Map<PlayerEntity, Double> damageMap = calculateCrystalDamage(getCrystalExplosionPos(basePos));
+            if (isSuitableExplodePos(damageMap)) {
+                maxExistingDamageValue = Math.max(maxExistingDamageValue, getBestEnemyDamage(damageMap));
+            }
+        }
         if (tickAttackExecutor.canRun(attackDelay.get())) {
             candidates.sort(Map.Entry.comparingByValue(this::compareCrystalEntries));
             for (var crystalEntry : candidates) {
@@ -509,14 +521,17 @@ public class CrystalAura extends BaseModule {
     }
 
     public boolean tickPlace() {
-        if (currentTarget.isEmpty()) {
+        if (currentTarget.isEmpty() || !PlayerStateManager.INSTANCE.canSendInteractPacket()) {
             return false;
         }
         CrystalPlan bestPlan = null;
         double bestEnemyDamage = considerInvulnerability.get() && considerExistingDamage.get()
                 ? Math.max(maxExistingDamageValue, Double.NEGATIVE_INFINITY)
                 : Double.NEGATIVE_INFINITY;
-        double bestSelfDamage = Double.POSITIVE_INFINITY;
+        // a new crystal must be strictly better than the existing one, equal damage is a waste
+        // set damage to NEGATIVE to avoid calculation same bestEnemyDamage as existing one
+        double bestSelfDamage =
+                bestEnemyDamage == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
         Map<PlayerEntity, Double> bestDamageMap = Map.of();
         Set<EndCrystalEntity> currentPreRemovals = Set.of();
         BlockPos bestLiquidPos = null;
