@@ -394,7 +394,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         if (grimInterpolateBox.get() && entity instanceof LivingEntity) {
             return CombatExtra.INSTANCE.getTracker(entity).getInteractBox(entity);
         }
-        return entity.getBoundingBox();
+        return CombatExtra.INSTANCE.getTracker(entity).getCurrentBox(entity);
     }
 
     public Box getEffectiveBox(Entity entity, int ticksLater) {
@@ -406,24 +406,10 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
                     .getTracker(entity)
                     .getNextInterpolatedBox(entity, ticksLater, CombatExtra.INSTANCE.maySkipInterpolationTick());
         }
-        return grimInterpolateBox.get() ? entity.getBoundingBox() : getVanillaInterpolatedBox(entity, ticksLater);
-    }
-
-    private Box getVanillaInterpolatedBox(Entity entity, int ticksLater) {
-        // 1.21.4 has no PositionInterpolator: LivingEntity.tickMovement lerps 1 / bodyTrackingIncrements
-        // of the way to the server position each tick (Entity.lerpPosAndRotation). Shulkers reset the
-        // increments to 0, so they stay at their current box. Other entities keep their current box.
-        if (!(entity instanceof LivingEntity living)) return entity.getBoundingBox();
-        int remaining = living.bodyTrackingIncrements;
-        if (remaining <= 0) return entity.getBoundingBox();
-
-        Vec3d current = entity.getPos();
-        Vec3d target = new Vec3d(living.getLerpTargetX(), living.getLerpTargetY(), living.getLerpTargetZ());
-        Vec3d pos = current;
-        for (int i = 0; i < ticksLater && remaining > 0; i++, remaining--) {
-            pos = pos.add(target.subtract(pos).multiply(1.0 / remaining));
-        }
-        return entity.getBoundingBox().offset(pos.subtract(current));
+        CombatExtra.LivingPositionTracker tracker = CombatExtra.INSTANCE.getTracker(entity);
+        return grimInterpolateBox.get()
+                ? tracker.getCurrentBox(entity)
+                : tracker.getVanillaInterpolatedBox(entity, ticksLater);
     }
 
     public Stream<Vec3d> getPotentialEyeHeights(Vec3d pos) {

@@ -15,6 +15,7 @@ import me.matl114.hacks.modules.move.*;
 import me.matl114.hacks.modules.render.NoRender;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.PlayerInputUtils;
+import me.matl114.hacks.utils.entity.CameraEntity;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
@@ -358,6 +359,15 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
                 super.travel(movementInput);
             }
         }
+    }
+
+    // Vanilla only turns the input into movement while the player is the camera. In freecam the user's keys are already
+    // taken out of the input, what is left comes from modules (PlayerInputManager) and has to move the player.
+    @ModifyExpressionValue(
+            method = "tickMovementInput",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isCamera()Z"))
+    private boolean applyModuleInputInFreecam(boolean original) {
+        return original || CameraEntity.isDetachedFrom(this);
     }
 
     @Unique
