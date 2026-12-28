@@ -21,6 +21,7 @@ import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.managers.Configs;
@@ -68,6 +69,10 @@ public class AutoDrain extends BaseModule {
 
     public final KeyBindRef hotkey =
             moduleEntry(root.addHotkey(), new MultiKeyBind(), root.addEnable()).build();
+
+    public final EnumRef<MultiTaskMode> eatingAbort = builder(root.add("using-item-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
+            .build();
 
     public final FlagRef lava = flagBuilder(root.add("lava"), true).build();
 
@@ -146,6 +151,7 @@ public class AutoDrain extends BaseModule {
     private void onPreTick() {
         dropping = false;
         if (!enable.get() || !dropEnable.get() || !checkUse()) return;
+        if (eatingAbort.get().isMultiTask(mc.player)) return;
         ScreenHandler handler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
         // a throw click does nothing while the cursor holds an item
         if (handler == null || !handler.getCursorStack().isEmpty()) return;
@@ -183,6 +189,7 @@ public class AutoDrain extends BaseModule {
 
     private void onPreInputEvent() {
         if (!enable.get() || !checkInteract()) return;
+        if (eatingAbort.get().isMultiTask(mc.player)) return;
         if (++timer < delay.get() || !PlayerStateManager.INSTANCE.canSendInteractPacket()) return;
         timer = 0;
         tickDrain();

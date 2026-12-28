@@ -816,7 +816,8 @@ public class Attack extends BaseModule {
         ClientPlayerEntity player = mc.player;
         if (player == null || target.isRemoved()) return;
         double range = CombatExtra.INSTANCE.getAttackAtTargetRange(target);
-        Box box = target.getBoundingBox();
+        // same box as canRayCast below: the one CombatExtra tracks
+        Box box = TargetSelector.INSTANCE.getEffectiveBox(target);
         if (!TargetSelector.INSTANCE.isWithinAttackRange(player.getPos(), box, range)) return;
         boolean aligned = TargetSelector.INSTANCE.canRayCast(
                 player.getPos(), target, PlayerStateManager.INSTANCE.lastPitch, PlayerStateManager.INSTANCE.lastYaw);

@@ -218,7 +218,7 @@ public class PlayerStateManager extends BaseModule {
                 this::onPlayerCommand,
                 Integer.MAX_VALUE);
         registerListener(Listener.getPlayerInitConfiguration(), this::onPlayerReset);
-        registerListener(Listener.getPostGameTick(), this::onTickEnd, Integer.MAX_VALUE, true);
+        registerListener(Listener.getPostTick(), this::onTickEnd, Integer.MIN_VALUE);
         registerListener(Listener.getPreTick(), this::updateOtherPlayers, Integer.MIN_VALUE);
         registerListener(Listener.getPacketPoint().getChannel(EntityStatusS2CPacket.class), this::onTotemPop);
         registerListener(Listener.getServerLeavePoint(), this::onLeave);
@@ -1150,6 +1150,12 @@ public class PlayerStateManager extends BaseModule {
     }
 
     public void onTickEnd() {
+        // the post tick also runs without a player
+        if (mc.player == null) {
+            lastTickHasVehicle = false;
+            lastTickHasMovement = false;
+            return;
+        }
         if (!lastTickHasMovement) {
             lastKnownMovementSpeed = Vec3d.ZERO;
             lastKnownRealMovementSpeed = lastKnownMovementSpeed;
@@ -1168,6 +1174,7 @@ public class PlayerStateManager extends BaseModule {
             lastVehicleLogicalSide = true;
         }
         lastTickHasVehicle = false;
+        lastTickHasMovement = false;
     }
 
     public void onTickPacket() {}

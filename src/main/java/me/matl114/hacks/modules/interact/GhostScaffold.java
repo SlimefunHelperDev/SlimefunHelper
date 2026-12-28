@@ -22,6 +22,7 @@ import me.matl114.hacks.utils.entity.EntityMovementStatus;
 import me.matl114.hacks.utils.enums.FakeBlockMode;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.EnumRef;
 import me.matl114.managers.config.FlagRef;
@@ -52,6 +53,10 @@ public class GhostScaffold extends BaseModule {
     public final FlagRef enable = flagBuilder(scaffold.addEnable()).build();
 
     public final KeyBindRef keyBind = moduleEntry(scaffold.addHotkey(), new MultiKeyBind(), scaffold.addEnable())
+            .build();
+
+    public final EnumRef<MultiTaskMode> eatingAbort = builder(scaffold.add("using-item-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
             .build();
 
     public final EnumRef<LegalInteractMode> legalMode = builder(
@@ -153,13 +158,14 @@ public class GhostScaffold extends BaseModule {
         if (checkNull()) {
             return;
         }
-        if (enable.get()) {
+        boolean paused = eatingAbort.get().isMultiTask(mc.player);
+        if (enable.get() && !paused) {
             tickResync();
         }
         if (mc.player.isOnGround()) {
             lastOnGroundY = mc.player.getBlockY();
         }
-        if (!enable.get() || !checkInteract()) {
+        if (!enable.get() || paused || !checkInteract()) {
             return;
         }
         tickPlace();
