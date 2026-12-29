@@ -169,6 +169,11 @@ public class PlayerStateManager extends BaseModule {
         }
     }
 
+    /** 当前计数窗口内是否还能发送交互包，再发也不会超过服务端的交互包上限。 */
+    public boolean canSendInteractPacket() {
+        return getInteractPacketCount() < ServerFeature.INSTANCE.interactPacketLimit.get();
+    }
+
     public PlayerStateManager() {
         super("PlayerStateManager");
         INSTANCE = this;
@@ -213,7 +218,7 @@ public class PlayerStateManager extends BaseModule {
                 this::onPlayerCommand,
                 Integer.MAX_VALUE);
         registerListener(Listener.getPlayerInitConfiguration(), this::onPlayerReset);
-        registerListener(Listener.getPostGameTick(), this::onTickEnd, Integer.MAX_VALUE, true);
+        registerListener(Listener.getPostTick(), this::onTickEnd, Integer.MIN_VALUE);
         registerListener(Listener.getPreTick(), this::updateOtherPlayers, Integer.MIN_VALUE);
         registerListener(Listener.getPacketPoint().getChannel(EntityStatusS2CPacket.class), this::onTotemPop);
         registerListener(Listener.getServerLeavePoint(), this::onLeave);
@@ -729,6 +734,10 @@ public class PlayerStateManager extends BaseModule {
         // force resync
         if (isRotationDifferent()) {
             ClientPlayerEntityAccess.of(mc.player).setLastRot(lastPitch, lastYaw);
+        } else if (EntityUtils.isRotationDifferent(
+                lastServerSidePitch, mc.player.getPitch(), lastServerSideYaw, mc.player.getYaw())) {
+            // a use item packet moved the server side rotation away from the last movement packet
+            ClientPlayerEntityAccess.of(mc.player).setLastRot(lastServerSidePitch, lastServerSideYaw);
         }
     }
 
@@ -1141,6 +1150,12 @@ public class PlayerStateManager extends BaseModule {
     }
 
     public void onTickEnd() {
+        // the post tick also runs without a player
+        if (mc.player == null) {
+            lastTickHasVehicle = false;
+            lastTickHasMovement = false;
+            return;
+        }
         if (!lastTickHasMovement) {
             lastKnownMovementSpeed = Vec3d.ZERO;
             lastKnownRealMovementSpeed = lastKnownMovementSpeed;
@@ -1159,6 +1174,7 @@ public class PlayerStateManager extends BaseModule {
             lastVehicleLogicalSide = true;
         }
         lastTickHasVehicle = false;
+        lastTickHasMovement = false;
     }
 
     public void onTickPacket() {}
@@ -1195,6 +1211,10 @@ public class PlayerStateManager extends BaseModule {
 
     public static void setPlayerYawSafe(PlayerEntity entity, Vec2f vec2f) {
         setPlayerYawSafe(entity, (float) Math.toDegrees(Math.atan2(-vec2f.x, vec2f.y)));
+    }
+
+    public static float getPlayerYawSafe(PlayerEntity player, float yaw) {
+        return EntityUtils.getSafeYaw(INSTANCE.lastYaw, yaw);
     }
 
     public static void setPlayerRotationSafe(PlayerEntity entity, Vec3d vec) {
@@ -1369,7 +1389,7 @@ public class PlayerStateManager extends BaseModule {
                     && eventDataUpdate.metadata().value() instanceof Number lst) {
                 byte byteValue = lst.byteValue();
                 PlayerStatus status = getOrCreateStatus(pl);
-                boolean useItem = (byteValue & VDataFlag.USING_ITEM_FLAG_INDEX) > 0;
+                boolean useItem = (byteValue & (1 << VDataFlag.USING_ITEM_FLAG_INDEX)) > 0;
                 if (!useItem && pl.isUsingItem()) {
                     // cancel use metadata
                     ItemStack lastUsing = status.lastUsing;
@@ -1379,6 +1399,7 @@ public class PlayerStateManager extends BaseModule {
                                 () -> {
                                     ItemStack handItem = pl.getStackInHand(lastHand);
                                     if ((lastUsing.getCount() > 1
+                                                    && handItem.getCount() < lastUsing.getCount()
                                                     && ItemStack.areItemsAndComponentsEqual(lastUsing, handItem))
                                             || (lastUsing.getCount() <= 1
                                                     && handItem.getItem() != lastUsing.getItem())) {

@@ -63,6 +63,13 @@ public interface GuiModel {
         return model == null ? EMPTY : of(model.itemModel());
     }
 
+    public static GuiModel ofSprite(Identifier spriteId) {
+        return spriteId == null
+                ? EMPTY
+                : new SpriteGuiModel(
+                        () -> MinecraftClient.getInstance().getGuiAtlasManager().getSprite(spriteId));
+    }
+
     public static GuiModel ofSprite(Sprite sprite) {
         return sprite == null ? EMPTY : new SpriteGuiModel(() -> sprite);
     }

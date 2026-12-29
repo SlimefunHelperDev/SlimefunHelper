@@ -15,6 +15,7 @@ import me.matl114.hacks.modules.move.*;
 import me.matl114.hacks.modules.render.NoRender;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.PlayerInputUtils;
+import me.matl114.hacks.utils.entity.CameraEntity;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
@@ -183,26 +184,20 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         return super.getAttributeValue(attribute);
     }
 
-    @ModifyExpressionValue(
+    @WrapOperation(
             method = "tickMovement",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
-    private boolean noSlowUsingItem(boolean original) {
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;canStartSprinting()Z"))
+    private boolean fixDuplicateSprintPacketTicks(ClientPlayerEntity instance, Operation<Boolean> original) {
+        if (DisablerManager.INSTANCE.duplicatedSprintFix.get()
+                && DisablerManager.INSTANCE.hasAnySprintPacketAlreadyOrPending
+                && !PlayerStateManager.INSTANCE.lastSprint) {
             return false;
         }
-        return original;
+        return original.call(instance);
     }
-
-    //    @ModifyExpressionValue(
-    //            method = "shouldStopSprinting",
-    //            at = @At(value = "INVOKE", target =
-    // "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
-    //    private boolean noSlowUsingItemDoNotBlockSprint(boolean original) {
-    //        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
-    //            return false;
-    //        }
-    //        return original;
-    //    }
 
     @WrapOperation(
             method = "tickMovement",
@@ -212,16 +207,8 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
                             target = "Lnet/minecraft/client/network/ClientPlayerEntity;canStartSprinting()Z"))
     private boolean canStartSprintAddConditionWrapperBecauseOfViaFabricShit(
             ClientPlayerEntity instance, Operation<Boolean> original) {
-        if (DisablerManager.INSTANCE.duplicatedSprintFix.get()
-                && DisablerManager.INSTANCE.hasAnySprintPacketAlreadyOrPending
-                && !PlayerStateManager.INSTANCE.lastSprint) {
-            return false;
-        }
+
         // fix viafabric
-        boolean v = usingItem;
-        if (NoSlowDown.INSTANCE.workNoSlowItemThisTick) {
-            usingItem = false;
-        }
         PlayerInputUtils.Input playerInput = PlayerInputUtils.of(this.input);
         Vec2f movementVector = this.input.getMovementInput();
         if (shouldDirectionalSprint()) {
@@ -235,13 +222,15 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         try {
             return original.call(instance);
         } finally {
-            usingItem = v;
             playerInput.applyInput(this.input);
             this.input.movementSideways = movementVector.x;
             this.input.movementForward = movementVector.y;
         }
     }
 
+    // 1.21.11: shouldStopSprinting and shouldStopSwimSprinting. 1.21.1 inlines both in tickMovement, the forward check
+    // is
+    // in allDirectionSprint3
     @WrapOperation(
             method = "tickMovement",
             at = @At(value = "FIELD", target = "Lnet/minecraft/client/input/Input;sneaking:Z", ordinal = 1))
@@ -330,6 +319,15 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
                 super.travel(movementInput);
             }
         }
+    }
+
+    // Vanilla only turns the input into movement while the player is the camera. In freecam the user's keys are already
+    // taken out of the input, what is left comes from modules (PlayerInputManager) and has to move the player.
+    @ModifyExpressionValue(
+            method = "tickNewAi",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isCamera()Z"))
+    private boolean applyModuleInputInFreecam(boolean original) {
+        return original || CameraEntity.isDetachedFrom(this);
     }
 
     @Unique
