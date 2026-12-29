@@ -22,9 +22,12 @@ import me.matl114.versioned.api.VDataFlag;
 import me.matl114.versioned.api.VItem;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.PositionInterpolator;
 import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.entity.mob.ShulkerEntity;
+import net.minecraft.entity.vehicle.AbstractBoatEntity;
+import net.minecraft.entity.vehicle.AbstractMinecartEntity;
+import net.minecraft.entity.vehicle.DefaultMinecartController;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.s2c.play.CooldownUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityS2CPacket;
@@ -446,44 +449,46 @@ public class CombatExtra extends BaseModule {
      * @param ticked whether this is the state after the entity's own tick
      */
     private record EntityRecord(
-            int tick,
-            boolean ticked,
-            Vec3d pos,
-            Box box,
-            int lerpSteps,
-            @Nullable Vec3d lerpTarget,
-            @Nullable Vec3d lerpLastPos) {
+            int tick, boolean ticked, Vec3d pos, Box box, int lerpSteps, @Nullable Vec3d lerpTarget) {
         private static EntityRecord of(Entity entity, boolean ticked) {
-            PositionInterpolator interpolator = entity.getInterpolator();
-            boolean lerping = interpolator != null && interpolator.isInterpolating();
+            int lerpSteps = getLerpSteps(entity);
             return new EntityRecord(
                     Tasks.getTick(),
                     ticked,
                     entity.getPos(),
                     entity.getBoundingBox(),
-                    lerping ? interpolator.data.step : 0,
-                    lerping ? interpolator.getLerpedPos() : null,
-                    lerping ? interpolator.lastPos : null);
+                    lerpSteps,
+                    lerpSteps > 0
+                            ? new Vec3d(entity.getLerpTargetX(), entity.getLerpTargetY(), entity.getLerpTargetZ())
+                            : null);
         }
 
-        /** The position part of {@link PositionInterpolator#tick}. */
+        /**
+         * 1.21.4 has no PositionInterpolator, every entity type that lerps has its own counter. 0 when the entity does
+         * not lerp.
+         */
+        private static int getLerpSteps(Entity entity) {
+            if (entity instanceof LivingEntity living) return living.bodyTrackingIncrements;
+            if (entity instanceof AbstractBoatEntity boat) return boat.lerpTicks;
+            if (entity instanceof AbstractMinecartEntity minecart) {
+                return minecart.getController() instanceof DefaultMinecartController controller ? controller.step : 0;
+            }
+            if (entity instanceof DisplayEntity display && display.interpolationTarget != null) {
+                // a target without duration is applied by the next tick
+                return Math.max(display.interpolationTarget.step, 1);
+            }
+            return 0;
+        }
+
+        /** The position part of {@link Entity#lerpPosAndRotation}; unlike 1.21.5+ the target ignores other movement. */
         private EntityRecord next(Entity entity) {
             if (lerpTarget == null || lerpSteps <= 0) return this;
-            Vec3d target = lerpTarget;
-            if (lerpLastPos != null) {
-                Vec3d delta = pos.subtract(lerpLastPos);
-                if (!delta.equals(Vec3d.ZERO)
-                        && entity.getEntityWorld()
-                                .isSpaceEmpty(entity, entity.dimensions.getBoxAt(target.add(delta)))) {
-                    target = target.add(delta);
-                }
-            }
-            Vec3d next = pos.lerp(target, 1.0 / lerpSteps);
-            return new EntityRecord(tick, ticked, next, box.offset(next.subtract(pos)), lerpSteps - 1, target, next);
+            Vec3d next = pos.lerp(lerpTarget, 1.0 / lerpSteps);
+            return new EntityRecord(tick, ticked, next, box.offset(next.subtract(pos)), lerpSteps - 1, lerpTarget);
         }
 
         private EntityRecord asTicked() {
-            return new EntityRecord(tick, true, pos, box, lerpSteps, lerpTarget, lerpLastPos);
+            return new EntityRecord(tick, true, pos, box, lerpSteps, lerpTarget);
         }
     }
 

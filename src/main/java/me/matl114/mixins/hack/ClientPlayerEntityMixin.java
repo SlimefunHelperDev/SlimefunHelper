@@ -275,30 +275,15 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         }
     }
 
+    // 1.21.11: shouldStopSwimSprinting. 1.21.4 inlines it in tickMovement, the forward check is in allDirectionSprint3
     @WrapOperation(
             method = "tickMovement",
-            at =
-                    @At(
-                            value = "INVOKE",
-                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;shouldStopSwimSprinting()Z"))
-    private boolean canStopSprintSwimAddConditionWrapperBecauseOfViaFabricShit(
-            ClientPlayerEntity instance, Operation<Boolean> original) {
-        PlayerInputUtils.Input playerInput = PlayerInputUtils.of(this.input);
-        Vec2f movementVector = this.input.movementVector;
-        PlayerInputUtils.Input clone = playerInput.clone();
-        if (shouldDirectionalSprint()) {
-            clone.forward(true).backward(false);
-        }
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/util/PlayerInput;sneak()Z", ordinal = 1))
+    private boolean canStopSprintSwimAddSneakConditionWrapper(PlayerInput instance, Operation<Boolean> original) {
         if (NoSlowDown.INSTANCE.shouldNoSlowSneak()) {
             return false;
         }
-        clone.applyInput(this.input).syncMovementVector(this.input, 1.0F);
-        try {
-            return original.call(instance);
-        } finally {
-            playerInput.applyInput(this.input);
-            this.input.movementVector = movementVector;
-        }
+        return original.call(instance);
     }
 
     //    @WrapOperation(
@@ -384,7 +369,7 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
     // Vanilla only turns the input into movement while the player is the camera. In freecam the user's keys are already
     // taken out of the input, what is left comes from modules (PlayerInputManager) and has to move the player.
     @ModifyExpressionValue(
-            method = "tickMovementInput",
+            method = "tickNewAi",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isCamera()Z"))
     private boolean applyModuleInputInFreecam(boolean original) {
         return original || CameraEntity.isDetachedFrom(this);
