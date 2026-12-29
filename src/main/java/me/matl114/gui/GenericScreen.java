@@ -110,12 +110,12 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
             super.render(context, mouseX, mouseY, deltaTicks);
             return;
         }
-        context.getMatrices().pushMatrix();
-        context.getMatrices().scale(this.currentShrink, this.currentShrink);
+        context.getMatrices().push();
+        context.getMatrices().scale(this.currentShrink, this.currentShrink, 1.0F);
         try {
             super.render(context, (int) (mouseX / this.currentShrink), (int) (mouseY / this.currentShrink), deltaTicks);
         } finally {
-            context.getMatrices().popMatrix();
+            context.getMatrices().pop();
         }
     }
 
@@ -204,7 +204,8 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
         mouseY = mouseY / this.currentShrink;
         return this.draggingElement != null
                 && button == this.draggingButton
-                && this.draggingElement.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+                && this.draggingElement.mouseDragged(
+                        mouseX, mouseY, button, deltaX / this.currentShrink, deltaY / this.currentShrink);
     }
 
     @Override

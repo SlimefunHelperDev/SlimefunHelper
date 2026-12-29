@@ -35,6 +35,11 @@ accessible field net/minecraft/client/render/GameRenderer buffers Lnet/minecraft
 accessible field net/minecraft/client/MinecraftClient disconnecting Z
 accessible field net/minecraft/entity/LivingEntity LIVING_FLAGS Lnet/minecraft/entity/data/TrackedData;
 accessible field net/minecraft/entity/LivingEntity bodyTrackingIncrements I
+accessible field net/minecraft/entity/vehicle/AbstractBoatEntity lerpTicks I
+accessible field net/minecraft/entity/vehicle/DefaultMinecartController step I
+accessible class net/minecraft/entity/decoration/DisplayEntity$InterpolationTarget
+accessible field net/minecraft/entity/decoration/DisplayEntity interpolationTarget Lnet/minecraft/entity/decoration/DisplayEntity$InterpolationTarget;
+accessible field net/minecraft/entity/decoration/DisplayEntity$InterpolationTarget step I
 accessible method net/minecraft/entity/Entity adjustMovementForCollisions (Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;
 accessible method net/minecraft/entity/player/PlayerEntity adjustMovementForSneaking (Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/entity/MovementType;)Lnet/minecraft/util/math/Vec3d;
 accessible method net/minecraft/entity/Entity findCollisionsForMovement (Lnet/minecraft/entity/Entity;Lnet/minecraft/world/World;Ljava/util/List;Lnet/minecraft/util/math/Box;)Ljava/util/List;

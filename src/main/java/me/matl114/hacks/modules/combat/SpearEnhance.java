@@ -159,10 +159,8 @@ public class SpearEnhance extends BaseModule {
      */
     public boolean simulateSpearUse(ItemStack stack, PlayerEntity player, Hand hand) {
         if (!fixOldVersionSpearUse.get() || player != mc.player) return false;
-        if (stack.contains(DataComponentTypes.KINETIC_WEAPON)
-                || !VItem.getInstance().isSpear(stack)) {
-            return false;
-        }
+        // 1.21.4 has no real spears, every spear is a translated sword
+        if (!VItem.getInstance().isSpear(stack)) return false;
         if (!player.isUsingItem()) {
             player.setCurrentHand(hand);
             waitingSpearUse = player.isUsingItem();
