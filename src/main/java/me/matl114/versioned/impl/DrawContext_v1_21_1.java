@@ -343,7 +343,12 @@ public class DrawContext_v1_21_1 implements VDrawContext {
         addInternal(() -> {
             int depth = this.maxDepth + 1;
             matrixStack.pushMatrix();
-            drawContext.getMatrices().translate(0, 0, depth);
+            // point1 is already in screen space. The current matrix, e.g. the shrink of GenericScreen, is still
+            // applied here and must not transform the point again
+            var matrices = drawContext.getMatrices();
+            float z = matrices.peek().getPositionMatrix().m32();
+            matrices.loadIdentity();
+            matrices.translate(0, 0, z + depth);
             try {
                 drawContext.drawTooltip(
                         net.minecraft.client.MinecraftClient.getInstance().textRenderer,
