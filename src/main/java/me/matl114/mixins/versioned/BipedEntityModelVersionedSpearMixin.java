@@ -42,9 +42,9 @@ public abstract class BipedEntityModelVersionedSpearMixin {
     }
 
     @Inject(method = "positionLeftArm", at = @At("RETURN"))
-    private void positionLefgArm(BipedEntityRenderState state, BipedEntityModel.ArmPose armPose, CallbackInfo ci) {
+    private void positionLeftArm(BipedEntityRenderState state, BipedEntityModel.ArmPose armPose, CallbackInfo ci) {
         if (state instanceof PlayerEntityRendererStateAccess acc
-                && acc.getSpearingHand() == Arm.RIGHT
+                && acc.getSpearingHand() == Arm.LEFT
                 && acc.getSpearingItem() != null
                 && SpearEnhance.INSTANCE.fixOldVersionSpear.get()) {
             LancingUtils.positionArmForSpear(leftArm, head, false, acc.getSpearingItem(), state);

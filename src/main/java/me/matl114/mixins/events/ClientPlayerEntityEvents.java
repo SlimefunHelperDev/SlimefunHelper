@@ -9,6 +9,7 @@ import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
 import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.ItemSlowDown;
 import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.managers.Tasks;
@@ -70,6 +71,16 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
 
     @Shadow
     public abstract boolean shouldSlowDown();
+
+    @Shadow
+    private boolean usingItem;
+
+    // 1.21.4 has no USE_EFFECTS component: tickMovement always multiplies the input with this
+    @Unique
+    private static final float VANILLA_ITEM_SPEED_MULTIPLIER = 0.2F;
+
+    @Unique
+    private ItemSlowDown itemSlowDown;
 
     @Shadow
     private double lastX;
@@ -184,7 +195,92 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
                     this.input,
                     this.shouldSlowDown() ? (float) this.getAttributeValue(EntityAttributes.SNEAKING_SPEED) : 1.0F);
         }
+        this.itemSlowDown = null;
+        ItemSlowDown slowDown = new ItemSlowDown(
+                this.isUsingItem(), VANILLA_ITEM_SPEED_MULTIPLIER, this.getActiveHand(), this.getActiveItem());
+        Listener.getPlayerItemSlowDownPoint().broadcast(slowDown);
+        this.itemSlowDown = slowDown;
     }
+
+    @Inject(method = "tick", at = @At("RETURN"))
+    private void onResetItemUseSlowDown(CallbackInfo ci) {
+        this.itemSlowDown = null;
+    }
+
+    /** Whether the item in use must not slow the player in this tick. */
+    @Unique
+    public boolean isItemSlowDownDisabled() {
+        ItemSlowDown slowDown = itemSlowDown;
+        return slowDown != null && !slowDown.isApply();
+    }
+
+    // 1.21.11: getActiveItemSpeedMultiplier. 1.21.4 multiplies movementSideways and movementForward by a constant
+    @ModifyExpressionValue(method = "tickMovement", at = @At(value = "CONSTANT", args = "floatValue=0.2"))
+    private float onOverrideItemSpeedMultiplier(float original) {
+        return itemSlowDown != null ? itemSlowDown.getSlowFactor() : original;
+    }
+
+    // 1.21.11: applyMovementSpeedFactors, and the reset of ticksLeftToDoubleTapSprint by isBlockedFromSprinting
+    @ModifyExpressionValue(
+            method = "tickMovement",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
+    private boolean noSlowUsingItem(boolean original) {
+        if (isItemSlowDownDisabled()) {
+            return false;
+        }
+        return original;
+    }
+
+    // 1.21.11: isBlockedFromSprinting
+    @ModifyExpressionValue(
+            method = {"shouldStopSprinting", "canStartSprinting"},
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
+    private boolean noSlowUsingItemDoNotBlockSprint(boolean original) {
+        if (isItemSlowDownDisabled()) {
+            return false;
+        }
+        return original;
+    }
+
+    @WrapOperation(
+            method = "tickMovement",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;canStartSprinting()Z"))
+    private boolean onCanStartSprintUsingItemSlowDownOverride(
+            ClientPlayerEntity instance, Operation<Boolean> original) {
+        boolean v = usingItem;
+        if (isItemSlowDownDisabled()) {
+            usingItem = false;
+        }
+        try {
+            return original.call(instance);
+        } finally {
+            usingItem = v;
+        }
+    }
+
+    @WrapOperation(
+            method = "tickMovement",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;shouldStopSprinting()Z"))
+    private boolean onShouldStopSprintUsingItemSlowDownOverride(
+            ClientPlayerEntity instance, Operation<Boolean> original) {
+        boolean v = usingItem;
+        if (isItemSlowDownDisabled()) {
+            usingItem = false;
+        }
+        try {
+            return original.call(instance);
+        } finally {
+            usingItem = v;
+        }
+    }
+
+    // 1.21.11 also wraps shouldStopSwimSprinting; 1.21.4 inlines it in tickMovement, where the used item is not checked
 
     @Inject(
             method = "tick",
