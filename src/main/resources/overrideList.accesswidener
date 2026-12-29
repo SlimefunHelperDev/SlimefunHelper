@@ -43,8 +43,8 @@ accessible field net/minecraft/client/render/GameRenderer buffers Lnet/minecraft
 accessible field net/minecraft/client/MinecraftClient disconnecting Z
 accessible field net/minecraft/entity/LivingEntity LIVING_FLAGS Lnet/minecraft/entity/data/TrackedData;
 accessible field net/minecraft/entity/LivingEntity bodyTrackingIncrements I
-accessible field net/minecraft/entity/vehicle/AbstractBoatEntity lerpTicks I
-accessible field net/minecraft/entity/vehicle/DefaultMinecartController step I
+accessible field net/minecraft/entity/vehicle/BoatEntity lerpTicks I
+accessible field net/minecraft/entity/vehicle/AbstractMinecartEntity clientInterpolationSteps I
 accessible class net/minecraft/entity/decoration/DisplayEntity$InterpolationTarget
 accessible field net/minecraft/entity/decoration/DisplayEntity interpolationTarget Lnet/minecraft/entity/decoration/DisplayEntity$InterpolationTarget;
 accessible field net/minecraft/entity/decoration/DisplayEntity$InterpolationTarget step I

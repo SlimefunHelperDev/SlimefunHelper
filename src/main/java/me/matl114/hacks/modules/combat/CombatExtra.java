@@ -25,9 +25,8 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.entity.mob.ShulkerEntity;
-import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.entity.vehicle.AbstractMinecartEntity;
-import net.minecraft.entity.vehicle.DefaultMinecartController;
+import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.s2c.play.CooldownUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityS2CPacket;
@@ -322,7 +321,7 @@ public class CombatExtra extends BaseModule {
         }
 
         public void onEntityPos(LivingEntity entity, Vec3d pos, boolean maySkipTick) {
-            // 1.21.11: getInterpolator() == null. 1.21.4 has no PositionInterpolator; every
+            // 1.21.11: getInterpolator() == null. 1.21.1 has no PositionInterpolator; every
             // LivingEntity lerps tracked positions except shulkers, which reset bodyTrackingIncrements to 0.
             boolean instant = entity instanceof ShulkerEntity;
             int interpolationSteps = instant ? 1 : 3;
@@ -464,15 +463,13 @@ public class CombatExtra extends BaseModule {
         }
 
         /**
-         * 1.21.4 has no PositionInterpolator, every entity type that lerps has its own counter. 0 when the entity does
+         * 1.21.1 has no PositionInterpolator, every entity type that lerps has its own counter. 0 when the entity does
          * not lerp.
          */
         private static int getLerpSteps(Entity entity) {
             if (entity instanceof LivingEntity living) return living.bodyTrackingIncrements;
-            if (entity instanceof AbstractBoatEntity boat) return boat.lerpTicks;
-            if (entity instanceof AbstractMinecartEntity minecart) {
-                return minecart.getController() instanceof DefaultMinecartController controller ? controller.step : 0;
-            }
+            if (entity instanceof BoatEntity boat) return boat.lerpTicks;
+            if (entity instanceof AbstractMinecartEntity minecart) return minecart.clientInterpolationSteps;
             if (entity instanceof DisplayEntity display && display.interpolationTarget != null) {
                 // a target without duration is applied by the next tick
                 return Math.max(display.interpolationTarget.step, 1);

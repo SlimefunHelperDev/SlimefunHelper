@@ -545,7 +545,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
         if (!ghostLandingAllowRise.get()) return false;
         OptionalPrimitive<Double> height = climbHeight.get();
         return (height.isPresent() && currentY < height.getValue())
-                || (spaceClimb.get() && mc.options.jumpKey.isPressed() && currentY < mc.world.getTopYInclusive() + 1);
+                || (spaceClimb.get() && mc.options.jumpKey.isPressed() && currentY < mc.world.getTopY());
     }
 
     private boolean hasForwardObstacle() {
@@ -814,7 +814,7 @@ public class ElytraJump extends BaseModule implements LegalMovementManager.Movem
      */
     private void updateLandingHeight(ClientPlayerEntity player) {
         // 补偿方块在落地高度下面一格，最高只能放在世界顶层
-        int blockY = Math.min(blockYOf(player.getY()), mc.world.getTopYInclusive() + 1);
+        int blockY = Math.min(blockYOf(player.getY()), mc.world.getTopY());
         if (routeLock.get() && route != null) {
             landingHistory.clear();
             landingHeight = Math.min(blockY, blockYOf(route.origin().y));

@@ -1,6 +1,8 @@
 package me.matl114.mixins.events;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.authlib.GameProfile;
 import java.util.Objects;
@@ -82,6 +84,16 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
 
     @Shadow
     private boolean lastSneaking;
+
+    @Shadow
+    private boolean usingItem;
+
+    // 1.21.1 has no USE_EFFECTS component: tickMovement always multiplies the input with this
+    @Unique
+    private static final float VANILLA_ITEM_SPEED_MULTIPLIER = 0.2F;
+
+    @Unique
+    private ItemSlowDown itemSlowDown;
 
     public ClientPlayerEntityEvents(ClientWorld world, GameProfile profile) {
         super(world, profile);
@@ -191,7 +203,7 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
         return slowDown != null && !slowDown.isApply();
     }
 
-    // 1.21.11: getActiveItemSpeedMultiplier. 1.21.4 multiplies movementSideways and movementForward by a constant
+    // 1.21.11: getActiveItemSpeedMultiplier. 1.21.1 multiplies movementSideways and movementForward by a constant
     @ModifyExpressionValue(method = "tickMovement", at = @At(value = "CONSTANT", args = "floatValue=0.2"))
     private float onOverrideItemSpeedMultiplier(float original) {
         return itemSlowDown != null ? itemSlowDown.getSlowFactor() : original;
@@ -208,9 +220,9 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
         return original;
     }
 
-    // 1.21.11: isBlockedFromSprinting
+    // 1.21.11: isBlockedFromSprinting. 1.21.1 only checks the used item when the sprint starts
     @ModifyExpressionValue(
-            method = {"shouldStopSprinting", "canStartSprinting"},
+            method = "canStartSprinting",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
     private boolean noSlowUsingItemDoNotBlockSprint(boolean original) {
         if (isItemSlowDownDisabled()) {
@@ -238,26 +250,9 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
         }
     }
 
-    @WrapOperation(
-            method = "tickMovement",
-            at =
-                    @At(
-                            value = "INVOKE",
-                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;shouldStopSprinting()Z"))
-    private boolean onShouldStopSprintUsingItemSlowDownOverride(
-            ClientPlayerEntity instance, Operation<Boolean> original) {
-        boolean v = usingItem;
-        if (isItemSlowDownDisabled()) {
-            usingItem = false;
-        }
-        try {
-            return original.call(instance);
-        } finally {
-            usingItem = v;
-        }
-    }
-
-    // 1.21.11 also wraps shouldStopSwimSprinting; 1.21.4 inlines it in tickMovement, where the used item is not checked
+    // 1.21.11 also wraps shouldStopSprinting and shouldStopSwimSprinting; 1.21.1 inlines both in tickMovement, where
+    // the
+    // used item is not checked
 
     @Inject(
             method = "tick",
